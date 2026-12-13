@@ -15,14 +15,16 @@ function harness(fetcher = async () => { throw Error('offline'); }) {
   let fetches = 0;
   const stored = new Map();
   const cache = {
-    addAll: async paths => { for(const path of paths){ added.push(path); stored.set(path,new Response(path==='/offline.html'?'GENERIC OFFLINE DOCUMENT':'PUBLIC OFFLINE SCRIPT',{headers:{'Content-Type':path.endsWith('.js')?'text/javascript':'text/html'}})); } },
+    addAll: async paths => { for(const item of paths){ const path=typeof item==='string'?item:new URL(item.url).pathname; added.push(path); stored.set(path,new Response(path==='/offline.html'?'GENERIC OFFLINE DOCUMENT':'PUBLIC OFFLINE SCRIPT',{headers:{'Content-Type':path.endsWith('.js')?'text/javascript':'text/html'}})); } },
     match: async path => stored.get(path)?.clone(),
+    put: async (path,response) => { stored.set(path,response); },
   };
   const sandbox = {
-    URL, Response, Date, Promise, setTimeout: (fn) => { fn(); return 0; },
+    URL, Response, Date, Promise,
+    Request: class extends Request { constructor(input, init) { super(typeof input==='string' ? new URL(input,'https://crystrack.invalid').href : input, init); } }, setTimeout: (fn) => { fn(); return 0; },
     caches: {
-      open: async key => { assert.equal(key, 'crystrack-public-offline-v4'); return cache; },
-      keys: async () => ['crystrack-public-offline-v1', 'crystrack-public-offline-v3', 'crystrack-public-offline-v4', 'third-party-cache'],
+      open: async key => { assert.equal(key, 'crystrack-public-offline-v5'); return cache; },
+      keys: async () => ['crystrack-public-offline-v1', 'crystrack-public-offline-v4', 'crystrack-public-offline-v5', 'third-party-cache'],
       delete: async key => { deleted.push(key); return true; },
     },
     fetch: request => { fetches += 1; return fetcher(request); },
@@ -61,7 +63,7 @@ test('public-only install caches generic page and public unlock script and activ
   assert.deepEqual(h.added, ['/offline.html', '/offline-workspace.js']);
   assert.equal(h.metrics().skipped, 1);
   await h.run('activate', {});
-  assert.deepEqual(h.deleted, ['crystrack-public-offline-v1', 'crystrack-public-offline-v3']);
+  assert.deepEqual(h.deleted, ['crystrack-public-offline-v1', 'crystrack-public-offline-v4']);
   assert.equal(h.metrics().claims, 1);
 });
 
@@ -77,7 +79,8 @@ test('only genuine same-origin navigation failures use public offline document; 
   const direct = await offline.run('fetch', { request: { method: 'GET', mode: 'navigate', url: 'https://crystrack.invalid/offline.html' } });
   assert.equal(direct.responded, true);
   assert.equal(await direct.result.text(), 'GENERIC OFFLINE DOCUMENT');
-  assert.equal(offline.metrics().fetches, 3);
+  // Network-first: one fresh-fetch attempt, then cached copy when offline.
+  assert.equal(offline.metrics().fetches, 4);
   assert.deepEqual([...offline.stored.keys()], ['/offline.html', '/offline-workspace.js']);
   for (const req of [
     { method: 'POST', mode: 'navigate', url: 'https://crystrack.invalid/finance' },
@@ -87,8 +90,8 @@ test('only genuine same-origin navigation failures use public offline document; 
 
     { method: 'GET', mode: 'navigate', url: 'https://crystrack.invalid/_next/app.js' },
   ]) assert.equal((await offline.run('fetch', { request: req })).responded, false);
-  // Still 3: only the retried navigation fetched; these were not intercepted.
-  assert.equal(offline.metrics().fetches, 3);
+  // Still 4: only the retried navigation + offline-page refresh fetched.
+  assert.equal(offline.metrics().fetches, 4);
 });
 
 test('successful private navigations are returned from network without being persisted', async () => {
@@ -122,7 +125,7 @@ test('push and click refuse absolute, scheme-relative, API and backslash destina
 
 test('public offline HTML contains no owner data or private requests; Preview SW block stays ahead', () => {
   const html = fs.readFileSync('public/offline.html', 'utf8');
-  assert.match(html, /Secure Offline Workspace/);
+  assert.match(html, /You're offline/);
   assert.match(html, /offline-workspace\.js/);
   assert.match(html, /passphrase/i);
   assert.doesNotMatch(html, /<iframe|localStorage|accounts?\/|token=|api\/finance/i);

@@ -20,6 +20,12 @@ const nextConfig = {
   async headers() {
     return [
       {
+        // Service worker + offline/diagnostics pages must never be served
+        // stale: an old cached copy can strand users on an outdated page.
+        source: '/(sw.js|offline.html|offline-workspace.js|diagnostics.html|manifest.webmanifest)',
+        headers: [{ key: 'Cache-Control', value: 'no-store, no-cache, must-revalidate' }],
+      },
+      {
         // Decorative assets: cache hard at the edge and on device so a
         // repeat open in Nigeria downloads almost nothing.
         source: '/backgrounds/(.*)',

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#081523"><meta name="robots" content="noindex,nofollow">
-<title>CrysTrack · Secure Offline Workspace</title>
+<title>CrysTrack · You're offline</title>
 <style>
 :root{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color-scheme:dark}
 *{box-sizing:border-box}body{margin:0;color:#f2f7fd;background:radial-gradient(ellipse at top,#10364e 0%,#060e19 56%,#030811 100%);min-height:100vh}
@@ -23,14 +23,15 @@ textarea{resize:vertical;min-height:105px}.offline-button{cursor:pointer;min-hei
 </head>
 <body data-crystrack-offline-workspace>
 <main>
- <div class="top"><div class="brand">◇ CrysTrack</div><span class="badge">🔒 Encrypted Offline Workspace</span></div>
- <h1>Your progress doesn't stop offline.</h1>
- <p>Open saved Tasks, Goals, Assignments and Wealth information. Routine check-offs can be queued for later verification. AI, new data and live services need internet.</p>
- <section class="card" aria-label="Offline unlock and account">
+ <div class="top"><div class="brand">◇ CrysTrack</div><span class="badge">Offline</span></div>
+ <h1>You're offline.</h1>
+ <p>CrysTrack needs internet to load. This page appears only when the connection drops — it is not a login screen and no passphrase is needed to use CrysTrack online.</p>
+ <section class="card" aria-label="Reconnect">
   <div class="actions" style="margin-bottom:16px">
    <a class="offline-button" id="offline-open-online" href="/">Continue online</a>
   </div>
-  <p class="note">CrysTrack online does not need an offline passphrase. The passphrase only opens an optional encrypted copy saved on this device.</p>
+  <p class="note">Tap Continue online when your connection is back — this page also retries by itself. An optional encrypted offline copy exists only if you deliberately created one in Settings; it is never required.</p>
+  <div class="actions"><button type="button" id="offline-show-unlock" class="offline-button" hidden>I created an offline copy in Settings — open it</button></div>
   <form id="unlock-form" hidden><label for="offline-passphrase">Offline passphrase</label><input type="password" id="offline-passphrase" required minlength="12" autocomplete="off" placeholder="The passphrase you chose in Settings">
    <div style="margin-top:12px"><button class="offline-button" type="submit">Unlock saved workspace</button></div></form>
   <div id="offline-actions" class="actions" hidden>
