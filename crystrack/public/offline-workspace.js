@@ -78,10 +78,20 @@
     await compareWrite(next, oldIv);
     return next;
   }
+  function validVaultRecord(record) {
+    if (!record || record.version !== 1 || typeof record.salt !== 'string' ||
+        typeof record.iv !== 'string' || typeof record.ciphertext !== 'string' ||
+        !record.ciphertext || record.ciphertext.length > MAX_BYTES * 2) return false;
+    try {
+      return from64(record.salt).byteLength === 16 && from64(record.iv).byteLength === 12 &&
+        from64(record.ciphertext).byteLength > 16;
+    } catch { return false; }
+  }
   async function saveSnapshot(data,passphrase) {
     if (!crypto?.subtle || !indexedDB) throw new Error('This browser cannot keep an encrypted offline workspace.');
     if (!data || data.version !== 1 || typeof data.owner !== 'string') throw new Error('Invalid account snapshot.');
-    const old = await readRecord();
+    const stored = await readRecord();
+    const old = validVaultRecord(stored) ? stored : null;
     const salt = old ? from64(old.salt) : bytes(16);
     const key = await derive(passphrase,salt);
     let journal = [];
@@ -92,13 +102,22 @@
       journal = previous.journal;
     }
     const next = {...data,version:1,pending:[],journal};
-    await seal(next,key,salt,old?.iv || null);
+    await seal(next,key,salt,stored?.iv || null);
     return {savedAt:next.savedAt,taskCount:next.tasks.length};
   }
-  async function hasVault() { return Boolean(await readRecord()); }
+  async function hasVault() { return validVaultRecord(await readRecord()); }
+  async function hasLocalRecord() { return Boolean(await readRecord()); }
+  async function removeLocalWorkspace() {
+    const record = await readRecord();
+    if (!record) return false;
+    await compareWrite(null,record.iv || null);
+    payload = null; sessionKey = null; envelope = null;
+    return true;
+  }
   async function deleteVault(passphrase,owner) {
     const record = await readRecord();
     if (!record) return;
+    if (!validVaultRecord(record)) { await removeLocalWorkspace(); return; }
     const key = await derive(passphrase,from64(record.salt));
     const data = await openEncrypted(record,key);
     if (owner && data.owner !== owner) throw new Error('This device vault belongs to another account.');
@@ -106,7 +125,7 @@
     await compareWrite(null,record.iv);
     payload = null; sessionKey = null; envelope = null;
   }
-  window.CrysTrackOfflineVault = { saveSnapshot, hasVault, deleteVault };
+  window.CrysTrackOfflineVault = { saveSnapshot, hasVault, hasLocalRecord, deleteVault, removeLocalWorkspace, validVaultRecord };
 
   // Only render the standalone, public offline fallback; never expose an online page's records.
   if (!document.querySelector('[data-crystrack-offline-workspace]')) return;
@@ -116,6 +135,7 @@
   const body = $('offline-content');
   const unlockForm = $('unlock-form');
   const actions = $('offline-actions');
+  const removeLocalButton = $('offline-remove-local');
   const tabNames = ['Tasks','Goals','Assignments','Wealth','Notes'];
   let activeTab = 'Tasks',busy=false;
 
@@ -160,7 +180,7 @@
   }
   function render() {
     if (!payload) return;
-    unlockForm.hidden=true;actions.hidden=false;body.replaceChildren();
+    unlockForm.hidden=true;actions.hidden=false;removeLocalButton.hidden=true;body.replaceChildren();
     info.textContent='Saved: '+new Date(payload.savedAt).toLocaleString()+
       ' · Current data may have changed on the server. Offline edits are NOT confirmed.';
     const nav=element('nav',undefined,'offline-tabs');
@@ -331,7 +351,7 @@
   }
   async function unlock(passphrase) {
     const record=await readRecord();
-    if(!record)throw new Error('No offline workspace saved yet. Connect to the internet and set it up in CrysTrack Settings.');
+    if(!validVaultRecord(record))throw new Error('No valid offline workspace is saved on this device. Use Continue online; no passphrase is needed for CrysTrack online.');
     const key=await derive(passphrase,from64(record.salt));
     const data=await openEncrypted(record,key);
     payload=data;sessionKey=key;envelope=record;notice('Offline workspace unlocked.');render();
@@ -343,7 +363,30 @@
     catch(err){notice(err.message||'Unable to unlock.',true);}
   });
   $('offline-sync').addEventListener('click',()=>void sync());
-  $('offline-lock').addEventListener('click',()=>{payload=null;sessionKey=null;envelope=null;actions.hidden=true;body.replaceChildren();unlockForm.hidden=false;notice('Locked.');});
+  $('offline-lock').addEventListener('click',()=>{payload=null;sessionKey=null;envelope=null;actions.hidden=true;body.replaceChildren();unlockForm.hidden=false;removeLocalButton.hidden=false;notice('Offline workspace locked. Continue online does not need a passphrase.');});
+  removeLocalButton.addEventListener('click',async()=>{
+    if(!window.confirm('Remove the local offline workspace from this device? Your CrysTrack account and online data stay safe. Any unsynced offline edits or device-only notes in that local copy will be lost.'))return;
+    try {
+      await removeLocalWorkspace();
+      payload=null;sessionKey=null;envelope=null;actions.hidden=true;body.replaceChildren();
+      unlockForm.hidden=true;removeLocalButton.hidden=true;info.textContent='';
+      notice('Local offline workspace removed. Use Continue online to open CrysTrack.');
+    } catch(e){notice(e.message||'Could not remove the local offline workspace.',true);}
+  });
   $('offline-open-online').href='/';
-  hasVault().then(v=>notice(v?'Enter your offline passphrase to open CrysTrack.':'Set up offline access in CrysTrack Settings while connected.')).catch(()=>notice('Device storage is unavailable.',true));
+  readRecord().then(record=>{
+    if(validVaultRecord(record)){
+      unlockForm.hidden=false;removeLocalButton.hidden=false;
+      notice('Optional offline copy found. Enter its passphrase only to open that copy, or use Continue online.');
+    } else if(record){
+      unlockForm.hidden=true;removeLocalButton.hidden=false;
+      notice('No valid offline workspace is saved on this device. Use Continue online — no passphrase is needed. You can remove the damaged local copy below.',true);
+    } else {
+      unlockForm.hidden=true;removeLocalButton.hidden=true;
+      notice('No offline workspace is saved on this device. Use Continue online — no passphrase is needed.');
+    }
+  }).catch(()=>{
+    unlockForm.hidden=true;removeLocalButton.hidden=true;
+    notice('Device storage is unavailable. Use Continue online — no passphrase is needed.',true);
+  });
 })();
