@@ -66,7 +66,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // affects how fast the shell paints, never who is trusted.
       if (supabase) {
         try {
-          const { data: { session } } = await supabase.auth.getSession();
+          // getSession() can still hit the network to refresh an expired
+          // token; cap it so a hanging EU round-trip can never hold the
+          // shell on a spinner (Nigeria loading-forever report).
+          const sessionResult = await Promise.race([
+            supabase.auth.getSession(),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 3000)),
+          ]);
+          const session = sessionResult?.data.session;
           if (session?.user) setUser(session.user);
         } catch {
           // Fall through to the network refresh below.
