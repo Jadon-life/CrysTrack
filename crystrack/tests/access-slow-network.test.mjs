@@ -6,19 +6,20 @@ import fs from 'node:fs';
 // network CrysTrack showed a long spinner, then the offline page, on
 // phone, tablet and laptop even though the server was healthy.
 
-test('service worker retries navigation before serving the offline page', () => {
+test('service worker is a kill switch that can never wall a navigation', () => {
   const sw = fs.readFileSync('public/sw.js', 'utf8');
-  assert.match(sw, /attempt < 3/);
-  assert.match(sw, /navigationPreload/);
-  // No timeout may abandon a slow-but-online navigation.
-  assert.doesNotMatch(sw, /AbortSignal\.timeout|Promise\.race/);
+  assert.doesNotMatch(sw, /addEventListener\('fetch'/);
+  assert.match(sw, /registration\.unregister/);
+  assert.match(sw, /caches\.delete/);
+  const layout = fs.readFileSync('src/components/layout/app-layout.tsx', 'utf8');
+  assert.doesNotMatch(layout, /serviceWorker\.register/);
 });
 
 test('offline page auto-returns online when served for an app URL', () => {
   const page = fs.readFileSync('public/offline.html', 'utf8');
-  assert.match(page, /location\.pathname === '\/offline\.html'/);
   assert.match(page, /addEventListener\('online', probe\)/);
   assert.match(page, /Continue online/);
+  assert.doesNotMatch(page, /unlock-form|type="password"/i);
 });
 
 test('auth renders from local session before network validation', () => {

@@ -1,71 +1,40 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#081523"><meta name="robots" content="noindex,nofollow">
-<title>CrysTrack · You're offline</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#081523">
+<meta name="robots" content="noindex,nofollow">
+<title>CrysTrack</title>
 <style>
-:root{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color-scheme:dark}
-*{box-sizing:border-box}body{margin:0;color:#f2f7fd;background:radial-gradient(ellipse at top,#10364e 0%,#060e19 56%,#030811 100%);min-height:100vh}
-main{max-width:850px;padding:28px 18px 65px;margin:auto}.top{display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap}
-.brand{font-size:25px;font-weight:800;letter-spacing:-.04em;color:#b8eeff}.badge{padding:7px 12px;border:1px solid #62a9cd55;border-radius:99px;color:#c4eaf7;font-size:12px;background:#0b355340}
-h1{font-size:clamp(26px,5vw,36px);margin:32px 0 8px;letter-spacing:-.045em}h2{font-size:20px}
-p{line-height:1.55;color:#c8d9e7} .card{border-radius:22px;padding:22px;margin:20px 0;background:#ffffff0c;border:1px solid #ffffff25;box-shadow:0 12px 35px #0005;backdrop-filter:blur(12px)}
-label{display:block;margin-bottom:8px;font-weight:650}input,textarea{display:block;width:100%;border-radius:13px;border:1px solid #8ab6d255;background:#04111f;color:white;padding:13px;font:inherit;min-height:45px}
-textarea{resize:vertical;min-height:105px}.offline-button{cursor:pointer;min-height:44px;padding:10px 15px;border-radius:12px;border:1px solid #86d7ed6b;background:#0d3858;color:#effaff;font:600 13px system-ui}.offline-button:hover:not(:disabled){background:#15516f}.offline-button:disabled{opacity:.46;cursor:default}
-.offline-row{border:1px solid #ffffff23;border-radius:14px;padding:14px;margin:10px 0;display:flex;flex-direction:column;gap:6px;background:#ffffff08}
-.offline-row strong{font-size:15px}.offline-row small{white-space:pre-wrap;overflow-wrap:anywhere;color:#c8d9e7;font-size:13px}.offline-row-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:5px}
-.offline-tabs{display:flex;flex-wrap:wrap;gap:8px}.offline-tabs button[aria-pressed=true]{background:#16587a;border-color:#bbf5ff}
-.offline-note-form{display:flex;flex-direction:column;gap:10px}.actions{display:flex;gap:9px;flex-wrap:wrap}
-.note{font-size:13px;color:#b7cddc}a{color:#a7ecff}
-:focus-visible{outline:3px solid #f2ce77;outline-offset:3px}[hidden]{display:none!important}
+  body{font-family:system-ui,sans-serif;background:#081523;color:#f8fbff;margin:0;padding:24px}
+  main{max-width:520px;margin:10vh auto;text-align:center}
+  p{color:#b9c9d8;line-height:1.6}
+  a{display:inline-block;background:#38a8ff;color:#04121f;font-weight:700;
+    padding:14px 22px;border-radius:14px;text-decoration:none;margin-top:12px}
 </style>
 </head>
-<body data-crystrack-offline-workspace>
+<body>
 <main>
- <div class="top"><div class="brand">◇ CrysTrack</div><span class="badge">Offline</span></div>
- <h1>You're offline.</h1>
- <p>CrysTrack needs internet to load. This page appears only when the connection drops — it is not a login screen and no passphrase is needed to use CrysTrack online.</p>
- <section class="card" aria-label="Reconnect">
-  <div class="actions" style="margin-bottom:16px">
-   <a class="offline-button" id="offline-open-online" href="/">Continue online</a>
-  </div>
-  <p class="note">Tap Continue online when your connection is back — this page also retries by itself. An optional encrypted offline copy exists only if you deliberately created one in Settings; it is never required.</p>
-  <div class="actions"><button type="button" id="offline-show-unlock" class="offline-button" hidden>I created an offline copy in Settings — open it</button></div>
-  <form id="unlock-form" hidden><label for="offline-passphrase">Offline passphrase</label><input type="password" id="offline-passphrase" required minlength="12" autocomplete="off" placeholder="The passphrase you chose in Settings">
-   <div style="margin-top:12px"><button class="offline-button" type="submit">Unlock saved workspace</button></div></form>
-  <div id="offline-actions" class="actions" hidden>
-   <button type="button" id="offline-sync" class="offline-button">Sync pending routine edits</button>
-   <button type="button" id="offline-lock" class="offline-button">Lock now</button>
-  </div>
-  <p id="offline-state" role="status" aria-live="polite">Checking secure storage…</p>
-  <p id="offline-info" class="note"></p>
-  <div class="actions">
-   <button type="button" id="offline-remove-local" class="offline-button" hidden>Remove local offline workspace</button>
-  </div>
- </section>
- <div id="offline-content"></div>
- <p class="note">Your data is encrypted on this device, not added to the service worker's page cache. Offline ticks are not confirmed until the server verifies them. Do not forget your passphrase; it cannot be recovered.</p>
+  <h1>CrysTrack</h1>
+  <p>Offline mode is paused while access is fixed. No passphrase is needed —
+     CrysTrack opens online.</p>
+  <a href="/">Continue online</a>
+  <p><small>If this page keeps appearing, open
+    <a href="/diagnostics.html" style="background:none;color:#7cc7ff;padding:0">diagnostics</a>
+    and screenshot the red row.</small></p>
 </main>
 <script>
-/* If the service worker served this page for a normal app URL, the network
-   merely hiccuped: keep probing and return online automatically instead of
-   stranding the user on the offline wall. Deliberate visits to
-   /offline.html are left alone. */
-(function () {
-  if (location.pathname === '/offline.html') return;
-  var target = location.pathname + location.search;
-  var tries = 0;
+  // If we reached this page while actually online (stale cache/old worker),
+  // go straight back to the app. No unlock form exists here anymore.
   function probe() {
-    tries += 1;
-    fetch('/manifest.webmanifest', { cache: 'no-store' })
-      .then(function (r) { if (r.ok) location.replace(target); else retry(); })
-      .catch(retry);
+    if (!navigator.onLine) return;
+    fetch('/api/health', { cache: 'no-store' })
+      .then(function (res) { if (res.ok) location.replace('/'); })
+      .catch(function () { /* truly offline: stay, Continue online remains */ });
   }
-  function retry() { if (tries < 12) setTimeout(probe, 4000); }
   window.addEventListener('online', probe);
-  setTimeout(probe, 2500);
-})();
+  probe();
 </script>
-<script src="/offline-workspace.js" defer></script>
-</body></html>
+</body>
+</html>

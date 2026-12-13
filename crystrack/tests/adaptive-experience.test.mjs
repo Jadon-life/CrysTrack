@@ -50,7 +50,10 @@ test('reminders remain server-dispatched with delivery safeguards', () => {
   assert.match(dispatcher, /deliveryKey/);
   assert.match(dispatcher, /MAX_DELIVERY_ATTEMPTS/);
   const sw = read('public/sw.js');
-  assert.match(sw, /addEventListener\('push'/);
+  // Emergency access fix: kill switch only, no push/fetch interception.
+  assert.doesNotMatch(sw, /addEventListener\('push'/);
+  assert.doesNotMatch(sw, /addEventListener\('fetch'/);
+  assert.match(sw, /registration\.unregister/);
 });
 
 test('goal intelligence remains intact', () => {
