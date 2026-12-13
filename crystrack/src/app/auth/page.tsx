@@ -56,29 +56,40 @@ function LiveAuthPage() {
     setError('');
     setMessage('');
 
+    const withTimeout = async <T,>(p: Promise<T>): Promise<T> => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('timeout')), 20000);
+      });
+      try { return await Promise.race([p, timeout]); } finally { clearTimeout(timer); }
+    };
     try {
       if (forgotPassword) {
         // A generic response avoids revealing whether this email is registered.
-        await supabase.auth.resetPasswordForEmail(email.trim(), {
+        await withTimeout(supabase.auth.resetPasswordForEmail(email.trim(), {
           redirectTo: resetRedirect(),
-        });
+        }));
         setMessage('If this address has an account, check your email for recovery steps.');
       } else if (isSignUp) {
-        const { error } = await supabase.auth.signUp({
+        const { data, error } = await withTimeout(supabase.auth.signUp({
           email,
           password,
           options: { emailRedirectTo: `${window.location.origin}/api/auth/callback` },
-        });
+        }));
         if (error) throw error;
+        if (data.session) { router.push('/'); router.refresh(); return; }
         setMessage('Check your email for a confirmation link!');
       } else {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        const { error } = await withTimeout(supabase.auth.signInWithPassword({ email, password }));
         if (error) throw error;
         router.push('/');
         router.refresh();
       }
-    } catch {
-      setError('Could not complete this request. Please try again.');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      setError(msg === 'timeout'
+        ? 'Connection is slow — the request timed out. Check your network and tap again; your account may already be created, so try Sign In first.'
+        : msg && !/fetch/i.test(msg) ? msg : 'Could not complete this request. Please try again.');
     } finally {
       setLoading(false);
     }
