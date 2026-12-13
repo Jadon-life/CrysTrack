@@ -13,8 +13,11 @@ export async function GET() {
 
   try {
     assertRealServicesAllowed();
+    // Rates move daily, not per-second: cache at the edge for an hour and
+    // cap the provider wait so Wealth never hangs on a third party.
     const response = await fetch(endpoint, {
-      cache: 'no-store',
+      next: { revalidate: 3600 },
+      signal: AbortSignal.timeout(4000),
       headers: { Accept: 'application/json' },
     });
 
