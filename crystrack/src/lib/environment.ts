@@ -165,6 +165,8 @@ async function reverseGeocode(
 
     const response = await fetch(url.toString(), {
       cache: 'no-store',
+      // Weather/geocode must never hang the theme on a slow network.
+      signal: AbortSignal.timeout(4000),
     });
 
     if (!response.ok) return null;
@@ -199,6 +201,8 @@ async function loadWeather(
 
     const response = await fetch(url.toString(), {
       cache: 'no-store',
+      // Weather/geocode must never hang the theme on a slow network.
+      signal: AbortSignal.timeout(4000),
     });
 
     if (!response.ok) return null;

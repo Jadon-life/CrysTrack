@@ -39,13 +39,15 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
   React.useEffect(() => {
     if (isRestrictedPreview() || !user || isAuthPage) return;
-    const key = 'crystrack-location-requested-v1';
-    if (window.localStorage.getItem(key)) {
+    // Location/weather is decoration for the adaptive theme, never a gate
+    // on opening CrysTrack: no permission prompt on load, and the lookup is
+    // deferred until well after first paint so it cannot compete with the
+    // page's own requests on a slow network. Only an already-granted
+    // permission is used; the user can grant it later from Settings.
+    const timer = window.setTimeout(() => {
       void requestLocation({ prompt: false });
-      return;
-    }
-    window.localStorage.setItem(key, '1');
-    void requestLocation({ prompt: true });
+    }, 4000);
+    return () => window.clearTimeout(timer);
   }, [user, isAuthPage, requestLocation]);
 
   React.useEffect(() => {
