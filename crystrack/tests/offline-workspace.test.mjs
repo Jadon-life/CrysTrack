@@ -12,7 +12,7 @@ const html=readFileSync('public/offline.html','utf8');
 
 test('offline workspace JS is valid and no private responses enter the service-worker cache',()=>{
   execFileSync(process.execPath,['--check','public/offline-workspace.js']);
-  assert.match(sw,/cache\.addAll\(\[OFFLINE_PAGE, OFFLINE_SCRIPT\]\)/);
+  assert.match(sw,/cache\.addAll\(\[OFFLINE_PAGE, OFFLINE_SCRIPT\]\.map\(/);
   assert.match(sw,/request\.mode !== 'navigate'/);
   assert.doesNotMatch(sw,/caches\.put\(request/);
   assert.match(sw,/url\.pathname\.startsWith\('\/api\/'\)/);
@@ -113,11 +113,17 @@ test('safe workspace never locks out online access when no or invalid vault exis
   assert.ok(continueAt>0 && continueAt<hiddenActionsAt,'Continue online must be outside hidden unlock actions');
   assert.match(html,/id="unlock-form" hidden/);
   assert.match(html,/id="offline-remove-local"[^>]*hidden>Remove local offline workspace/);
-  assert.match(script,/No offline workspace is saved on this device\. Use Continue online/);
-  assert.match(script,/No valid offline workspace is saved on this device\. Use Continue online/);
+  assert.match(script,/Reconnect with Continue online — no passphrase needed/);
+  // Unlock form must NEVER auto-show: the only unhide is the explicit
+  // opt-in button handler, gated to deliberate /offline.html visits.
+  assert.equal((script.match(/unlockForm\.hidden=false/g)||[]).length,1,'unlock form unhidden outside explicit opt-in');
+  assert.match(script,/showUnlockButton\.addEventListener\('click'/);
+  assert.match(script,/deliberateVisit = location\.pathname === '\/offline\.html'/);
+  assert.match(html,/id="offline-show-unlock"[^>]*hidden/);
+  assert.doesNotMatch(html,/Your progress doesn't stop offline/);
   assert.match(script,/account and online data stay safe/);
-  assert.match(sw,/CACHE_PREFIX \+ 'v4'/);
-  assert.match(settings,/crystrack-public-offline-v4/);
+  assert.match(sw,/CACHE_PREFIX \+ 'v5'/);
+  assert.match(settings,/crystrack-public-offline-v5/);
   assert.match(settings,/removeLocalWorkspace\(\)/);
 
   const idb=mockIndexedDB();

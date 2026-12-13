@@ -40,7 +40,9 @@ function pushSupported() {
 export async function registerCrysTrackServiceWorker() {
   assertRealServicesAllowed();
   if (!('serviceWorker' in navigator)) throw new Error('Service workers are not supported by this browser');
-  return navigator.serviceWorker.register('/sw.js', { scope: '/' });
+  const registration = await navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' });
+  void registration.update().catch(() => null);
+  return registration;
 }
 
 async function saveSubscription(subscription: PushSubscription) {

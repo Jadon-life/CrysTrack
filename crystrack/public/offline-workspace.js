@@ -136,6 +136,8 @@
   const unlockForm = $('unlock-form');
   const actions = $('offline-actions');
   const removeLocalButton = $('offline-remove-local');
+  const showUnlockButton = $('offline-show-unlock');
+  const deliberateVisit = location.pathname === '/offline.html';
   const tabNames = ['Tasks','Goals','Assignments','Wealth','Notes'];
   let activeTab = 'Tasks',busy=false;
 
@@ -180,7 +182,7 @@
   }
   function render() {
     if (!payload) return;
-    unlockForm.hidden=true;actions.hidden=false;removeLocalButton.hidden=true;body.replaceChildren();
+    unlockForm.hidden=true;actions.hidden=false;removeLocalButton.hidden=true;if(showUnlockButton)showUnlockButton.hidden=true;body.replaceChildren();
     info.textContent='Saved: '+new Date(payload.savedAt).toLocaleString()+
       ' · Current data may have changed on the server. Offline edits are NOT confirmed.';
     const nav=element('nav',undefined,'offline-tabs');
@@ -363,30 +365,41 @@
     catch(err){notice(err.message||'Unable to unlock.',true);}
   });
   $('offline-sync').addEventListener('click',()=>void sync());
-  $('offline-lock').addEventListener('click',()=>{payload=null;sessionKey=null;envelope=null;actions.hidden=true;body.replaceChildren();unlockForm.hidden=false;removeLocalButton.hidden=false;notice('Offline workspace locked. Continue online does not need a passphrase.');});
+  $('offline-lock').addEventListener('click',()=>{payload=null;sessionKey=null;envelope=null;actions.hidden=true;body.replaceChildren();unlockForm.hidden=true;removeLocalButton.hidden=false;if(showUnlockButton)showUnlockButton.hidden=false;notice('Offline copy locked. Continue online does not need a passphrase.');});
   removeLocalButton.addEventListener('click',async()=>{
     if(!window.confirm('Remove the local offline workspace from this device? Your CrysTrack account and online data stay safe. Any unsynced offline edits or device-only notes in that local copy will be lost.'))return;
     try {
       await removeLocalWorkspace();
       payload=null;sessionKey=null;envelope=null;actions.hidden=true;body.replaceChildren();
-      unlockForm.hidden=true;removeLocalButton.hidden=true;info.textContent='';
+      unlockForm.hidden=true;removeLocalButton.hidden=true;if(showUnlockButton)showUnlockButton.hidden=true;info.textContent='';
       notice('Local offline workspace removed. Use Continue online to open CrysTrack.');
     } catch(e){notice(e.message||'Could not remove the local offline workspace.',true);}
   });
   $('offline-open-online').href='/';
+  // NEVER auto-prompt for a passphrase. The unlock form appears only after
+  // the user explicitly taps the opt-in button on a deliberate visit to
+  // /offline.html (linked from Settings). When this page is served as the
+  // fallback for a normal app URL, unlock UI stays completely hidden and
+  // any stale/invalid local copy is silently ignored.
+  if(showUnlockButton)showUnlockButton.addEventListener('click',()=>{
+    showUnlockButton.hidden=true;unlockForm.hidden=false;
+    const input=$('offline-passphrase');if(input)input.focus();
+  });
   readRecord().then(record=>{
-    if(validVaultRecord(record)){
-      unlockForm.hidden=false;removeLocalButton.hidden=false;
-      notice('Optional offline copy found. Enter its passphrase only to open that copy, or use Continue online.');
-    } else if(record){
-      unlockForm.hidden=true;removeLocalButton.hidden=false;
-      notice('No valid offline workspace is saved on this device. Use Continue online — no passphrase is needed. You can remove the damaged local copy below.',true);
+    unlockForm.hidden=true;
+    if(validVaultRecord(record) && deliberateVisit){
+      if(showUnlockButton)showUnlockButton.hidden=false;
+      removeLocalButton.hidden=false;
+      notice('Reconnect with Continue online — no passphrase needed. An optional offline copy you created in Settings can be opened below if you want it.');
+    } else if(record && deliberateVisit){
+      removeLocalButton.hidden=false;
+      notice('Reconnect with Continue online — no passphrase needed. A damaged local offline copy can be removed below.',true);
     } else {
-      unlockForm.hidden=true;removeLocalButton.hidden=true;
-      notice('No offline workspace is saved on this device. Use Continue online — no passphrase is needed.');
+      removeLocalButton.hidden=true;
+      notice('Reconnect with Continue online — no passphrase needed.');
     }
   }).catch(()=>{
     unlockForm.hidden=true;removeLocalButton.hidden=true;
-    notice('Device storage is unavailable. Use Continue online — no passphrase is needed.',true);
+    notice('Reconnect with Continue online — no passphrase needed.',true);
   });
 })();

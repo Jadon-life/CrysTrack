@@ -1,7 +1,7 @@
 /* CrysTrack service worker: public offline fallback plus signed-in push.
    NEVER cache authenticated API, finance, task, owner or Next.js HTML data. */
 const CACHE_PREFIX = 'crystrack-public-offline-';
-const SHELL_CACHE = CACHE_PREFIX + 'v4';
+const SHELL_CACHE = CACHE_PREFIX + 'v5';
 const OFFLINE_SCRIPT = '/offline-workspace.js';
 const OFFLINE_PAGE = '/offline.html';
 
@@ -25,7 +25,8 @@ self.addEventListener('install', event => {
   // Failing to fetch this generic public page leaves the previous SW intact.
   event.waitUntil(
     caches.open(SHELL_CACHE)
-      .then(cache => cache.addAll([OFFLINE_PAGE, OFFLINE_SCRIPT]))
+      .then(cache => cache.addAll([OFFLINE_PAGE, OFFLINE_SCRIPT].map(
+        path => new Request(path, { cache: 'reload' }))))
       .then(() => self.skipWaiting()),
   );
 });
@@ -51,8 +52,17 @@ self.addEventListener('fetch', event => {
   if (request.method === 'GET' && new URL(request.url).origin === self.location.origin &&
       (path === OFFLINE_SCRIPT || (path === OFFLINE_PAGE && request.mode === 'navigate'))) {
     const publicAsset = path;
-    event.respondWith(caches.open(SHELL_CACHE).then(async cache =>
-      (await cache.match(publicAsset)) || fetch(request)));
+    // Network-first so a fixed offline page replaces any stale cached copy
+    // immediately; cache is only the truly-offline fallback.
+    event.respondWith(caches.open(SHELL_CACHE).then(async cache => {
+      try {
+        const fresh = await fetch(new Request(publicAsset, { cache: 'no-store' }));
+        if (fresh.ok) await cache.put(publicAsset, fresh.clone());
+        return fresh;
+      } catch {
+        return (await cache.match(publicAsset)) || fetch(request);
+      }
+    }));
     return;
   }
   if (request.method !== 'GET' || request.mode !== 'navigate') return;
