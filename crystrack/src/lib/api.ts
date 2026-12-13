@@ -1,7 +1,7 @@
 // Client-side API helpers
 
 export async function fetcher(url: string, options?: RequestInit) {
-  // Flaky-network rule: no request may hang forever. 20s cap, and one
+  // Flaky-network rule: no request may hang forever. 8s cap, and one
   // automatic retry for idempotent GETs (a single dropped connection on
   // Nigerian mobile data must not surface as a broken app). Writes are
   // never auto-retried -- they may already have landed server-side.
@@ -13,7 +13,7 @@ export async function fetcher(url: string, options?: RequestInit) {
     try {
       res = await fetch(url, {
         ...options,
-        signal: options?.signal ?? AbortSignal.timeout(20000),
+        signal: options?.signal ?? AbortSignal.timeout(8000),
         headers: {
           'Content-Type': 'application/json',
           ...options?.headers,

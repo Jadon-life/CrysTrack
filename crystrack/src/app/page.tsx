@@ -29,8 +29,10 @@ import { fetcher, post } from '@/lib/api';
 import { reportSchema } from '@/lib/wealth-report';
 import { nextDailyBoundary } from '@/lib/today-streak';
 import { MoneyAmount } from '@/components/wealth/money-amount';
-import { DumpBox } from '@/components/dump/dump-box';
-import { DomainInsightCard } from '@/components/ai/domain-insight-card';
+import dynamic from 'next/dynamic';
+// Lazy: new upgrade cards must not weigh down first paint on slow networks.
+const DumpBox = dynamic(() => import('@/components/dump/dump-box').then(m => m.DumpBox), { ssr: false });
+const DomainInsightCard = dynamic(() => import('@/components/ai/domain-insight-card').then(m => m.DomainInsightCard), { ssr: false });
 import {
   dayInTimezone,
   dueSoonAssignments,
@@ -141,9 +143,11 @@ export default function DashboardPage() {
       const wealthSequence=++wealthRead.current;
 
       // Use the saved profile timezone for the daily date and task schedule.
-      const profile = await fetcher('/api/profile').catch(() => null);
+      const [profile, saved] = await Promise.all([
+        fetcher('/api/profile').catch(() => null),
+        fetcher('/api/daily-records/context').catch(() => null),
+      ]);
       const timezone = profile?.scheduling_timezone || profile?.timezone || profile?.current_timezone || environment.timezone || 'UTC';
-      const saved = await fetcher('/api/daily-records/context').catch(() => null);
       const context = saved ? {dateKey:saved.day,weekday:new Date(`${saved.day}T12:00:00Z`).getUTCDay(),timezone:saved.timezone} : { ...dayInTimezone(timezone), timezone };
       const date = context.dateKey;
       const weekday = context.weekday;
@@ -183,7 +187,10 @@ export default function DashboardPage() {
     };
 
     void load();
-    return () => { active = false; };
+    // Hard cap: Today paints within 4s even if every API hangs; data
+    // fills in when it arrives. Loading-forever is the Nigeria failure.
+    const cap = window.setTimeout(() => { if (active) setLoading(false); }, 4000);
+    return () => { active = false; window.clearTimeout(cap); };
   }, [environment.timezone, dailyBoundary]);
 
   useEffect(() => {
