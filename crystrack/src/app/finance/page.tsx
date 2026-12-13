@@ -35,7 +35,6 @@ import { GlassCard } from '@/components/shared/glass-card';
 import { Button } from '@/components/ui/button';
 import { MoneyAmount } from '@/components/wealth/money-amount';
 import { manualMoneyHint, editableMoney, moneyPresentation } from '@/lib/money-presentation';
-import { CsvTools } from '@/components/wealth/csv-tools';
 import { RecurringBills } from '@/components/wealth/recurring-bills';
 import { MonthlyBudgets } from '@/components/wealth/monthly-budgets';
 import { CreateModal } from '@/components/shared/create-modal';
@@ -65,7 +64,7 @@ export default function WealthPage() {
   const [data, setData] = useState(emptyData);
   const [ledgerRevision,setLedgerRevision] = useState(0);
   const [showRecent, setShowRecent] = useState(false);
-  const [wealthView,setWealthView] = useState<'overview'|'budgets'|'bills'|'csv'>('overview');
+  const [wealthView,setWealthView] = useState<'overview'|'budgets'|'bills'>('overview');
   const readGeneration=useRef(0);
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState('');
@@ -231,7 +230,7 @@ export default function WealthPage() {
           { label: 'Available', value: summary?.availableBalance || 0, icon: WalletCards, tone: 'text-emerald-300', note: 'Spendable cash from confirmed entries' },
           { label: 'Net cashflow', value: summary?.netSpendableFlow || 0, icon: summary?.netSpendableFlow >= 0 ? TrendingUp : TrendingDown, tone: summary?.netSpendableFlow >= 0 ? 'text-emerald-300' : 'text-red-300', note: 'Income − expenses − savings' },
           { label: 'Saved', value: summary?.savedBalance || 0, icon: ShieldCheck, tone: 'text-sky-300', note: 'Removed from available cash' },
-          { label: 'Safe to spend', value: summary?.safeToSpend || 0, icon: Banknote, tone: 'text-amber-300', note: 'After expected outflows & due debt' },
+          { label: 'Safe to spend', value: summary?.safeToSpend || 0, icon: Banknote, tone: 'text-amber-300', note: 'After bills due, expected outflows & due debt' },
           { label: 'Net position', value: summary?.netPosition || 0, icon: CircleDollarSign, tone: 'text-violet-300', note: 'Available + saved + owed to you − owed' },
         ].map(({ label, value, icon: Icon, tone, note }) => (
           <GlassCard key={label} padding="md">
@@ -274,9 +273,8 @@ export default function WealthPage() {
         <Button variant={wealthView==='overview'?'primary':'ghost'} aria-pressed={wealthView==='overview'} onClick={()=>setWealthView('overview')}>Overview</Button>
         <Button variant={wealthView==='budgets'?'primary':'ghost'} aria-pressed={wealthView==='budgets'} onClick={()=>setWealthView('budgets')}>Budgets</Button>
         <Button variant={wealthView==='bills'?'primary':'ghost'} aria-pressed={wealthView==='bills'} onClick={()=>setWealthView('bills')}>Bills & subscriptions</Button>
-        <Button variant={wealthView==='csv'?'primary':'ghost'} aria-pressed={wealthView==='csv'} onClick={()=>setWealthView('csv')}>CSV tools</Button>
       </div>
-      {wealthView==='overview'&&!summary ? <GlassCard padding="md"><div role="status" className="text-sm text-white">{loading?'Verifying the complete ledger…':'Wealth is temporarily unavailable. Refresh to verify your balances; no records were changed.'}</div><Button className="mt-3" disabled={loading} onClick={()=>void load(false)}>Refresh Wealth</Button></GlassCard> : wealthView==='csv' ? <CsvTools onChange={load}/> : wealthView==='bills' ? <RecurringBills currency={currency} rate={rate} ledgerRevision={ledgerRevision} onChange={load}/> : wealthView==='budgets'  ? <MonthlyBudgets currency={currency} rate={rate} ledgerRevision={ledgerRevision}/> : <>
+      {wealthView==='overview'&&!summary ? <GlassCard padding="md"><div role="status" className="text-sm text-white">{loading?'Verifying the complete ledger…':'Wealth is temporarily unavailable. Refresh to verify your balances; no records were changed.'}</div><Button className="mt-3" disabled={loading} onClick={()=>void load(false)}>Refresh Wealth</Button></GlassCard> : wealthView==='bills' ? <RecurringBills currency={currency} rate={rate} ledgerRevision={ledgerRevision} onChange={load}/> : wealthView==='budgets'  ? <MonthlyBudgets currency={currency} rate={rate} ledgerRevision={ledgerRevision}/> : <>
       <p className="w-fit rounded-lg bg-black/60 px-3 py-2 text-xs text-white" data-testid="wealth-report-status">All {data.reporting?.ledgerCount} recorded transactions · {data.reporting?.month} · {data.reporting?.timezone}</p>
       <section className="grid grid-cols-2 gap-3">
         {balanceCards.slice(0, 2)}
@@ -288,6 +286,7 @@ export default function WealthPage() {
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" onClick={()=>setWealthView('budgets')}>Review budgets</Button>
             <Button variant="outline" onClick={()=>setWealthView('bills')}>Review bills</Button>
+            {summary?.billsDueThisMonth && summary.billsDueThisMonth !== '0.00' && <button type="button" onClick={()=>setWealthView('bills')} className="inline-flex min-h-10 items-center rounded-lg bg-slate-950/70 px-3 text-sm text-orange-100 underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200">Bills due · {money(summary.billsDueThisMonth)}</button>}
             {summary?.dueLiabilities !== '0.00' && <a href="#wealth-debts" className="inline-flex min-h-10 items-center rounded-lg bg-slate-950/70 px-3 text-sm text-amber-100 underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200">Due debt · {money(summary.dueLiabilities)}</a>}
           </div>
         </section>

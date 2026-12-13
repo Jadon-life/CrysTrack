@@ -66,6 +66,7 @@ export interface WealthSummary {
   priorMonthExpenses: number;
   projectedExpenseChangePct: number | null;
   safeToSpend: number;
+  billsDueThisMonth: number;
   projectedMonthEndLow: number;
   projectedMonthEndHigh: number;
   dataMonths: number;
@@ -255,11 +256,19 @@ function remarkFromSummary(input: Omit<WealthSummary, 'deterministicRemark'>) {
   return 'Your cashflow is currently positive. Keep recording consistently so CrysTrack can distinguish normal variation from a genuine change in spending behaviour.';
 }
 
+export interface BillOccurrenceLike {
+  due_day: string;
+  expected_amount: number | string;
+  status: 'pending' | 'paid' | 'canceled';
+  bill_status?: 'active' | 'paused' | 'canceled';
+}
+
 export function summarizeWealth(
   entries: MoneyEntryLike[],
   debts: WealthDebtLike[] = [],
   expectedFlows: ExpectedFlowLike[] = [],
   now = new Date(),
+  billOccurrences: BillOccurrenceLike[] = [],
 ): WealthSummary {
   let availableBalance = 0;
   let savedBalance = 0;
@@ -312,9 +321,14 @@ export function summarizeWealth(
 
   const range = expectedRange(expectedFlows, now);
   const dueDebt = dueLiabilities(debts, now);
-  const safeToSpend = Math.max(0, availableBalance - range.expenseMax - dueDebt);
-  const projectedMonthEndLow = availableBalance + range.incomeMin - range.expenseMax - dueDebt;
-  const projectedMonthEndHigh = availableBalance + range.incomeMax - range.expenseMin - dueDebt;
+  // Pending bills due by month-end (overdue included) are spoken for.
+  const monthEndKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(endOfMonth(now).getDate()).padStart(2, '0')}`;
+  const billsDueThisMonth = billOccurrences
+    .filter((o) => o.status === 'pending' && (o.bill_status ?? 'active') === 'active' && o.due_day <= monthEndKey)
+    .reduce((sum, o) => sum + amountOf(o.expected_amount), 0);
+  const safeToSpend = Math.max(0, availableBalance - range.expenseMax - dueDebt - billsDueThisMonth);
+  const projectedMonthEndLow = availableBalance + range.incomeMin - range.expenseMax - dueDebt - billsDueThisMonth;
+  const projectedMonthEndHigh = availableBalance + range.incomeMax - range.expenseMin - dueDebt - billsDueThisMonth;
   const categoryPatterns = buildCategoryPatterns(entries, now);
 
   const spendingVelocity: WealthSummary['spendingVelocity'] =
@@ -342,6 +356,7 @@ export function summarizeWealth(
     priorMonthExpenses,
     projectedExpenseChangePct,
     safeToSpend,
+    billsDueThisMonth,
     projectedMonthEndLow,
     projectedMonthEndHigh,
     dataMonths: months.size,

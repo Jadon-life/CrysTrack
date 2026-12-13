@@ -1,0 +1,346 @@
+import { createClient } from '@/lib/supabase/server';
+import { NextResponse } from 'next/server';
+import { z } from 'zod';
+
+// Confirm/correct one dump proposal. Created records reuse the dump item's
+// UUID as their id, so confirming twice (or a network retry) can never
+// double-create a money record. Corrections are logged as training data.
+const noStore = { headers: { 'Cache-Control': 'private, no-store' } };
+
+const schema = z
+  .object({
+    action: z.enum(['confirm', 'dismiss']).default('confirm'),
+    correctedType: z.enum(['task', 'assignment', 'expense', 'income', 'goal', 'note', 'bill', 'budget', 'expected', 'debt']).optional(),
+    counterparty: z.string().trim().min(1).max(255).optional(),
+    title: z.string().trim().min(1).max(255).optional(),
+    amount: z.number().positive().max(100_000_000).optional(),
+  })
+  .strict();
+
+export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!z.string().uuid().safeParse(id).success) {
+    return NextResponse.json({ error: 'Invalid item.' }, { status: 400 });
+  }
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+  let body: unknown = {};
+  try {
+    body = await request.json();
+  } catch {
+    body = {};
+  }
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) return NextResponse.json({ error: 'Review the correction and try again.' }, { status: 400 });
+
+  const { data: item, error: itemError } = await supabase
+    .from('dump_items')
+    .select('*')
+    .eq('id', id)
+    .eq('user_id', user.id)
+    .maybeSingle();
+  if (itemError) return NextResponse.json({ error: 'Dump brain storage is not set up yet.' }, { status: 503, ...noStore });
+  if (!item) return NextResponse.json({ error: 'Item not found.' }, { status: 404 });
+  if (item.status === 'confirmed' || item.status === 'dismissed') {
+    return NextResponse.json({ item, replayed: true }, noStore);
+  }
+
+  if (parsed.data.action === 'dismiss') {
+    const { data: updated } = await supabase
+      .from('dump_items')
+      .update({ status: 'dismissed', reviewed_at: new Date().toISOString() })
+      .eq('id', id)
+      .eq('user_id', user.id)
+      .select('*')
+      .single();
+    return NextResponse.json({ item: updated }, noStore);
+  }
+
+  const finalType = parsed.data.correctedType ?? item.proposed_type;
+  const title = parsed.data.title ?? item.title;
+  const amount = parsed.data.amount ?? (item.amount != null ? Number(item.amount) : null);
+
+  let createdRecordType: string | null = null;
+  let createdRecordId: string | null = null;
+  let note: string | null = null;
+
+  if (finalType === 'expense' || finalType === 'income') {
+    if (!amount) return NextResponse.json({ error: 'Add the amount before confirming money.' }, { status: 400 });
+    const { error } = await supabase.from('money_entries').upsert(
+      {
+        id: item.id,
+        user_id: user.id,
+        type: finalType,
+        amount,
+        date: item.event_date ? `${item.event_date}T12:00:00Z` : new Date().toISOString(),
+        source: 'dump',
+        category: item.extracted?.category ?? null,
+        note: item.course_code ? `${title} (${item.course_code})` : title,
+      },
+      { onConflict: 'id', ignoreDuplicates: true },
+    );
+    if (error) return NextResponse.json({ error: 'Money record was not created. Try again.' }, { status: 503, ...noStore });
+    createdRecordType = 'money_entry';
+    createdRecordId = item.id;
+  } else if (finalType === 'goal' && item.extracted?.category === 'savings') {
+    // Savings conversion: "saved 5k" -> Wealth savings contribution of
+    // ₦5,000 to a finance target. Amount preserved, repeated savings add
+    // to the same target, and flow_kind 'saving' reduces available balance
+    // so safe-to-spend is aware. Never an expense, never a spawned goal.
+    if (!amount) return NextResponse.json({ error: 'Add the amount before confirming savings.' }, { status: 400 });
+    const { data: existingEntry } = await supabase
+      .from('money_entries').select('id, target_id').eq('id', item.id).eq('user_id', user.id).maybeSingle();
+    if (existingEntry) {
+      createdRecordType = 'savings_contribution';
+      createdRecordId = item.id;
+      note = 'Already filed — savings not double-counted.';
+    } else {
+      let { data: target } = await supabase
+        .from('finance_targets').select('id').eq('user_id', user.id).eq('status', 'active')
+        .order('created_at', { ascending: true }).limit(1).maybeSingle();
+      if (!target) {
+        const created = await supabase.from('finance_targets')
+          .insert({ user_id: user.id, title: 'Savings', target_amount: amount, current_amount: 0, status: 'active', description: 'Default savings target created from a dump.' })
+          .select('id').single();
+        if (created.error || !created.data) return NextResponse.json({ error: 'Savings target was not created. Try again.' }, { status: 503, ...noStore });
+        target = created.data;
+      }
+      const { error } = await supabase.from('money_entries').insert({
+        id: item.id, user_id: user.id, type: 'saving', flow_kind: 'saving', amount,
+        date: item.event_date ? `${item.event_date}T12:00:00Z` : new Date().toISOString(),
+        source: 'dump', category: 'Savings', note: title, target_id: target.id,
+      });
+      if (error) return NextResponse.json({ error: 'Savings record was not created. Try again.' }, { status: 503, ...noStore });
+      const { error: targetError } = await supabase.rpc('adjust_target', { target_uuid: target.id, amount_delta: amount });
+      if (targetError) {
+        await supabase.from('money_entries').delete().eq('id', item.id).eq('user_id', user.id);
+        return NextResponse.json({ error: 'Could not update the savings target. Try again.' }, { status: 503, ...noStore });
+      }
+      createdRecordType = 'savings_contribution';
+      createdRecordId = item.id;
+      note = 'Filed as savings into your Wealth target.';
+    }
+  } else if (finalType === 'goal') {
+    const { error } = await supabase.from('goals').upsert(
+      {
+        id: item.id,
+        user_id: user.id,
+        title,
+        deadline: item.event_date ? `${item.event_date}T12:00:00Z` : null,
+        category: item.extracted?.category ?? item.course_code ?? null,
+        status: 'active',
+      },
+      { onConflict: 'id', ignoreDuplicates: true },
+    );
+    if (error) return NextResponse.json({ error: 'Goal was not created. Try again.' }, { status: 503, ...noStore });
+    createdRecordType = 'goal';
+    createdRecordId = item.id;
+  } else if (finalType === 'assignment' && item.event_date) {
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('scheduling_timezone,timezone')
+      .eq('user_id', user.id)
+      .maybeSingle();
+    const timezone = profile?.scheduling_timezone || profile?.timezone || 'UTC';
+    const { error } = await supabase.rpc('assignment_mutate', {
+      p_action: 'create',
+      p_id: item.id,
+      p_revision: null,
+      p_fields: {
+        title,
+        description: item.date_certainty === 'confirmed' ? null : 'Date is tentative — confirm when the school announces it.',
+        deadline: `${item.event_date}T12:00:00Z`,
+        priority: 'medium',
+        category: item.course_code ?? null,
+        reminder_config: { enabled: item.date_certainty === 'confirmed', channels: ['push'], offsetMinutes: [1440, 120] },
+        timezone,
+      },
+    });
+    if (error) return NextResponse.json({ error: 'Assignment was not created. Try again.' }, { status: 503, ...noStore });
+    createdRecordType = 'assignment';
+    createdRecordId = item.id;
+  } else if (finalType === 'task') {
+    const { error } = await supabase.from('recurring_tasks').upsert(
+      { id: item.id, user_id: user.id, title, category: item.extracted?.category ?? item.course_code ?? null, active: true },
+      { onConflict: 'id', ignoreDuplicates: true },
+    );
+    if (error) return NextResponse.json({ error: 'Task was not created. Try again.' }, { status: 503, ...noStore });
+    if (item.event_date) {
+      // Dated one-off: bounded schedule + occurrence on that date so it
+      // surfaces on Today/calendar that day only, not every week.
+      const weekday = new Date(`${item.event_date}T12:00:00Z`).getUTCDay();
+      await supabase.from('task_schedules').upsert(
+        { id: item.id, task_id: item.id, weekday, start_date: `${item.event_date}T12:00:00Z`, end_date: `${item.event_date}T12:00:00Z` },
+        { onConflict: 'id', ignoreDuplicates: true },
+      );
+      const { error: occError } = await supabase.from('task_occurrences').upsert(
+        { id: item.id, task_id: item.id, date: `${item.event_date}T12:00:00Z`, status: 'pending' },
+        { onConflict: 'id', ignoreDuplicates: true },
+      );
+      if (occError) return NextResponse.json({ error: 'Task created but its date was not scheduled. Try again.' }, { status: 503, ...noStore });
+      note = `Scheduled for ${item.event_date}.`;
+    }
+    createdRecordType = 'task';
+    createdRecordId = item.id;
+  } else if (finalType === 'note') {
+    // Notes get a proper searchable home (migration 0027), idempotent by id.
+    const { error } = await supabase.from('notes').upsert(
+      { id: item.id, user_id: user.id, title, body: item.raw_segment, course_code: item.course_code ?? null, source: 'dump' },
+      { onConflict: 'id', ignoreDuplicates: true },
+    );
+    if (error) return NextResponse.json({ error: 'Notes storage is not set up yet (migration 0027).' }, { status: 503, ...noStore });
+    createdRecordType = 'note';
+    createdRecordId = item.id;
+    note = 'Filed in Notes — searchable.';
+  } else if (['bill', 'budget', 'expected', 'debt'].includes(finalType)) {
+    // Wealth planning conversions (2026-12-13). Existing tables/RPCs only;
+    // NGN only because bills/budgets are NGN-authoritative in Wealth.
+    if (!amount) return NextResponse.json({ error: 'Add the amount before confirming this.' }, { status: 400 });
+    if (item.currency && item.currency !== 'NGN') {
+      return NextResponse.json(
+        { error: 'Wealth bills, budgets, expected money and debts are in naira — convert the amount or file it manually in Wealth.' },
+        { status: 400 },
+      );
+    }
+    const extracted = item.extracted ?? {};
+    const wealthCategory = extracted.wealthCategory ?? 'Other';
+    const { data: profile } = await supabase
+      .from('profiles').select('scheduling_timezone,timezone').eq('user_id', user.id).maybeSingle();
+    const timezone = profile?.scheduling_timezone || profile?.timezone || 'UTC';
+    const amountText = amount.toFixed(2);
+
+    if (finalType === 'bill') {
+      const { data: existing } = await supabase
+        .from('wealth_recurring_bills').select('id').eq('id', item.id).eq('user_id', user.id).maybeSingle();
+      if (existing) {
+        createdRecordType = 'wealth_recurring_bill';
+        createdRecordId = item.id;
+        note = 'Already filed — bill not duplicated.';
+      } else {
+        const frequency = ['weekly', 'monthly', 'quarterly', 'yearly'].includes(extracted.frequency)
+          ? extracted.frequency : 'monthly';
+        const firstDue = item.event_date ?? new Date().toISOString().slice(0, 10);
+        const { error } = await supabase.rpc('wealth_bill_mutate', {
+          p_action: 'create', p_id: item.id, p_revision: 0, p_request: item.id, p_timezone: timezone,
+          p_fields: {
+            title: title.slice(0, 120), category: wealthCategory, merchant: null, amount: amountText,
+            frequency, firstDue, endDate: null, reminderEnabled: false,
+          },
+        });
+        if (error) return NextResponse.json({ error: 'Bill was not created. Check Wealth bills are set up, then try again.' }, { status: 503, ...noStore });
+        createdRecordType = 'wealth_recurring_bill';
+        createdRecordId = item.id;
+        note = item.event_date
+          ? `Filed as a ${frequency} bill — it now counts against safe-to-spend when due.`
+          : 'Filed as a monthly bill starting today (no due date was stated) — adjust it in Wealth.';
+      }
+    } else if (finalType === 'budget') {
+      // Budgets are per current month + category; setting the same limit
+      // again is a replay, not a second budget.
+      const month = `${new Date().toISOString().slice(0, 7)}-01`;
+      const { data: existing } = await supabase
+        .from('wealth_monthly_budgets').select('id,revision,limit_amount,active')
+        .eq('user_id', user.id).eq('month', month).eq('category', wealthCategory).maybeSingle();
+      if (existing?.active && Number(existing.limit_amount) === amount) {
+        createdRecordType = 'wealth_monthly_budget';
+        createdRecordId = existing.id;
+        note = 'Already filed — that budget limit is set.';
+      } else {
+        const { data, error } = await supabase.rpc('wealth_budget_mutate', {
+          p_action: 'set', p_month: month, p_category: wealthCategory, p_limit: amountText,
+          p_revision: existing?.revision ?? 0, p_request_id: item.id, p_timezone: timezone,
+        });
+        if (error) return NextResponse.json({ error: 'Budget was not set. Check Wealth budgets are set up, then try again.' }, { status: 503, ...noStore });
+        createdRecordType = 'wealth_monthly_budget';
+        createdRecordId = data?.id ?? existing?.id ?? item.id;
+        note = `${wealthCategory} budget set for this month.`;
+      }
+    } else if (finalType === 'expected') {
+      const frequency = ['one_off', 'weekly', 'monthly', 'quarterly', 'yearly', 'irregular'].includes(extracted.frequency)
+        ? extracted.frequency : 'one_off';
+      const { error } = await supabase.from('wealth_expected_flows').upsert(
+        {
+          id: item.id, user_id: user.id, direction: extracted.direction ?? 'income', title: title.slice(0, 255),
+          category: wealthCategory, amount_min: amount, amount_max: null, frequency,
+          expected_on: item.event_date ? `${item.event_date}T12:00:00Z` : null,
+          timing_hint: item.date_certainty === 'confirmed' ? null : 'Date tentative — from a dump.',
+          note: 'From a dump.',
+        },
+        { onConflict: 'id', ignoreDuplicates: true },
+      );
+      if (error) return NextResponse.json({ error: 'Expected money was not created. Try again.' }, { status: 503, ...noStore });
+      createdRecordType = 'wealth_expected_flow';
+      createdRecordId = item.id;
+      note = 'Filed as expected money — confirm it in Wealth when it lands.';
+    } else {
+      // Debt: create_wealth_debt also records the borrow/lend cash movement
+      // atomically. It mints its own id, so idempotency is by dump marker.
+      const counterparty = parsed.data.counterparty ?? extracted.counterparty ?? null;
+      if (!counterparty) {
+        return NextResponse.json({ error: 'Add who this debt is with before confirming.' }, { status: 400 });
+      }
+      const marker = `From dump ${item.id}`;
+      const { data: existing } = await supabase
+        .from('wealth_debts').select('id').eq('user_id', user.id).like('note', `${marker}%`).maybeSingle();
+      if (existing) {
+        createdRecordType = 'wealth_debt';
+        createdRecordId = existing.id;
+        note = 'Already filed — debt not duplicated.';
+      } else {
+        const kind = extracted.debtKind === 'receivable' ? 'receivable' : 'liability';
+        const { data, error } = await supabase.rpc('create_wealth_debt', {
+          p_kind: kind, p_counterparty: counterparty, p_amount: amount,
+          p_due_date: item.event_date ? `${item.event_date}T12:00:00Z` : null,
+          p_note: `${marker}: ${title}`,
+        });
+        if (error) return NextResponse.json({ error: 'Debt was not created. Try again.' }, { status: 503, ...noStore });
+        createdRecordType = 'wealth_debt';
+        createdRecordId = data?.id ?? item.id;
+        note = kind === 'liability'
+          ? `Filed as money you owe ${counterparty}.`
+          : `Filed as money ${counterparty} owes you.`;
+      }
+    }
+  } else {
+    // Dateless assignment: watchlist-visible via GET /api/dumps watchlist;
+    // no deadline is invented.
+    createdRecordType = 'dump_item_watchlist';
+    createdRecordId = item.id;
+    note = 'No date announced yet — on your watchlist, no deadline invented.';
+  }
+
+  const corrected =
+    finalType !== item.proposed_type || title !== item.title || (amount != null && Number(item.amount ?? 0) !== amount);
+  if (corrected) {
+    await supabase.from('dump_corrections').insert({
+      dump_item_id: item.id,
+      user_id: user.id,
+      proposed_type: item.proposed_type,
+      corrected_type: finalType,
+      proposed: { title: item.title, amount: item.amount, confidence: item.confidence },
+      corrected: { title, amount },
+    });
+  }
+
+  const { data: updated, error: updateError } = await supabase
+    .from('dump_items')
+    .update({
+      status: 'confirmed',
+      final_type: finalType,
+      title,
+      amount,
+      created_record_type: createdRecordType,
+      created_record_id: createdRecordId,
+      reviewed_at: new Date().toISOString(),
+    })
+    .eq('id', id)
+    .eq('user_id', user.id)
+    .select('*')
+    .single();
+  if (updateError) return NextResponse.json({ error: 'Record created but inbox update failed. Refresh.' }, { status: 503, ...noStore });
+  return NextResponse.json({ item: updated, note }, noStore);
+}

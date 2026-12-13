@@ -90,6 +90,16 @@ const flow = z
   })
   .passthrough()
   .refine((v) => v.amount_max === null || kobo(v.amount_max) >= kobo(v.amount_min));
+const billOccurrence = z
+  .object({
+    ...identity,
+    bill_id: z.string().uuid(),
+    due_day: day,
+    expected_amount: positive,
+    status: z.enum(['pending', 'paid', 'canceled']),
+    bill_status: z.enum(['active', 'paused', 'canceled']),
+  })
+  .strict();
 export const snapshotSchema = z
   .object({
     timezone: zone,
@@ -100,6 +110,10 @@ export const snapshotSchema = z
     targets: z.array(target).max(10000),
     debts: z.array(debt).max(10000),
     expectedFlows: z.array(flow).max(10000),
+    // Optional for older snapshots/demo; server always sends it. Pending
+    // bill occurrences due by month-end (overdue included) reduce
+    // safe-to-spend: a planned bill is money already spoken for.
+    billOccurrences: z.array(billOccurrence).max(10000).default([]),
   })
   .strict();
 export type WealthSnapshot = z.infer<typeof snapshotSchema>;
@@ -167,6 +181,7 @@ const amountKeys = [
   'expectedIncomeMax',
   'expectedExpenseMin',
   'expectedExpenseMax',
+  'billsDueThisMonth',
 ] as const;
 const amountShape = Object.fromEntries(amountKeys.map((k) => [k, money])) as {
   [K in (typeof amountKeys)[number]]: typeof money;
@@ -228,7 +243,7 @@ export function buildWealthReport(raw: unknown, owner: string): WealthReport {
     elapsed = B(Number(s.today.slice(8))),
     [year, m] = month.split('-').map(Number),
     days = B(new Date(Date.UTC(year, m, 0)).getUTCDate());
-  for (const collection of [s.entries, s.targets, s.debts, s.expectedFlows]) {
+  for (const collection of [s.entries, s.targets, s.debts, s.expectedFlows, s.billOccurrences]) {
     const ids = new Set<string>();
     for (const row of collection) {
       if (row.user_id !== owner || ids.has(row.id)) throw Error('Invalid owner/identity coverage');
@@ -281,6 +296,16 @@ export function buildWealthReport(raw: unknown, owner: string): WealthReport {
           (!d.due_date || localDay(d.due_date, s.timezone) < shift(month, 1) + '-01'),
       )
       .map((d) => kobo(d.outstanding_amount)),
+  );
+  const billsDue = sum(
+    s.billOccurrences
+      .filter(
+        (o) =>
+          o.status === 'pending' &&
+          o.bill_status === 'active' &&
+          o.due_day < shift(month, 1) + '-01',
+      )
+      .map((o) => kobo(o.expected_amount)),
   );
   let inMin = B(0),
     inMax = B(0),
@@ -374,14 +399,15 @@ export function buildWealthReport(raw: unknown, owner: string): WealthReport {
     averageDailySpend: decimal(rounded(expense, elapsed)),
     projectedMonthExpenses: decimal(rounded(expense * days, elapsed)),
     priorMonthExpenses: decimal(prior),
-    safeToSpend: decimal(max0(available - outMax - due)),
-    projectedMonthEndLow: decimal(available + inMin - outMax - due),
-    projectedMonthEndHigh: decimal(available + inMax - outMin - due),
+    safeToSpend: decimal(max0(available - outMax - due - billsDue)),
+    projectedMonthEndLow: decimal(available + inMin - outMax - due - billsDue),
+    projectedMonthEndHigh: decimal(available + inMax - outMin - due - billsDue),
     dueLiabilities: decimal(due),
     expectedIncomeMin: decimal(inMin),
     expectedIncomeMax: decimal(inMax),
     expectedExpenseMin: decimal(outMin),
     expectedExpenseMax: decimal(outMax),
+    billsDueThisMonth: decimal(billsDue),
     savingsRatePct: income > B(0) ? pct(savedMonth, income) : null,
     projectedExpenseChangePct: prior > B(0) ? pct(delta, den) : null,
     dataMonths: months.size,

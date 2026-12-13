@@ -111,7 +111,7 @@ export async function GET(request: Request) {
     const weekdays = (task.task_schedules || []).map((schedule: any) => schedule.weekday);
     const todayOccurrence = taskOccurrences.find((occurrence: any) => occurrenceDateKey(occurrence.date) === todayKey);
     const daily = frozen.find(row => row.routine_key === task.id);
-    const scheduledToday = Boolean(daily); // Missing historical eligibility remains unknown.
+    const scheduledToday = Boolean(daily) || Boolean(todayOccurrence); // One-off dated dump tasks surface via their occurrence.
     const snapshot = daily ? {title:daily.title,description:daily.description,preferred_time:daily.preferred_time,category:daily.category} : {};
     return {
       ...task, ...snapshot,

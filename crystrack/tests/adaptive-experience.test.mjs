@@ -7,8 +7,8 @@ const read = (path) => readFileSync(join(root, path), 'utf8');
 
 test('top navigation follows the approved information architecture', () => {
   const nav = read('src/components/navigation/nav-items.tsx');
-  for (const label of ['Today', 'Plan', 'Wealth', 'Insights', 'Calendar']) assert.match(nav, new RegExp(`label: '${label}'`));
-  assert.doesNotMatch(nav, /label: 'Settings'/);
+  for (const label of ['Today', 'Tasks', 'Assignments', 'Goals', 'Calendar', 'Wealth', 'History', 'Settings']) assert.match(nav, new RegExp(`label: '${label}'`));
+  assert.doesNotMatch(nav, /label: '(Plan|Insights|AI)'/);
   const layout = read('src/components/layout/app-layout.tsx');
   assert.match(layout, /<TopNavigation/);
   assert.match(layout, /<EnvironmentBackground/);

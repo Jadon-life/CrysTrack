@@ -47,6 +47,7 @@ export default function HistoryPage() {
   const [hasMore, setHasMore] = useState(false);
   const [nextPage, setNextPage] = useState(1);
   const [error, setError] = useState('');
+  const [insights, setInsights] = useState<any[]>([]);
   const versionRef = useRef(0);
 
   useEffect(() => {
@@ -89,6 +90,12 @@ export default function HistoryPage() {
     return () => { if (version === versionRef.current) versionRef.current += 1; };
   }, [filterType]);
 
+  useEffect(() => {
+    let active = true;
+    void fetcher('/api/insights').then((rows) => { if (active && Array.isArray(rows)) setInsights(rows.slice(0, 4)); }).catch(() => null);
+    return () => { active = false; };
+  }, []);
+
   const months = useMemo(() => groupHistoryByMonth(history, timezone), [history, timezone]);
 
   const loadOlder = async () => {
@@ -120,6 +127,16 @@ export default function HistoryPage() {
         <h1 className="mt-1 text-2xl font-bold text-white">History</h1>
         <p className="mt-1 text-sm text-white/85">Open a month, then a day, to see your recorded activities.</p>
       </header>
+      {insights.length > 0 && (
+        <section aria-label="Insights summary" className="grid gap-3 sm:grid-cols-2">
+          {insights.map((insight: any, index: number) => (
+            <GlassCard key={insight.id ?? index} padding="md">
+              <p className="text-sm font-semibold text-white">{insight.title || 'Insight'}</p>
+              <p className="mt-1 text-sm text-[var(--theme-text-muted)]">{insight.description || insight.message || insight.summary || ''}</p>
+            </GlassCard>
+          ))}
+        </section>
+      )}
 
       <GlassCard padding="sm">
         <div className="mb-3 flex items-center gap-2">
@@ -156,7 +173,7 @@ export default function HistoryPage() {
           {filterType ? (
             <button type="button" onClick={() => setFilterType(null)} className="mt-4 inline-flex min-h-10 items-center rounded-lg border border-[var(--theme-border)] bg-white/10 px-4 text-sm font-semibold text-white hover:bg-white/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300">Show all activity</button>
           ) : (
-            <Link href="/plan" className="mt-4 inline-flex min-h-10 items-center rounded-lg border border-[var(--theme-border)] bg-white/10 px-4 text-sm font-semibold text-white hover:bg-white/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300">Explore Plan</Link>
+            <Link href="/tasks" className="mt-4 inline-flex min-h-10 items-center rounded-lg border border-[var(--theme-border)] bg-white/10 px-4 text-sm font-semibold text-white hover:bg-white/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300">Explore Tasks</Link>
           )}
         </GlassCard>
       )}

@@ -5,14 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { mobileNavItems, navItemIsActive } from './nav-items';
 import { cn } from '@/lib/utils';
-import { Menu, X, Diamond, CheckSquare, Target, ClipboardList, History } from 'lucide-react';
-
-const planLinks = [
-  { label: 'Tasks', href: '/tasks', icon: <CheckSquare className="w-5 h-5" /> },
-  { label: 'Goals', href: '/goals', icon: <Target className="w-5 h-5" /> },
-  { label: 'Assignments', href: '/assignments', icon: <ClipboardList className="w-5 h-5" /> },
-  { label: 'History', href: '/history', icon: <History className="w-5 h-5" /> },
-];
+import { Menu, X, Diamond } from 'lucide-react';
 
 export function MobileNav() {
   const pathname = usePathname();
@@ -50,10 +43,6 @@ export function MobileNav() {
                 const isActive = navItemIsActive(pathname, item);
                 return <Link key={item.href} href={item.href} onClick={() => setMenuOpen(false)} className={cn('flex items-center gap-4 px-4 py-3 rounded-xl text-sm font-medium transition-colors', isActive ? 'bg-blue-500/10 text-white' : 'text-slate-400 hover:text-white hover:bg-white/[0.035]')}><span className={isActive ? 'text-blue-400' : ''}>{item.icon}</span><span>{item.label}</span></Link>;
               })}
-            </div>
-            <p className="px-2 mt-6 mb-2 text-xs uppercase tracking-[0.16em] text-slate-600">Plan shortcuts</p>
-            <div className="space-y-1">
-              {planLinks.map((item) => <Link key={item.href} href={item.href} onClick={() => setMenuOpen(false)} className="flex items-center gap-4 px-4 py-3 rounded-xl text-sm font-medium text-slate-400 hover:text-white hover:bg-white/[0.035] transition-colors"><span>{item.icon}</span><span>{item.label}</span></Link>)}
             </div>
           </nav>
         </div>

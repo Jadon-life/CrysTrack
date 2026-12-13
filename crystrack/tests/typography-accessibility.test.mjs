@@ -27,7 +27,7 @@ test('navigation controls have accessible names and visible focus', () => {
   const mobile = read('src/components/navigation/mobile-nav.tsx');
   const css = read('src/app/premium-glass-refinement.css');
   assert.match(nav, /aria-label="Close navigation"/);
-  assert.match(nav, /aria-label="Refresh local weather and location"/);
+  assert.doesNotMatch(nav, /Refresh local weather and location/);
   assert.match(nav, /Close profile menu/);
   assert.match(mobile, /aria-label="Open more navigation"/);
   assert.match(mobile, /aria-label="Close more navigation"/);

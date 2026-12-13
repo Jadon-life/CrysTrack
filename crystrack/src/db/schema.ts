@@ -390,3 +390,17 @@ export const aiPrivacyRequests = aiPrivacySchema.table('requests', {
 export type AiPrivacyPreference = typeof aiPrivacyPreferences.$inferSelect;
 export type AiPrivacyMutation = typeof aiPrivacyMutations.$inferSelect;
 export type AiPrivacyRequest = typeof aiPrivacyRequests.$inferSelect;
+
+// Notes (migration 0027, file-only until hosted gate): standalone searchable
+// home for dump notes, distinct from the one-per-day daily_notes journal.
+export const notes = pgTable('notes', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id').notNull(),
+  title: text('title').notNull(),
+  body: text('body').notNull().default(''),
+  courseCode: varchar('course_code', { length: 32 }),
+  source: varchar('source', { length: 32 }).notNull().default('manual'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
+}, (table) => ({ userCreatedIdx: index('notes_user_created_idx').on(table.userId, table.createdAt) }));
+export type Note = typeof notes.$inferSelect;

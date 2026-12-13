@@ -295,9 +295,16 @@ test('read derivation is immutable and AI sanitization contains no source line i
 
 test('read adapter denies malformed, foreign and absent coverage without masking a zero', async () => {
   const { readWealthReport } = load('src/lib/wealth-report-server.ts');
+  const emptyBills = () => {
+    const chain = {
+      select: () => chain, eq: () => chain, limit: async () => ({ data: [], error: null }),
+    };
+    return chain;
+  };
   assert.equal(
-    (await readWealthReport({ rpc: async () => ({ data: snap(), error: null }) }, uid)).summary
-      .availableBalance,
+    (await readWealthReport(
+      { rpc: async () => ({ data: snap(), error: null }), from: emptyBills }, uid,
+    )).summary.availableBalance,
     '0.00',
   );
   for (const response of [
@@ -326,6 +333,12 @@ test('AI wealth context shares exact authority and saved-zone metadata without p
   raw.entries[0].reference = 'PRIVATE REFERENCE';
   const client = {
     from(table) {
+      if (table === 'wealth_bill_occurrences' || table === 'wealth_recurring_bills') {
+        const chain = {
+          select: () => chain, eq: () => chain, limit: async () => ({ data: [], error: null }),
+        };
+        return chain;
+      }
       assert.equal(table, 'profiles');
       return {
         select() {

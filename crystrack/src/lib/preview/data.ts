@@ -24,6 +24,13 @@ const profile = {user_id:DEMO_USER.id,display_name:'Demo Explorer',timezone:'Afr
 const preferences = {theme_preference:'adaptive',reduced_motion:false,weather_enabled:false,dnd_enabled:false,
   default_reminder_channels:[],untimed_task_reminder_time:'10:00',incomplete_task_reminder_time:'19:00'};
 const demoWealth=buildWealthReport({timezone:'Africa/Lagos',today:DEMO_DAY,count:0,buckets:[],entries:[],targets:[],debts:[],expectedFlows:[]},DEMO_USER.id);
+
+const demoDumpItems = [
+  {id:'00000000-0000-4000-8000-000000000021',raw_segment:'netflix subscription 5k monthly',proposed_type:'bill',final_type:null,title:'Netflix subscription 5k monthly',amount:5000,currency:'NGN',course_code:null,event_date:'2026-10-05',date_certainty:'tentative',confidence:0.9,extracted:{confidenceLabel:'Sure',frequency:'monthly',wealthCategory:'Subscriptions'},reasons:['recurring bill'],status:'proposed',created_at:DEMO_USER.created_at},
+  {id:'00000000-0000-4000-8000-000000000022',raw_segment:'food budget 40k this month',proposed_type:'budget',final_type:null,title:'Food budget 40k this month',amount:40000,currency:'NGN',course_code:null,event_date:null,date_certainty:'unknown',confidence:0.9,extracted:{confidenceLabel:'Sure',wealthCategory:'Food'},reasons:['monthly budget limit'],status:'proposed',created_at:DEMO_USER.created_at},
+  {id:'00000000-0000-4000-8000-000000000023',raw_segment:'mum will send me 20k next week',proposed_type:'expected',final_type:null,title:'Mum will send me 20k next week',amount:20000,currency:'NGN',course_code:null,event_date:'2026-10-05',date_certainty:'tentative',confidence:0.85,extracted:{confidenceLabel:'Sure',direction:'income',wealthCategory:'Family'},reasons:['money expected in'],status:'proposed',created_at:DEMO_USER.created_at},
+  {id:'00000000-0000-4000-8000-000000000024',raw_segment:'i owe tunde 5k',proposed_type:'debt',final_type:'debt',title:'I owe Tunde 5k',amount:5000,currency:'NGN',course_code:null,event_date:null,date_certainty:'unknown',confidence:0.9,extracted:{confidenceLabel:'Sure',counterparty:'Tunde',debtKind:'liability'},reasons:['you owe Tunde'],status:'confirmed',created_record_type:'wealth_debt',created_at:DEMO_USER.created_at},
+];
 const context = {day:DEMO_DAY,timezone:'Africa/Lagos',revision:1,captureStartsOn:DEMO_DAY};
 const conversation = {id:conversationId,title:'About this synthetic demo',created_at:DEMO_USER.created_at,updated_at:DEMO_USER.created_at};
 
@@ -51,6 +58,10 @@ export function demoRead(pathname: string, search = new URLSearchParams()): unkn
   if (pathname === '/api/daily-records') return {context,snapshots:[]};
   if (/^\/api\/daily-notes\/\d{4}-\d{2}-\d{2}$/.test(pathname)) return {day_key:DEMO_DAY,body:'',revision:0,updated_at:null};
   if (pathname === '/api/wealth') return demoWealth;
+  if (pathname === '/api/dumps' && search.get('view') === 'history') return {dumps:[{id:'00000000-0000-4000-8000-000000000020',raw_text:'netflix subscription 5k monthly. food budget 40k. mum will send me 20k next week. i owe tunde 5k',created_at:DEMO_USER.created_at,items:demoDumpItems}],counts:{waiting:3,confirmed:1,dismissed:0}};
+  if (pathname === '/api/dumps') return {items:demoDumpItems.filter(i=>i.status!=='confirmed'),watchlist:[]};
+  if (pathname === '/api/calendar/feed') return {bills:[{id:'demo-bill-1',title:'Netflix subscription',day:'2026-10-05',amount:5000}],expected:[{id:'demo-exp-1',title:'Mum will send me 20k',direction:'income',amount:20000,expectedOn:'2026-10-05T12:00:00Z',frequency:'one_off'}],tentative:[{id:'demo-tent-1',title:'PHY 101 test (PHY 101)',day:'2026-10-02',type:'assignment'}],available:{bills:true,expected:true,tentative:true}};
+  if (pathname === '/api/courses') return {courses:[{id:'00000000-0000-4000-8000-000000000031',code:'PHY 101',title:'General Physics I',lecturer:null}],timetable:[{id:'00000000-0000-4000-8000-000000000032',course_id:'00000000-0000-4000-8000-000000000031',weekday:1,start_time:'08:00',end_time:'10:00',venue:'LT1',kind:'lecture'}],materials:[{id:'00000000-0000-4000-8000-000000000033',course_id:'00000000-0000-4000-8000-000000000031',title:'Week 3 slides (NotebookLM)',kind:'notebooklm',url:null}]};
   if (['/api/finance','/api/finance/entries','/api/finance/targets','/api/wealth/debts','/api/wealth/expected','/api/reminders'].includes(pathname)) return [];
   if (pathname === '/api/history') {
     const rows = [{id:'synthetic-history',type:'task_completed',entity_type:'task',entity_id:taskId,
