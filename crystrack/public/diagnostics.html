@@ -77,10 +77,13 @@
       grade(asset, r.ms, 'HTTP ' + r.res.status);
     }).catch(function () { set(asset, 'red', '● failed'); });
 
-    var sw = row('Offline worker');
-    if (!('serviceWorker' in navigator)) set(sw, 'amber', '● not supported here');
-    else navigator.serviceWorker.getRegistration().then(function (reg) {
-      set(sw, reg ? 'green' : 'amber', reg ? '● installed' : '● not installed yet');
+    var sw = row('Offline worker (removed)');
+    if (!('serviceWorker' in navigator)) set(sw, 'green', '● not supported here — cannot block you');
+    else navigator.serviceWorker.getRegistrations().then(function (regs) {
+      // Green means no worker can intercept navigation. A leftover
+      // registration is removed by the app/kill switch on next open.
+      set(sw, regs.length ? 'amber' : 'green',
+        regs.length ? '● old worker present — open CrysTrack once to remove it' : '● removed — cannot block you');
     }).catch(function () { set(sw, 'amber', '● unknown'); });
   }
   document.getElementById('again').addEventListener('click', run);

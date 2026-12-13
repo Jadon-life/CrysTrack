@@ -20,10 +20,26 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     if (!loading && !user && !isAuthPage) router.push('/auth');
   }, [user, loading, isAuthPage, router]);
 
+  // Emergency access fix: CrysTrack deliberately does NOT register a
+  // service worker. Older workers stranded users on the offline/unlock
+  // fallback, so every load removes any leftover registration and its
+  // caches. /sw.js is now a self-unregistering kill switch for devices
+  // whose old worker updates before this page code runs.
   React.useEffect(() => {
-    if (isRestrictedPreview() || !user || isAuthPage || typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
-    import('@/lib/push').then(({ registerCrysTrackServiceWorker }) => registerCrysTrackServiceWorker()).catch(() => null);
-  }, [user, isAuthPage]);
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    void navigator.serviceWorker.getRegistrations()
+      .then(registrations => Promise.all(
+        registrations
+          .filter(registration => registration.scope === `${window.location.origin}/`)
+          .map(registration => registration.unregister()),
+      ))
+      .catch(() => null);
+    if ('caches' in window) {
+      void window.caches.keys()
+        .then(keys => Promise.all(keys.map(key => window.caches.delete(key))))
+        .catch(() => null);
+    }
+  }, []);
 
   React.useEffect(() => {
     if (isRestrictedPreview() || !user || isAuthPage) return;
@@ -49,13 +65,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     }, 4000);
     return () => window.clearTimeout(timer);
   }, [user, isAuthPage, requestLocation]);
-
-  React.useEffect(() => {
-    if (!isRestrictedPreview() || !('serviceWorker' in navigator)) return;
-    void navigator.serviceWorker.getRegistrations().then(registrations => Promise.all(
-      registrations.filter(registration => registration.scope === `${window.location.origin}/`).map(registration => registration.unregister()),
-    )).catch(() => null);
-  }, []);
 
   if (loading) {
     return <div className="min-h-screen flex items-center justify-center bg-[#06101b]"><Loader2 className="w-8 h-8 text-blue-400 animate-spin" /></div>;

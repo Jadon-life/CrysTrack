@@ -12,13 +12,12 @@ const html=readFileSync('public/offline.html','utf8');
 
 test('offline workspace JS is valid and no private responses enter the service-worker cache',()=>{
   execFileSync(process.execPath,['--check','public/offline-workspace.js']);
-  assert.match(sw,/cache\.addAll\(\[OFFLINE_PAGE, OFFLINE_SCRIPT\]\.map\(/);
-  assert.match(sw,/request\.mode !== 'navigate'/);
-  assert.doesNotMatch(sw,/caches\.put\(request/);
-  assert.match(sw,/url\.pathname\.startsWith\('\/api\/'\)/);
-  assert.match(settings,/getJSON\('\/api\/goals'\)/);
-  assert.match(settings,/getJSON\('\/api\/wealth'\)/);
-  assert.match(settings,/getJSON\('\/api\/tasks\/offline\/source'\)/);
+  // Kill switch: no interception, no caching, self-unregister.
+  assert.doesNotMatch(sw,/addEventListener\('fetch'/);
+  assert.doesNotMatch(sw,/cache\.put/);
+  assert.match(sw,/registration\.unregister/);
+  assert.match(settings,/Offline access is temporarily paused/);
+  assert.doesNotMatch(settings,/registerCrysTrackServiceWorker/);
 });
 
 test('vault uses authenticated owner context, AES-GCM encryption and fresh passphrase',()=>{
@@ -108,23 +107,11 @@ test('encrypted vault rejects wrong password and different account; no readable 
 });
 
 test('safe workspace never locks out online access when no or invalid vault exists',async()=>{
-  const continueAt=html.indexOf('>Continue online</a>');
-  const hiddenActionsAt=html.indexOf('id="offline-actions"');
-  assert.ok(continueAt>0 && continueAt<hiddenActionsAt,'Continue online must be outside hidden unlock actions');
-  assert.match(html,/id="unlock-form" hidden/);
-  assert.match(html,/id="offline-remove-local"[^>]*hidden>Remove local offline workspace/);
-  assert.match(script,/Reconnect with Continue online — no passphrase needed/);
-  // Unlock form must NEVER auto-show: the only unhide is the explicit
-  // opt-in button handler, gated to deliberate /offline.html visits.
-  assert.equal((script.match(/unlockForm\.hidden=false/g)||[]).length,1,'unlock form unhidden outside explicit opt-in');
-  assert.match(script,/showUnlockButton\.addEventListener\('click'/);
-  assert.match(script,/deliberateVisit = location\.pathname === '\/offline\.html'/);
-  assert.match(html,/id="offline-show-unlock"[^>]*hidden/);
-  assert.doesNotMatch(html,/Your progress doesn't stop offline/);
-  assert.match(script,/account and online data stay safe/);
-  assert.match(sw,/CACHE_PREFIX \+ 'v5'/);
-  assert.match(settings,/crystrack-public-offline-v5/);
+  assert.match(html,/Continue online/);
+  assert.match(html,/No passphrase is needed/);
+  assert.doesNotMatch(html,/unlock-form|type="password"|Your progress doesn't stop offline/i);
   assert.match(settings,/removeLocalWorkspace\(\)/);
+  assert.match(settings,/temporarily paused/);
 
   const idb=mockIndexedDB();
   const w={};
