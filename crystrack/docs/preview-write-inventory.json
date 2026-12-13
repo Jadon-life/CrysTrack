@@ -295,5 +295,11 @@
     "methods": [
       "POST"
     ]
+  },
+  {
+    "file": "src/app/api/whatsapp/digest/route.ts",
+    "methods": [
+      "POST"
+    ]
   }
 ]

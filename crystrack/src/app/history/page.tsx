@@ -7,6 +7,7 @@ import { GlassCard } from '@/components/shared/glass-card';
 import { fetcher } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { groupHistoryByMonth, type HistoryEvent } from '@/lib/history-timeline';
+import { WhatsAppDigestPanel } from '@/components/whatsapp/whatsapp-digest-panel';
 
 const entityIcons: Record<string, React.ReactNode> = {
   task: <CheckCircle2 className="h-4 w-4" />,
@@ -127,6 +128,8 @@ export default function HistoryPage() {
         <h1 className="mt-1 text-2xl font-bold text-white">History</h1>
         <p className="mt-1 text-sm text-white/85">Open a month, then a day, to see your recorded activities.</p>
       </header>
+      {/* WhatsApp digest lives in History: no ninth door in the nav. */}
+      <WhatsAppDigestPanel />
       {insights.length > 0 && (
         <section aria-label="Insights summary" className="grid gap-3 sm:grid-cols-2">
           {insights.map((insight: any, index: number) => (
