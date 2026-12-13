@@ -130,9 +130,11 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
           finally { setEnvironmentLoading(false); resolve(); }
         },
         {
-  enableHighAccuracy: true,
-  timeout: 20000,
-  maximumAge: 0,
+  // City-level weather needs no GPS fix: low accuracy, cached position
+  // and a short timeout keep this off the critical path.
+  enableHighAccuracy: false,
+  timeout: 8000,
+  maximumAge: 10 * 60 * 1000,
 },
       );
     });

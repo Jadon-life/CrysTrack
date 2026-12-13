@@ -43,7 +43,7 @@ async function shellIsReady() {
   const registration = await registerCrysTrackServiceWorker();
   await registration.update();
   for (let n=0;n<20;n++) {
-    const cache = await caches.open('crystrack-public-offline-v3');
+    const cache = await caches.open('crystrack-public-offline-v4');
     if (await cache.match('/offline.html') && await cache.match('/offline-workspace.js')) return;
     await new Promise(resolve=>setTimeout(resolve,200));
   }

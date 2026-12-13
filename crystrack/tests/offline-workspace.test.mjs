@@ -116,8 +116,8 @@ test('safe workspace never locks out online access when no or invalid vault exis
   assert.match(script,/No offline workspace is saved on this device\. Use Continue online/);
   assert.match(script,/No valid offline workspace is saved on this device\. Use Continue online/);
   assert.match(script,/account and online data stay safe/);
-  assert.match(sw,/CACHE_PREFIX \+ 'v3'/);
-  assert.match(settings,/crystrack-public-offline-v3/);
+  assert.match(sw,/CACHE_PREFIX \+ 'v4'/);
+  assert.match(settings,/crystrack-public-offline-v4/);
   assert.match(settings,/removeLocalWorkspace\(\)/);
 
   const idb=mockIndexedDB();

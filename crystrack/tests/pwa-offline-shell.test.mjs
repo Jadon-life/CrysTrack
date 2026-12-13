@@ -19,10 +19,10 @@ function harness(fetcher = async () => { throw Error('offline'); }) {
     match: async path => stored.get(path)?.clone(),
   };
   const sandbox = {
-    URL, Response, Date, Promise,
+    URL, Response, Date, Promise, setTimeout: (fn) => { fn(); return 0; },
     caches: {
-      open: async key => { assert.equal(key, 'crystrack-public-offline-v3'); return cache; },
-      keys: async () => ['crystrack-public-offline-v1', 'crystrack-public-offline-v2', 'crystrack-public-offline-v3', 'third-party-cache'],
+      open: async key => { assert.equal(key, 'crystrack-public-offline-v4'); return cache; },
+      keys: async () => ['crystrack-public-offline-v1', 'crystrack-public-offline-v3', 'crystrack-public-offline-v4', 'third-party-cache'],
       delete: async key => { deleted.push(key); return true; },
     },
     fetch: request => { fetches += 1; return fetcher(request); },
@@ -61,7 +61,7 @@ test('public-only install caches generic page and public unlock script and activ
   assert.deepEqual(h.added, ['/offline.html', '/offline-workspace.js']);
   assert.equal(h.metrics().skipped, 1);
   await h.run('activate', {});
-  assert.deepEqual(h.deleted, ['crystrack-public-offline-v1', 'crystrack-public-offline-v2']);
+  assert.deepEqual(h.deleted, ['crystrack-public-offline-v1', 'crystrack-public-offline-v3']);
   assert.equal(h.metrics().claims, 1);
 });
 
@@ -71,11 +71,13 @@ test('only genuine same-origin navigation failures use public offline document; 
   const nav = await offline.run('fetch', { request: { method: 'GET', mode: 'navigate', url: 'https://crystrack.invalid/finance' } });
   assert.equal(nav.responded, true);
   assert.equal(await nav.result.text(), 'GENERIC OFFLINE DOCUMENT');
-  assert.equal(offline.metrics().fetches, 1);
+  // Slow-but-online protection: navigation is retried before the offline
+  // page is ever served.
+  assert.equal(offline.metrics().fetches, 3);
   const direct = await offline.run('fetch', { request: { method: 'GET', mode: 'navigate', url: 'https://crystrack.invalid/offline.html' } });
   assert.equal(direct.responded, true);
   assert.equal(await direct.result.text(), 'GENERIC OFFLINE DOCUMENT');
-  assert.equal(offline.metrics().fetches, 1);
+  assert.equal(offline.metrics().fetches, 3);
   assert.deepEqual([...offline.stored.keys()], ['/offline.html', '/offline-workspace.js']);
   for (const req of [
     { method: 'POST', mode: 'navigate', url: 'https://crystrack.invalid/finance' },
@@ -85,7 +87,8 @@ test('only genuine same-origin navigation failures use public offline document; 
 
     { method: 'GET', mode: 'navigate', url: 'https://crystrack.invalid/_next/app.js' },
   ]) assert.equal((await offline.run('fetch', { request: req })).responded, false);
-  assert.equal(offline.metrics().fetches, 1);
+  // Still 3: only the retried navigation fetched; these were not intercepted.
+  assert.equal(offline.metrics().fetches, 3);
 });
 
 test('successful private navigations are returned from network without being persisted', async () => {
@@ -117,12 +120,15 @@ test('push and click refuse absolute, scheme-relative, API and backslash destina
   assert.deepEqual(h.navigations, ['https://crystrack.invalid/', 'https://crystrack.invalid/tasks']);
 });
 
-test('public offline HTML contains no owner data, scripts or requests; Preview SW block stays ahead', () => {
+test('public offline HTML contains no owner data or private requests; Preview SW block stays ahead', () => {
   const html = fs.readFileSync('public/offline.html', 'utf8');
   assert.match(html, /Secure Offline Workspace/);
   assert.match(html, /offline-workspace\.js/);
   assert.match(html, /passphrase/i);
-  assert.doesNotMatch(html, /<iframe|fetch\(|localStorage|accounts?\/|token=|api\/finance/i);
+  assert.doesNotMatch(html, /<iframe|localStorage|accounts?\/|token=|api\/finance/i);
+  // The only request allowed is the public manifest probe that returns the
+  // user online automatically after a network hiccup.
+  assert.deepEqual([...html.matchAll(/fetch\('([^']+)'/g)].map(m => m[1]), ['/manifest.webmanifest']);
   const middleware = fs.readFileSync('src/lib/supabase/middleware.ts', 'utf8');
   assert.match(middleware, /'\/offline.html'/);
   assert.match(middleware, /'\/offline-workspace.js'/);

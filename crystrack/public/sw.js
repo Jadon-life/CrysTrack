@@ -1,7 +1,7 @@
 /* CrysTrack service worker: public offline fallback plus signed-in push.
    NEVER cache authenticated API, finance, task, owner or Next.js HTML data. */
 const CACHE_PREFIX = 'crystrack-public-offline-';
-const SHELL_CACHE = CACHE_PREFIX + 'v3';
+const SHELL_CACHE = CACHE_PREFIX + 'v4';
 const OFFLINE_SCRIPT = '/offline-workspace.js';
 const OFFLINE_PAGE = '/offline.html';
 
@@ -31,11 +31,16 @@ self.addEventListener('install', event => {
 });
 self.addEventListener('activate', event => {
   event.waitUntil(
+    // Navigation preload lets the browser start the page fetch in parallel
+    // with service-worker startup instead of waiting for this worker.
+    (self.registration.navigationPreload
+      ? self.registration.navigationPreload.enable().catch(() => null)
+      : Promise.resolve()).then(() =>
     caches.keys()
       .then(keys => Promise.all(keys
         .filter(key => key.startsWith(CACHE_PREFIX) && key !== SHELL_CACHE)
         .map(key => caches.delete(key))))
-      .then(() => self.clients.claim()),
+      .then(() => self.clients.claim())),
   );
 });
 
@@ -57,16 +62,31 @@ self.addEventListener('fetch', event => {
       url.pathname === '/api' || url.pathname.startsWith('/api/') ||
       url.pathname === '/_next' || url.pathname.startsWith('/_next/') ||
       url.pathname === '/sw.js') return;
-  event.respondWith(
-    fetch(request).catch(async () => {
-      const shell = await caches.open(SHELL_CACHE);
-      return (await shell.match(OFFLINE_PAGE)) ||
-        new Response('Offline. Reconnect to load CrysTrack.', {
-          status: 503,
-          headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
-        });
-    }),
-  );
+  // Slow-but-online must never land on the offline page. A single dropped
+  // connection on a flaky network rejects the navigation fetch even though
+  // the user is online, so retry twice with a pause before giving up.
+  // There is deliberately NO timeout that abandons a slow load: a page that
+  // takes 20s on a weak network still beats the offline wall.
+  event.respondWith((async () => {
+    const preload = event.preloadResponse ? await event.preloadResponse.catch(() => null) : null;
+    if (preload) return preload;
+    let lastError = null;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        return await fetch(request);
+      } catch (error) {
+        lastError = error;
+        if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 900 * (attempt + 1)));
+      }
+    }
+    void lastError;
+    const shell = await caches.open(SHELL_CACHE);
+    return (await shell.match(OFFLINE_PAGE)) ||
+      new Response('Offline. Reconnect to load CrysTrack.', {
+        status: 503,
+        headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+      });
+  })());
 });
 
 self.addEventListener('push', event => {

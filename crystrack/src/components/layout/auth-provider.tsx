@@ -58,11 +58,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const initialize = async () => {
-      try {
-        await refreshUser();
-      } finally {
-        setLoading(false);
+      // Render from the locally stored session first: getSession() reads
+      // device storage and needs no network, so a slow connection can no
+      // longer hold the whole app on a spinner. The server-validated
+      // getUser() refresh runs right after in the background; every API
+      // route still verifies the session server-side, so this only
+      // affects how fast the shell paints, never who is trusted.
+      if (supabase) {
+        try {
+          const { data: { session } } = await supabase.auth.getSession();
+          if (session?.user) setUser(session.user);
+        } catch {
+          // Fall through to the network refresh below.
+        }
       }
+      setLoading(false);
+      void refreshUser();
     };
 
     void initialize();

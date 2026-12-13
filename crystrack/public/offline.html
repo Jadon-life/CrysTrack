@@ -46,5 +46,25 @@ textarea{resize:vertical;min-height:105px}.offline-button{cursor:pointer;min-hei
  <div id="offline-content"></div>
  <p class="note">Your data is encrypted on this device, not added to the service worker's page cache. Offline ticks are not confirmed until the server verifies them. Do not forget your passphrase; it cannot be recovered.</p>
 </main>
+<script>
+/* If the service worker served this page for a normal app URL, the network
+   merely hiccuped: keep probing and return online automatically instead of
+   stranding the user on the offline wall. Deliberate visits to
+   /offline.html are left alone. */
+(function () {
+  if (location.pathname === '/offline.html') return;
+  var target = location.pathname + location.search;
+  var tries = 0;
+  function probe() {
+    tries += 1;
+    fetch('/manifest.webmanifest', { cache: 'no-store' })
+      .then(function (r) { if (r.ok) location.replace(target); else retry(); })
+      .catch(retry);
+  }
+  function retry() { if (tries < 12) setTimeout(probe, 4000); }
+  window.addEventListener('online', probe);
+  setTimeout(probe, 2500);
+})();
+</script>
 <script src="/offline-workspace.js" defer></script>
 </body></html>
