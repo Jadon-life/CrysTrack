@@ -21,8 +21,8 @@ function harness(fetcher = async () => { throw Error('offline'); }) {
   const sandbox = {
     URL, Response, Date, Promise,
     caches: {
-      open: async key => { assert.equal(key, 'crystrack-public-offline-v2'); return cache; },
-      keys: async () => ['crystrack-public-offline-v1', 'crystrack-public-offline-v2', 'third-party-cache'],
+      open: async key => { assert.equal(key, 'crystrack-public-offline-v3'); return cache; },
+      keys: async () => ['crystrack-public-offline-v1', 'crystrack-public-offline-v2', 'crystrack-public-offline-v3', 'third-party-cache'],
       delete: async key => { deleted.push(key); return true; },
     },
     fetch: request => { fetches += 1; return fetcher(request); },
@@ -61,7 +61,7 @@ test('public-only install caches generic page and public unlock script and activ
   assert.deepEqual(h.added, ['/offline.html', '/offline-workspace.js']);
   assert.equal(h.metrics().skipped, 1);
   await h.run('activate', {});
-  assert.deepEqual(h.deleted, ['crystrack-public-offline-v1']);
+  assert.deepEqual(h.deleted, ['crystrack-public-offline-v1', 'crystrack-public-offline-v2']);
   assert.equal(h.metrics().claims, 1);
 });
 

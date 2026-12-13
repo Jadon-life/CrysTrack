@@ -1,7 +1,7 @@
 /* CrysTrack service worker: public offline fallback plus signed-in push.
    NEVER cache authenticated API, finance, task, owner or Next.js HTML data. */
 const CACHE_PREFIX = 'crystrack-public-offline-';
-const SHELL_CACHE = CACHE_PREFIX + 'v2';
+const SHELL_CACHE = CACHE_PREFIX + 'v3';
 const OFFLINE_SCRIPT = '/offline-workspace.js';
 const OFFLINE_PAGE = '/offline.html';
 

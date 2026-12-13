@@ -8,6 +8,7 @@ import {execFileSync} from 'node:child_process';
 const sw=readFileSync('public/sw.js','utf8');
 const script=readFileSync('public/offline-workspace.js','utf8');
 const settings=readFileSync('src/components/settings/offline-workspace.tsx','utf8');
+const html=readFileSync('public/offline.html','utf8');
 
 test('offline workspace JS is valid and no private responses enter the service-worker cache',()=>{
   execFileSync(process.execPath,['--check','public/offline-workspace.js']);
@@ -103,5 +104,46 @@ test('encrypted vault rejects wrong password and different account; no readable 
   await api.saveSnapshot(data,pass);
   await assert.rejects(()=>api.deleteVault('wrong-password-123','account-1'),/Passphrase is incorrect/);
   await api.deleteVault(pass,'account-1');
+  assert.equal(await api.hasVault(),false);
+});
+
+test('safe workspace never locks out online access when no or invalid vault exists',async()=>{
+  const continueAt=html.indexOf('>Continue online</a>');
+  const hiddenActionsAt=html.indexOf('id="offline-actions"');
+  assert.ok(continueAt>0 && continueAt<hiddenActionsAt,'Continue online must be outside hidden unlock actions');
+  assert.match(html,/id="unlock-form" hidden/);
+  assert.match(html,/id="offline-remove-local"[^>]*hidden>Remove local offline workspace/);
+  assert.match(script,/No offline workspace is saved on this device\. Use Continue online/);
+  assert.match(script,/No valid offline workspace is saved on this device\. Use Continue online/);
+  assert.match(script,/account and online data stay safe/);
+  assert.match(sw,/CACHE_PREFIX \+ 'v3'/);
+  assert.match(settings,/crystrack-public-offline-v3/);
+  assert.match(settings,/removeLocalWorkspace\(\)/);
+
+  const idb=mockIndexedDB();
+  const w={};
+  runInNewContext(script,{
+    window:w,
+    document:{querySelector:()=>null},
+    indexedDB:idb,
+    crypto:webcrypto,
+    TextEncoder,TextDecoder,Uint8Array,btoa,atob,
+    queueMicrotask,console,
+  });
+  const api=w.CrysTrackOfflineVault;
+  assert.equal(await api.hasVault(),false);
+  assert.equal(await api.hasLocalRecord(),false);
+  idb.stored.set('vault',{version:1,salt:'bad',iv:'bad',ciphertext:'bad'});
+  assert.equal(await api.hasVault(),false,'invalid vault must not trigger passphrase prompt');
+  assert.equal(await api.hasLocalRecord(),true);
+  assert.equal(await api.removeLocalWorkspace(),true,'invalid local copy removable without passphrase');
+  assert.equal(await api.hasLocalRecord(),false);
+
+  const data={version:1,owner:'account-1',savedAt:new Date().toISOString(),day:'2026-11-12',
+    timezone:'Africa/Lagos',tasks:[],goals:[],assignments:[],wealth:null,
+    source:null,pending:[],journal:[]};
+  await api.saveSnapshot(data,'correct horse battery staple');
+  assert.equal(await api.hasVault(),true);
+  assert.equal(await api.removeLocalWorkspace(),true,'valid local copy removable without passphrase after warning');
   assert.equal(await api.hasVault(),false);
 });

@@ -8,7 +8,9 @@ import { registerCrysTrackServiceWorker } from '@/lib/push';
 type VaultAPI = {
   saveSnapshot(data: unknown, passphrase: string): Promise<{savedAt: string;taskCount: number}>;
   hasVault(): Promise<boolean>;
+  hasLocalRecord(): Promise<boolean>;
   deleteVault(passphrase: string, owner: string): Promise<void>;
+  removeLocalWorkspace(): Promise<boolean>;
 };
 declare global {
   interface Window { CrysTrackOfflineVault?: VaultAPI }
@@ -41,7 +43,7 @@ async function shellIsReady() {
   const registration = await registerCrysTrackServiceWorker();
   await registration.update();
   for (let n=0;n<20;n++) {
-    const cache = await caches.open('crystrack-public-offline-v2');
+    const cache = await caches.open('crystrack-public-offline-v3');
     if (await cache.match('/offline.html') && await cache.match('/offline-workspace.js')) return;
     await new Promise(resolve=>setTimeout(resolve,200));
   }
@@ -59,7 +61,7 @@ export function OfflineWorkspaceControls() {
     if (preview || !user) return;
     let alive = true;
     void loadVaultScript().then(async api => {
-      const found = await api.hasVault();
+      const found = await api.hasLocalRecord();
       if (alive) { setReady(true); setExists(found); }
     }).catch(e=>{if (alive) setMessage(e.message);});
     return () => {alive = false;};
@@ -118,12 +120,15 @@ export function OfflineWorkspaceControls() {
   };
   const remove = async () => {
     if (!user || preview || busy) return;
-    if (!window.confirm('Remove this device’s encrypted offline workspace?')) return;
+    if (!window.confirm(passphrase.length >= 12
+      ? 'Remove this device’s encrypted offline workspace?'
+      : 'Remove the local offline workspace without its passphrase? Your CrysTrack account and online data stay safe. Any unsynced offline edits or device-only notes in that local copy will be lost.')) return;
     setBusy(true);
     try {
       const api=await loadVaultScript();
-      await api.deleteVault(passphrase,user.id);
-      setExists(await api.hasVault());
+      if (passphrase.length >= 12) await api.deleteVault(passphrase,user.id);
+      else await api.removeLocalWorkspace();
+      setExists(await api.hasLocalRecord());
       setPassphrase('');
       setMessage('Offline workspace removed from this device (if no pending edits were kept).');
     }catch(e){setMessage(e instanceof Error?e.message:'Could not remove the encrypted workspace.');}
