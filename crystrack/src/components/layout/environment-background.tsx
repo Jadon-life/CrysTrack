@@ -7,6 +7,21 @@ import { useTheme } from './theme-provider';
 export function EnvironmentBackground() {
   const { environment } = useTheme();
   const [clock, setClock] = React.useState(() => Date.now());
+  // Decorative ~450KB photo: never compete with the app bundle on a slow
+  // connection. The gradient shell paints first; the photo fades in only
+  // once the browser is idle (or shortly after load), then caches hard.
+  const [showPhoto, setShowPhoto] = React.useState(false);
+  React.useEffect(() => {
+    let idle = 0;
+    const timer = window.setTimeout(() => setShowPhoto(true), 2500);
+    if ('requestIdleCallback' in window) {
+      idle = window.requestIdleCallback(() => setShowPhoto(true), { timeout: 2500 });
+    }
+    return () => {
+      window.clearTimeout(timer);
+      if (idle && 'cancelIdleCallback' in window) window.cancelIdleCallback(idle);
+    };
+  }, []);
 
   React.useEffect(() => {
     let timer = 0;
@@ -47,14 +62,14 @@ export function EnvironmentBackground() {
       aria-hidden="true"
       style={{ animation: 'none', transition: 'none', transform: 'none', filter: 'none' }}
     >
-      <img
+      {showPhoto && <img
         key={asset.id}
         className="environment-stability-image"
         src={asset.src}
         alt=""
         draggable={false}
         decoding="async"
-        fetchPriority="high"
+        fetchPriority="low"
         style={{
           position: 'absolute',
           inset: 0,
@@ -70,7 +85,7 @@ export function EnvironmentBackground() {
           transform: 'none',
           filter: 'none',
         }}
-      />
+      />}
       <div
         className="environment-background__readability"
         style={{ animation: 'none', transition: 'none', pointerEvents: 'none' }}

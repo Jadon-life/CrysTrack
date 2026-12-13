@@ -20,6 +20,16 @@ const nextConfig = {
   async headers() {
     return [
       {
+        // Decorative assets: cache hard at the edge and on device so a
+        // repeat open in Nigeria downloads almost nothing.
+        source: '/backgrounds/(.*)',
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
+      },
+      {
+        source: '/icons/(.*)',
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
+      },
+      {
         source: '/(.*)',
         headers: [
           {

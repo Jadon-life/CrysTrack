@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CrysTrack diagnostics</title>
+<style>
+  body{font-family:system-ui,sans-serif;background:#081523;color:#f8fbff;margin:0;padding:24px}
+  main{max-width:560px;margin:0 auto}
+  h1{font-size:22px} p{color:#b9c9d8;line-height:1.5}
+  .row{display:flex;justify-content:space-between;gap:12px;padding:12px 14px;margin:8px 0;
+       background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);border-radius:14px}
+  .dot{font-weight:700}.green{color:#3ddc84}.amber{color:#ffb84d}.red{color:#ff6b6b}
+  button{background:#38a8ff;border:0;border-radius:12px;padding:12px 18px;font-weight:700;cursor:pointer}
+  a{color:#7cc7ff} small{color:#8fa6ba}
+</style>
+</head>
+<body>
+<main>
+  <h1>CrysTrack diagnostics</h1>
+  <p>This page is deliberately tiny and standalone: if it loads, your connection can reach CrysTrack.
+     Each check below turns green, amber (slow) or red (unreachable) so we can see exactly what is failing.</p>
+  <div id="rows"></div>
+  <p><button id="again" type="button">Run again</button></p>
+  <p><a href="/">Open CrysTrack</a></p>
+  <p><small id="meta"></small></p>
+</main>
+<script>
+(function () {
+  var rows = document.getElementById('rows');
+  function row(name) {
+    var el = document.createElement('div'); el.className = 'row';
+    el.innerHTML = '<span></span><span class="dot amber">checking…</span>';
+    el.firstChild.textContent = name; rows.appendChild(el);
+    return el.lastChild;
+  }
+  function set(el, cls, text) { el.className = 'dot ' + cls; el.textContent = text; }
+  function timed(url, options) {
+    var started = performance.now();
+    return fetch(url, options).then(function (res) {
+      return { res: res, ms: Math.round(performance.now() - started) };
+    });
+  }
+  function grade(el, ms, label) {
+    if (ms <= 1500) set(el, 'green', '● ' + label + ' · ' + ms + 'ms');
+    else if (ms <= 5000) set(el, 'amber', '● slow · ' + label + ' · ' + ms + 'ms');
+    else set(el, 'red', '● very slow · ' + label + ' · ' + ms + 'ms');
+  }
+  function run() {
+    rows.innerHTML = '';
+    var net = row('Device connection');
+    set(net, navigator.onLine ? 'green' : 'red', navigator.onLine ? '● online' : '● offline');
+    var conn = navigator.connection || {};
+    document.getElementById('meta').textContent =
+      'Network: ' + (conn.effectiveType || 'unknown') +
+      (conn.downlink ? ' · ~' + conn.downlink + ' Mbps' : '') +
+      ' · ' + new Date().toLocaleString();
+
+    var app = row('CrysTrack app server');
+    timed('/api/health', { cache: 'no-store' }).then(function (r) {
+      return r.res.json().catch(function () { return {}; }).then(function (body) {
+        grade(app, r.ms, 'reachable' + (body.region ? ' (' + body.region + ')' : ''));
+        var auth = row('Sign-in service (from server)');
+        var check = body.checks && body.checks.supabaseAuth;
+        if (check && check.ok) grade(auth, check.ms || 0, 'reachable');
+        else set(auth, 'red', '● unreachable from server');
+      });
+    }).catch(function () { set(app, 'red', '● unreachable'); });
+
+    var page = row('App page download');
+    timed('/auth', { cache: 'no-store', credentials: 'same-origin' }).then(function (r) {
+      grade(page, r.ms, 'HTTP ' + r.res.status);
+    }).catch(function () { set(page, 'red', '● failed to download'); });
+
+    var asset = row('Static files (CDN)');
+    timed('/icons/icon-192.png', { cache: 'no-store' }).then(function (r) {
+      grade(asset, r.ms, 'HTTP ' + r.res.status);
+    }).catch(function () { set(asset, 'red', '● failed'); });
+
+    var sw = row('Offline worker');
+    if (!('serviceWorker' in navigator)) set(sw, 'amber', '● not supported here');
+    else navigator.serviceWorker.getRegistration().then(function (reg) {
+      set(sw, reg ? 'green' : 'amber', reg ? '● installed' : '● not installed yet');
+    }).catch(function () { set(sw, 'amber', '● unknown'); });
+  }
+  document.getElementById('again').addEventListener('click', run);
+  run();
+})();
+</script>
+</body>
+</html>
