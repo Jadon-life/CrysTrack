@@ -52,12 +52,12 @@ test('retired dashboard components are not part of the application', () => {
 
 test('navigation follows the consolidated product model', () => {
   const nav = read('src/components/navigation/nav-items.tsx');
-  for (const label of ["'Today'", "'Plan'", "'Wealth'", "'Insights'", "'Calendar'"]) {
+  for (const label of ["'Today'", "'Tasks'", "'Assignments'", "'Goals'", "'Calendar'", "'Wealth'", "'History'", "'Settings'"]) {
     assert.equal(nav.includes(label), true, `Missing navigation label ${label}`);
   }
-  assert.equal(nav.includes("label: 'Tasks'"), false);
-  assert.equal(nav.includes("label: 'Assignments'"), false);
-  assert.equal(nav.includes("label: 'Settings'"), false);
+  assert.equal(nav.includes("label: 'Plan'"), false);
+  assert.equal(nav.includes("label: 'Insights'"), false);
+  assert.equal(nav.includes("label: 'AI'"), false);
 });
 
 test('authenticated app shell fully retires the 3D background', () => {

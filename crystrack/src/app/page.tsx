@@ -29,6 +29,8 @@ import { fetcher, post } from '@/lib/api';
 import { reportSchema } from '@/lib/wealth-report';
 import { nextDailyBoundary } from '@/lib/today-streak';
 import { MoneyAmount } from '@/components/wealth/money-amount';
+import { DumpBox } from '@/components/dump/dump-box';
+import { DomainInsightCard } from '@/components/ai/domain-insight-card';
 import {
   dayInTimezone,
   dueSoonAssignments,
@@ -350,6 +352,9 @@ export default function DashboardPage() {
       </section>
 
       {urgentAssignments > 0 && <a href="#today-deadlines" className="flex min-h-10 items-center gap-2 rounded-xl bg-slate-950/80 px-4 py-3 text-sm text-amber-100 underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200"><AlertTriangle aria-hidden="true" className="h-4 w-4 shrink-0" />{urgentAssignments} assignment{urgentAssignments===1?'':'s'} need attention · View deadlines</a>}
+
+      <DumpBox />
+      <DomainInsightCard domain="overview" />
 
       <section className="grid grid-cols-1 items-start xl:grid-cols-12 gap-4">
         <GlassCard padding="md" className="min-w-0 xl:col-span-5">

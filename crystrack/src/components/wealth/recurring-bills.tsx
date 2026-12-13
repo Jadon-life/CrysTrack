@@ -366,9 +366,10 @@ function OwnedBills({ currency, rate, ledgerRevision, onChange }: Props) {
           )}
           <CalmDisclosure title="How bill plans work" description="Forecasts, month-end dates and payment history" className="mt-3" testId="bill-planning-help">
           <p className="mt-3 text-sm text-slate-100">
-            No automatic charges. Plans below are not added to Overview’s safe-to-spend or month-end
-            forecast, which uses Expected money. Keep one planning source for each obligation; don’t
-            also confirm the same payment there.
+            No automatic charges. Pending bills due by month-end (overdue included) now count against
+            Overview’s safe-to-spend and month-end forecast, alongside Expected money. Keep one
+            planning source for each obligation; don’t also add the same payment as Expected money,
+            or it will be counted twice.
           </p>
           <p className="mt-3 text-xs text-slate-200">
             Due records extend 30 days ahead. Month-end dates clamp then return to the original day.

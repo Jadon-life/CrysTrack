@@ -8,6 +8,7 @@ import { fetcher } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { dayInTimezone } from '@/lib/today-progress';
 import { calendarDeadlineDay } from '@/lib/calendar-date';
+import { CoursesPanel } from '@/components/courses/courses-panel';
 
 const weekdayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -26,6 +27,7 @@ export default function CalendarPage() {
   const [tasks, setTasks] = useState<any[]>([]);
   const [goals, setGoals] = useState<any[]>([]);
   const [assignments, setAssignments] = useState<any[]>([]);
+  const [feed, setFeed] = useState<any>({ bills: [], expected: [], tentative: [] });
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -39,10 +41,11 @@ export default function CalendarPage() {
         zone = 'UTC';
       }
       const current = dayInTimezone(zone);
-      const [taskData, goalData, assignmentData] = await Promise.all([
+      const [taskData, goalData, assignmentData, feedData] = await Promise.all([
         fetcher(`/api/tasks?date=${current.dateKey}&weekday=${current.weekday}`).catch(() => []),
         fetcher('/api/goals').catch(() => []),
         fetcher('/api/assignments').catch(() => []),
+        fetcher('/api/calendar/feed').catch(() => null),
       ]);
       if (!active) return;
       setTimezone(zone);
@@ -51,6 +54,7 @@ export default function CalendarPage() {
       setTasks(Array.isArray(taskData) ? taskData : []);
       setGoals(Array.isArray(goalData) ? goalData : []);
       setAssignments(Array.isArray(assignmentData) ? assignmentData : []);
+      if (feedData) setFeed(feedData);
       setLoading(false);
     };
     void load();
@@ -111,10 +115,13 @@ export default function CalendarPage() {
     // The cells are pure civil dates. Get their weekday without consulting the
     // browser's current clock or interpreting a deadline in browser local time.
     const weekday = new Date(`${key}T12:00:00Z`).getUTCDay();
-    const taskEvents = tasks.filter((task: any) => task.task_schedules?.some((schedule: any) => schedule.weekday === weekday)).map((task: any) => ({ type: 'task', title: task.title, tone: 'bg-emerald-400' }));
+    const taskEvents = tasks.filter((task: any) => task.task_schedules?.some((schedule: any) => schedule.weekday === weekday && (!schedule.start_date || (eventDay(schedule.start_date) ?? '') <= key) && (!schedule.end_date || (eventDay(schedule.end_date) ?? '9999') >= key))).map((task: any) => ({ type: 'task', title: task.title, tone: 'bg-emerald-400' }));
     const assignmentEvents = assignments.filter((item: any) => eventDay(item.deadline) === key).map((item: any) => ({ type: 'assignment', title: item.title, tone: 'bg-amber-400' }));
     const goalEvents = goals.filter((goal: any) => eventDay(goal.deadline) === key).map((goal: any) => ({ type: 'goal', title: goal.title, tone: 'bg-violet-400' }));
-    return [...assignmentEvents, ...goalEvents, ...taskEvents];
+    const billEvents = (feed.bills ?? []).filter((b: any) => b.day === key).map((b: any) => ({ type: 'bill', title: `${b.title} · ₦${Number(b.amount).toLocaleString('en-NG')} due`, tone: 'bg-orange-400' }));
+    const expectedEvents = (feed.expected ?? []).filter((f: any) => eventDay(f.expectedOn) === key).map((f: any) => ({ type: 'expected', title: `${f.direction === 'income' ? 'Expected in' : 'Expected out'}: ${f.title} · ₦${Number(f.amount).toLocaleString('en-NG')}`, tone: 'bg-lime-300' }));
+    const tentativeEvents = (feed.tentative ?? []).filter((t: any) => t.day === key).map((t: any) => ({ type: 'tentative', title: `${t.title} (tentative — not confirmed)`, tone: 'bg-sky-300' }));
+    return [...assignmentEvents, ...goalEvents, ...taskEvents, ...billEvents, ...expectedEvents, ...tentativeEvents];
   };
 
   const selectedDate = new Date(`${selected}T12:00:00`);
@@ -123,6 +130,9 @@ export default function CalendarPage() {
     { type: 'task', label: 'Routines', tone: 'bg-emerald-400' },
     { type: 'assignment', label: 'Assignments', tone: 'bg-amber-400' },
     { type: 'goal', label: 'Goals', tone: 'bg-violet-400' },
+    { type: 'bill', label: 'Bills due', tone: 'bg-orange-400' },
+    { type: 'expected', label: 'Expected money', tone: 'bg-lime-300' },
+    { type: 'tentative', label: 'Tentative (not confirmed)', tone: 'bg-sky-300' },
   ].map((category) => ({
     ...category,
     events: selectedEvents.filter((event) => event.type === category.type),
@@ -137,7 +147,7 @@ export default function CalendarPage() {
       <header className="scenic-readable-strip max-w-3xl">
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--theme-primary)]">Plan · Time</p>
         <h1 className="text-2xl font-bold text-white mt-1">Calendar</h1>
-        <p className="text-sm text-white/85 mt-1">See recurring routines, goal dates and assignment deadlines in one place.</p>
+        <p className="text-sm text-white/85 mt-1">Routines, deadlines, bills due, expected money and tentative dates in one place. Tentative means not confirmed yet.</p>
       </header>
       <div className="grid xl:grid-cols-[1fr_330px] gap-4">
         <GlassCard padding="md" depth="substantial" className="calendar-glass calendar-glass--grid">
@@ -161,6 +171,9 @@ export default function CalendarPage() {
                 { type: 'task', tone: 'bg-emerald-400' },
                 { type: 'assignment', tone: 'bg-amber-400' },
                 { type: 'goal', tone: 'bg-violet-400' },
+                { type: 'bill', tone: 'bg-orange-400' },
+                { type: 'expected', tone: 'bg-lime-300' },
+                { type: 'tentative', tone: 'bg-sky-300' },
               ].filter((group) => events.some((item) => item.type === group.type));
 
               return (
@@ -242,6 +255,7 @@ export default function CalendarPage() {
           )}
         </GlassCard>
       </div>
+      <CoursesPanel />
     </div>
   );
 }
