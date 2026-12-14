@@ -346,7 +346,7 @@ export default function TasksPage() {
             <ChevronDown className="h-4 w-4 shrink-0 text-[var(--theme-text-muted)] transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
           </summary>
           <div className="space-y-4 border-t border-white/10 px-3 py-4 sm:px-4">
-        <div className="flex items-center gap-2 overflow-x-auto scrollbar-hide pb-1">
+        <div className="flex flex-wrap items-center gap-2 pb-1">
           <button onClick={() => setFilterDay(null)} className={cn('flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium whitespace-nowrap transition-all border', filterDay === null ? 'bg-blue-500/15 text-blue-300 border-blue-500/30' : 'bg-white/[0.025] text-slate-400 border-white/10 hover:bg-white/5')}>
             <Filter className="w-3.5 h-3.5" /> All
           </button>

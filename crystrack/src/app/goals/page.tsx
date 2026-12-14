@@ -255,7 +255,7 @@ export default function GoalsPage() {
           const current = Number(goal.progress_value ?? start);
           const unit = goal.progress_unit || '';
           return (
-            <GlassCard key={goal.id} padding="md" hover={!overdue} className={cn('animate-enter', overdue && 'opacity-55 grayscale')} style={{ animationDelay: `${index * 60}ms` }}>
+            <GlassCard key={goal.id} padding="md" hover={!overdue} className={cn('animate-enter', overdue && 'ring-1 ring-red-300/40')} style={{ animationDelay: `${index * 60}ms` }}>
               <div className="flex items-start justify-between gap-3 mb-3"><div className="flex items-center gap-2"><Target className={cn('w-5 h-5', overdue ? 'text-slate-500' : 'text-[var(--theme-primary)]')} /><StatusBadge status={overdue ? 'overdue' : goal.status} /></div><span className="text-xs uppercase tracking-wide text-[var(--theme-text-muted)]">{goal.progress_mode === 'ai' ? 'Private reflection' : 'Numeric'}</span></div>
               <h3 className="text-lg font-semibold text-white">{goal.title}</h3>
               {goal.description && <p className="text-sm text-[var(--theme-text-muted)] mt-1 line-clamp-2">{goal.description}</p>}

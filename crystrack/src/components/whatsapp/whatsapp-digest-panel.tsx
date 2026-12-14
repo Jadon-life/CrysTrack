@@ -53,7 +53,7 @@ function AnnouncementCard({ item }: { item: DigestAnnouncement }) {
       className={cn(
         'rounded-xl border bg-black/15 p-3',
         item.urgent ? 'border-red-400/30' : 'border-white/[0.08]',
-        item.falseAlarm && 'opacity-80',
+        item.falseAlarm && 'opacity-100',
       )}
     >
       <div className="flex flex-wrap items-center gap-2">
