@@ -136,10 +136,13 @@ export function WhatsAppListenerPanel() {
           Live capture (Android) & iPhone
         </p>
         <p className="mt-1 text-sm leading-relaxed text-[var(--theme-text-muted)]">
-          <span className="text-white/90">Android:</span> the CrysTrack Listener app watches only the groups you
-          select. Friends/family and unselected groups keep their normal popups and are never read. Selected groups
-          post silently (set WhatsApp “Group notifications” to Silent — do not mute the group inside WhatsApp), the
-          listener re-alerts only urgent venue changes/cancellations, and batches sync here for the digest.
+          <span className="text-white/90">Android (MacroDroid, no APK):</span> install MacroDroid from Play Store,
+          allow notification access, then one macro — Trigger: Notification Received → WhatsApp, only the group names
+          you choose. Action: HTTP Request POST to the endpoint below, header{' '}
+          <span className="text-white/90">Authorization: Bearer YOUR_TOKEN</span>, content type{' '}
+          <span className="text-white/90">application/x-www-form-urlencoded</span>, body{' '}
+          <span className="text-white/90">title={'{not_title}'}&amp;text={'{notification}'}</span>. Friends/family and
+          unselected groups keep normal popups. Selected groups must post silently, not be muted inside WhatsApp.
         </p>
         <p className="mt-1 text-sm leading-relaxed text-[var(--theme-text-muted)]">
           <span className="text-white/90">iPhone:</span> iOS does not let any app read WhatsApp notifications, so
@@ -167,14 +170,14 @@ export function WhatsAppListenerPanel() {
         </button>
       </div>
       <p className="text-xs leading-relaxed text-[var(--theme-text-muted)]">
-        The token can only sync WhatsApp batches into your account — nothing else. It is shown once; the server keeps
-        only a hash. Paste the endpoint + token into the listener app (step 6). Revoke it here any time and that phone
-        stops syncing immediately.
+        The token can only sync WhatsApp notifications into your account — nothing else. It is shown once; the server
+        keeps only a hash. Put the endpoint + token into MacroDroid’s HTTP Request action. Revoke it here any time and
+        that phone stops syncing immediately.
       </p>
 
       {fresh && (
         <div className="space-y-2 rounded-xl border border-emerald-400/25 bg-emerald-500/10 px-4 py-3">
-          <p className="text-sm font-semibold text-emerald-100">Copy these into the listener app now — the token will not be shown again.</p>
+          <p className="text-sm font-semibold text-emerald-100">Copy these into MacroDroid now — the token will not be shown again.</p>
           {(
             [
               ['Endpoint', fresh.endpoint],
