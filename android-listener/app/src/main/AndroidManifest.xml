@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Post our own urgent alerts (Android 13+ runtime permission). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Batched sync to the CrysTrack API (only if the user configures it). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Ask the user to exempt us from battery optimisation so the listener
+         is not killed on aggressive OEMs. User-granted, never forced. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Optional: lets the urgent channel bypass Do Not Disturb, ONLY if the
+         user both grants DND policy access AND turns the toggle on. -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+
+    <application
+        android:allowBackup="false"
+        android:label="CrysTrack Listener"
+        android:supportsRtl="true"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- The heart of the app. The system binds this only after the user
+             grants Notification Access in Settings. We never cancel or modify
+             WhatsApp's own notifications by default: friends/family and
+             unselected groups keep their normal popups, untouched. -->
+        <service
+            android:name=".WhatsAppListenerService"
+            android:exported="true"
+            android:label="CrysTrack Listener"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <!-- Batched sync job (JobScheduler: network-constrained, no wakelocks
+             held by us, runs at most every ~15 minutes). -->
+        <service
+            android:name=".SyncJobService"
+            android:exported="true"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+    </application>
+</manifest>

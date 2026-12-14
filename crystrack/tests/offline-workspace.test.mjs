@@ -12,11 +12,11 @@ const html=readFileSync('public/offline.html','utf8');
 
 test('offline workspace JS is valid and no private responses enter the service-worker cache',()=>{
   execFileSync(process.execPath,['--check','public/offline-workspace.js']);
-  // Kill switch: no interception, no caching, self-unregister.
-  assert.doesNotMatch(sw,/addEventListener\('fetch'/);
-  assert.doesNotMatch(sw,/cache\.put/);
-  assert.match(sw,/registration\.unregister/);
-  assert.match(settings,/Offline access is temporarily paused/);
+  // Shell worker: network-first, never intercepts /api/, no push handler.
+  assert.match(sw,/NETWORK-FIRST/);
+  assert.match(sw,/startsWith\('\/api\/'\)\) return/);
+  assert.doesNotMatch(sw,/addEventListener\('push'/);
+  assert.match(settings,/works offline automatically/);
   assert.doesNotMatch(settings,/registerCrysTrackServiceWorker/);
 });
 
@@ -107,11 +107,11 @@ test('encrypted vault rejects wrong password and different account; no readable 
 });
 
 test('safe workspace never locks out online access when no or invalid vault exists',async()=>{
-  assert.match(html,/Continue online/);
-  assert.match(html,/No passphrase is needed/);
+  assert.match(html,/Try again/);
+  assert.match(html,/will sync automatically/);
   assert.doesNotMatch(html,/unlock-form|type="password"|Your progress doesn't stop offline/i);
   assert.match(settings,/removeLocalWorkspace\(\)/);
-  assert.match(settings,/temporarily paused/);
+  assert.match(settings,/Clear device copy/);
 
   const idb=mockIndexedDB();
   const w={};

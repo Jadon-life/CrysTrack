@@ -20,7 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { GlassCard } from '@/components/shared/glass-card';
-import { fetcher, post } from '@/lib/api';
+import { fetcher, isQueued, post } from '@/lib/api';
 
 // Dump brain UI: one box, dump anything in your own words (one item or many
 // at once), CrysTrack sorts it, then ONE popup sheet shows every card before
@@ -209,6 +209,12 @@ export function DumpBox() {
         text: text.trim(),
         idempotencyKey: crypto.randomUUID(),
       });
+      if (isQueued(data)) {
+        // Captured offline: sorting happens when it syncs, nothing is lost.
+        setText('');
+        setMessage('Saved on this device. It will be sorted automatically when the connection returns.');
+        return;
+      }
       const fresh: Item[] = data.items ?? [];
       setItems((prev) => [...fresh, ...prev]);
       setText('');
@@ -278,7 +284,7 @@ export function DumpBox() {
         value={text}
         onChange={(e) => setText(e.target.value)}
         rows={3}
-        placeholder="e.g. saved 5k today. PHY 101 test next week. netflix 5k monthly. food budget 40k. mum will send 20k next week. I owe Tunde 5k"
+        placeholder="Dump it here"
         className="mt-3 w-full rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-sm text-white placeholder:text-white/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300"
       />
       <div className="mt-2 flex items-center justify-between gap-3">

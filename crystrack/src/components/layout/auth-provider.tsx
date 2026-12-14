@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/client';
 import { isRestrictedPreview, previewMode } from '@/lib/preview/mode';
 import { DEMO_USER } from '@/lib/preview/data';
 import { User } from '@supabase/supabase-js';
+import { pendingCount, setOfflineOwner } from '@/lib/offline-first';
 
 interface AuthContextType {
   user: User | null;
@@ -96,9 +97,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => listener.subscription.unsubscribe();
   }, [refreshUser, supabase]);
 
+  // Offline-first engine follows the signed-in owner: device cache/outbox
+  // are owner-scoped, and signing out or switching account purges them.
+  // Wait for the local session check so a slow start never purges data
+  // that belongs to the user who is about to be restored.
+  useEffect(() => {
+    if (!loading) setOfflineOwner(user?.id ?? null);
+  }, [loading, user?.id]);
+
   const signOut = async () => {
     if (!supabase) return; // No real session exists in the synthetic demo.
     if(!window.dispatchEvent(new Event('crystrack-before-signout',{cancelable:true})))return;
+    // Unsynced device changes belong to this account only and are removed
+    // on sign-out; make that one consequence explicit, nothing else blocks.
+    const pending = await pendingCount();
+    if (pending > 0 && !window.confirm(
+      `${pending} change${pending === 1 ? '' : 's'} saved on this device ha${pending === 1 ? 's' : 've'} not synced yet. Signing out removes them. Sign out anyway?`,
+    )) return;
     await supabase.auth.signOut();
   };
 

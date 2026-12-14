@@ -208,18 +208,6 @@
     ]
   },
   {
-    "file": "src/app/api/tasks/offline/receipt/route.ts",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
-    "file": "src/app/api/tasks/offline/replay/route.ts",
-    "methods": [
-      "POST"
-    ]
-  },
-  {
     "file": "src/app/api/tasks/route.ts",
     "methods": [
       "POST"
@@ -294,6 +282,26 @@
     "file": "src/app/api/wealth/insight/route.ts",
     "methods": [
       "POST"
+    ]
+  },
+  {
+    "file": "src/app/api/whatsapp/digest/route.ts",
+    "methods": [
+      "POST",
+      "DELETE"
+    ]
+  },
+  {
+    "file": "src/app/api/whatsapp/listener-sync/route.ts",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "file": "src/app/api/whatsapp/listener-tokens/route.ts",
+    "methods": [
+      "POST",
+      "DELETE"
     ]
   }
 ]

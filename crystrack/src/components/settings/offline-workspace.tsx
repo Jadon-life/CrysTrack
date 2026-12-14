@@ -3,26 +3,33 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '@/components/layout/auth-provider';
 import { isRestrictedPreview } from '@/lib/preview/mode';
+import {
+  clearDeviceData,
+  lastSyncAt,
+  pendingCount,
+  syncOutbox,
+} from '@/lib/offline-first';
 
 type VaultAPI = {
-  saveSnapshot(data: unknown, passphrase: string): Promise<{savedAt: string;taskCount: number}>;
-  hasVault(): Promise<boolean>;
   hasLocalRecord(): Promise<boolean>;
-  deleteVault(passphrase: string, owner: string): Promise<void>;
   removeLocalWorkspace(): Promise<boolean>;
 };
 declare global {
   interface Window { CrysTrackOfflineVault?: VaultAPI }
 }
+
+/**
+ * Legacy encrypted-vault copies (pre offline-first) can still be removed.
+ * The script is loaded only to check/remove that old copy; new offline
+ * behaviour needs no passphrase, no setup, and no opt-in.
+ */
 async function loadVaultScript(): Promise<VaultAPI> {
   if (window.CrysTrackOfflineVault) return window.CrysTrackOfflineVault;
   await new Promise<void>((resolve, reject) => {
     const existing = document.querySelector<HTMLScriptElement>('script[data-crys-offline]');
     const script = existing || document.createElement('script');
-    const done = () => resolve();
-    const fail = () => reject(new Error('Offline workspace code is unavailable. Reconnect and try again.'));
-    script.addEventListener('load', done, { once: true });
-    script.addEventListener('error', fail, { once: true });
+    script.addEventListener('load', () => resolve(), { once: true });
+    script.addEventListener('error', () => reject(new Error('Legacy offline code is unavailable.')), { once: true });
     if (!existing) {
       script.src = '/offline-workspace.js';
       script.async = true;
@@ -30,68 +37,94 @@ async function loadVaultScript(): Promise<VaultAPI> {
       document.head.appendChild(script);
     }
   });
-  if (!window.CrysTrackOfflineVault) throw new Error('Offline setup is unavailable in this browser.');
+  if (!window.CrysTrackOfflineVault) throw new Error('Legacy offline copy is unavailable in this browser.');
   return window.CrysTrackOfflineVault;
 }
+
 export function OfflineWorkspaceControls() {
-  const {user} = useAuth();
-  const [passphrase, setPassphrase] = useState('');
-  const [, setReady] = useState(false);
-  const [exists, setExists] = useState(false);
+  const { user } = useAuth();
+  const userId = user?.id;
+  const preview = isRestrictedPreview();
+  const [pending, setPending] = useState(0);
+  const [lastSync, setLastSync] = useState<number | null>(null);
+  const [legacyExists, setLegacyExists] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const preview = isRestrictedPreview();
-  useEffect(() => {
-    if (preview || !user) return;
-    let alive = true;
-    void loadVaultScript().then(async api => {
-      const found = await api.hasLocalRecord();
-      if (alive) { setReady(true); setExists(found); }
-    }).catch(e=>{if (alive) setMessage(e.message);});
-    return () => {alive = false;};
-  }, [preview, user?.id]);
 
-  const prepare = async () => {
-    setMessage('Offline access is temporarily paused while CrysTrack access is fixed. Your online account is unaffected.');
-  };
-  const remove = async () => {
-    if (!user || preview || busy) return;
-    if (!window.confirm(passphrase.length >= 12
-      ? 'Remove this device’s encrypted offline workspace?'
-      : 'Remove the local offline workspace without its passphrase? Your CrysTrack account and online data stay safe. Any unsynced offline edits or device-only notes in that local copy will be lost.')) return;
+  useEffect(() => {
+    if (preview || !userId) return;
+    let alive = true;
+    const refresh = () => {
+      void pendingCount().then((count) => { if (alive) setPending(count); });
+      if (alive) setLastSync(lastSyncAt());
+    };
+    refresh();
+    window.addEventListener('crystrack-outbox-changed', refresh);
+    void loadVaultScript()
+      .then((api) => api.hasLocalRecord())
+      .then((found) => { if (alive) setLegacyExists(found); })
+      .catch(() => null);
+    return () => {
+      alive = false;
+      window.removeEventListener('crystrack-outbox-changed', refresh);
+    };
+  }, [preview, userId]);
+
+  const clear = async () => {
+    if (busy || preview) return;
+    if (!window.confirm(pending > 0
+      ? `Remove this device's saved copy? ${pending} change${pending === 1 ? '' : 's'} waiting to sync will be lost. Your account and synced data stay safe.`
+      : "Remove this device's saved copy? Your account and synced data stay safe; CrysTrack will simply download fresh data next time.")) return;
     setBusy(true);
     try {
-      const api=await loadVaultScript();
-      if (passphrase.length >= 12) await api.deleteVault(passphrase,user.id);
-      else await api.removeLocalWorkspace();
-      setExists(await api.hasLocalRecord());
-      setPassphrase('');
-      setMessage('Offline workspace removed from this device (if no pending edits were kept).');
-    }catch(e){setMessage(e instanceof Error?e.message:'Could not remove the encrypted workspace.');}
-    finally{setBusy(false);}
+      await clearDeviceData();
+      if (legacyExists) {
+        const api = await loadVaultScript();
+        await api.removeLocalWorkspace();
+        setLegacyExists(await api.hasLocalRecord());
+      }
+      setPending(0);
+      setLastSync(null);
+      setMessage('Device copy removed.');
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : 'Could not remove the device copy.');
+    } finally {
+      setBusy(false);
+    }
   };
+
   return (
-    <section aria-label="Secure offline workspace" className="rounded-2xl border border-cyan-100/20 bg-cyan-950/20 p-4 space-y-3">
-      <h3 className="text-lg font-semibold text-white">Offline workspace</h3>
+    <section aria-label="Offline and sync" className="rounded-2xl border border-cyan-100/20 bg-cyan-950/20 p-4 space-y-3">
+      <h3 className="text-lg font-semibold text-white">Offline &amp; sync</h3>
       <p className="text-sm text-slate-200">
-        Offline access is temporarily paused: the service worker that installed it could strand users on an offline page, so it has been removed. Your online CrysTrack account and data are unaffected. An existing device copy can still be removed below.
+        CrysTrack works offline automatically — no setup and no passphrase.
+        Routines, money entries and dumps you save without a connection are
+        kept on this device and sync by themselves when the connection
+        returns. Your last saved copy also opens offline.
       </p>
-      <p className="text-xs text-amber-100">
-        Do not forget the passphrase; CrysTrack cannot recover it. Shared device? Remove this copy when finished.
-        Your main CrysTrack database is not replaced by this device snapshot.
+      <p className="text-sm text-slate-200" role="status">
+        {pending > 0
+          ? `${pending} change${pending === 1 ? '' : 's'} waiting to sync.`
+          : 'Everything on this device is synced.'}
+        {lastSync ? ` Last synced ${new Date(lastSync).toLocaleString()}.` : ''}
       </p>
-      <label className="block text-sm text-slate-200" htmlFor="offline-vault-password">Offline passphrase (at least 12 characters)</label>
-      <input id="offline-vault-password" type="password" minLength={12} maxLength={200}
-        autoComplete="new-password" value={passphrase} onChange={e=>setPassphrase(e.target.value)}
-        disabled={busy||preview} placeholder="Create or enter your saved passphrase"
-        className="w-full rounded-xl border border-white/20 bg-slate-950/70 p-3 text-white" />
+      <p className="text-xs text-slate-300">
+        The device copy belongs to your account only: signing out or
+        switching accounts removes it. On a shared device, clear it below
+        when you finish.
+      </p>
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" disabled onClick={()=>void prepare()}
-          className="min-h-11 rounded-xl border border-cyan-300/50 px-4 text-cyan-100 disabled:opacity-40">
-          Offline access paused
+        {pending > 0 && (
+          <button type="button" disabled={busy || preview}
+            onClick={() => void syncOutbox()}
+            className="min-h-11 rounded-xl border border-cyan-300/50 px-4 text-cyan-100 disabled:opacity-40">
+            Sync now
+          </button>
+        )}
+        <button type="button" disabled={busy || preview} onClick={() => void clear()}
+          className="min-h-11 rounded-xl border border-red-300/40 px-4 text-sm text-red-200 disabled:opacity-40">
+          Clear device copy
         </button>
-        {exists && <button type="button" disabled={busy||preview} onClick={()=>void remove()}
-          className="min-h-11 rounded-xl border border-red-300/40 px-4 text-sm text-red-200 disabled:opacity-40">Remove device copy</button>}
       </div>
       {message && <p role="status" className="text-sm text-cyan-100">{message}</p>}
     </section>

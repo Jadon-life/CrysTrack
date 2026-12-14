@@ -51,7 +51,8 @@ test('decorative background is deferred and never high priority', () => {
 test('client API calls time out and GETs retry once on flaky networks', () => {
   const api = fs.readFileSync('src/lib/api.ts', 'utf8');
   assert.match(api, /AbortSignal\.timeout\(8000\)/);
-  assert.match(api, /attempts = method === 'GET'/);
+  assert.match(api, /const isRead = method === 'GET'/);
+  assert.match(api, /attempts = isRead \? 2 : 1/);
 });
 
 test('exchange-rate provider call is timed out and edge-cached', () => {

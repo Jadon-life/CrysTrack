@@ -125,20 +125,37 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       note = 'Filed as savings into your Wealth target.';
     }
   } else if (finalType === 'goal') {
+    // Frequency preservation: goals.checkin_config supports daily and
+    // weekly-on-a-named-day exactly ("I want to workout daily" -> Goal
+    // "Workout" with a daily check-in). Other frequencies have no goal
+    // column, so they are kept in the description + dump metadata instead
+    // of being silently dropped or turned into an invented deadline.
+    const frequency = item.extracted?.frequency ?? null;
+    const weekday = Number.isInteger(item.extracted?.weekday) && item.extracted.weekday >= 0 && item.extracted.weekday <= 6
+      ? item.extracted.weekday : null;
+    const checkinConfig = frequency === 'daily'
+      ? { frequency: 'daily', days: [], time: '20:00', channels: ['push'] }
+      : frequency === 'weekly' && weekday != null
+        ? { frequency: 'weekly', days: [weekday], time: '20:00', channels: ['push'] }
+        : null;
     const { error } = await supabase.from('goals').upsert(
       {
         id: item.id,
         user_id: user.id,
         title,
+        description: frequency && !checkinConfig ? `Repeats ${frequency} — from a dump.` : null,
         deadline: item.event_date ? `${item.event_date}T12:00:00Z` : null,
         category: item.extracted?.category ?? item.course_code ?? null,
         status: 'active',
+        ...(checkinConfig ? { checkin_config: checkinConfig } : {}),
       },
       { onConflict: 'id', ignoreDuplicates: true },
     );
     if (error) return NextResponse.json({ error: 'Goal was not created. Try again.' }, { status: 503, ...noStore });
     createdRecordType = 'goal';
     createdRecordId = item.id;
+    if (checkinConfig) note = `Filed as a ${checkinConfig.frequency} goal — check-in set to ${checkinConfig.frequency}.`;
+    else if (frequency) note = `Filed as a goal — ${frequency} repeat kept on the goal.`;
   } else if (finalType === 'assignment' && item.event_date) {
     const { data: profile } = await supabase
       .from('profiles')
@@ -164,17 +181,38 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     createdRecordType = 'assignment';
     createdRecordId = item.id;
   } else if (finalType === 'task') {
+    // Frequency preservation: task_schedules supports daily (all seven
+    // weekdays) and weekly on a named weekday. A weekly/monthly repeat
+    // with no named day has no schedule column, so it is kept in the
+    // description + dump metadata rather than inventing a day.
+    const frequency = item.extracted?.frequency ?? null;
+    const weekday = Number.isInteger(item.extracted?.weekday) && item.extracted.weekday >= 0 && item.extracted.weekday <= 6
+      ? item.extracted.weekday : null;
+    const scheduleDays = frequency === 'daily'
+      ? [0, 1, 2, 3, 4, 5, 6]
+      : frequency === 'weekly' && weekday != null ? [weekday] : null;
     const { error } = await supabase.from('recurring_tasks').upsert(
-      { id: item.id, user_id: user.id, title, category: item.extracted?.category ?? item.course_code ?? null, active: true },
+      {
+        id: item.id, user_id: user.id, title,
+        description: frequency && !scheduleDays ? `Repeats ${frequency} — from a dump.` : null,
+        category: item.extracted?.category ?? item.course_code ?? null, active: true,
+      },
       { onConflict: 'id', ignoreDuplicates: true },
     );
     if (error) return NextResponse.json({ error: 'Task was not created. Try again.' }, { status: 503, ...noStore });
-    if (item.event_date) {
+    if (scheduleDays) {
+      const { error: scheduleError } = await supabase.from('task_schedules').upsert(
+        scheduleDays.map((day) => ({ task_id: item.id, weekday: day })),
+        { onConflict: 'task_id,weekday', ignoreDuplicates: true },
+      );
+      if (scheduleError) return NextResponse.json({ error: 'Task created but its repeat schedule was not saved. Try again.' }, { status: 503, ...noStore });
+      note = frequency === 'daily' ? 'Scheduled every day.' : 'Scheduled weekly on the day you named.';
+    } else if (item.event_date) {
       // Dated one-off: bounded schedule + occurrence on that date so it
       // surfaces on Today/calendar that day only, not every week.
-      const weekday = new Date(`${item.event_date}T12:00:00Z`).getUTCDay();
+      const eventWeekday = new Date(`${item.event_date}T12:00:00Z`).getUTCDay();
       await supabase.from('task_schedules').upsert(
-        { id: item.id, task_id: item.id, weekday, start_date: `${item.event_date}T12:00:00Z`, end_date: `${item.event_date}T12:00:00Z` },
+        { id: item.id, task_id: item.id, weekday: eventWeekday, start_date: `${item.event_date}T12:00:00Z`, end_date: `${item.event_date}T12:00:00Z` },
         { onConflict: 'id', ignoreDuplicates: true },
       );
       const { error: occError } = await supabase.from('task_occurrences').upsert(
@@ -184,6 +222,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       if (occError) return NextResponse.json({ error: 'Task created but its date was not scheduled. Try again.' }, { status: 503, ...noStore });
       note = `Scheduled for ${item.event_date}.`;
     }
+    if (frequency && !scheduleDays && !note) note = `Filed as a task — ${frequency} repeat kept on the task.`;
     createdRecordType = 'task';
     createdRecordId = item.id;
   } else if (finalType === 'note') {
