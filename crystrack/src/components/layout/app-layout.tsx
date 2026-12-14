@@ -8,6 +8,7 @@ import { EnvironmentBackground } from './environment-background';
 import { useTheme } from './theme-provider';
 import { isRestrictedPreview } from '@/lib/preview/mode';
 import { useAuth } from './auth-provider';
+import { SyncIndicator } from '@/components/offline/sync-indicator';
 
 export function AppLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -20,26 +21,10 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     if (!loading && !user && !isAuthPage) router.push('/auth');
   }, [user, loading, isAuthPage, router]);
 
-  // Emergency access fix: CrysTrack deliberately does NOT register a
-  // service worker. Older workers stranded users on the offline/unlock
-  // fallback, so every load removes any leftover registration and its
-  // caches. /sw.js is now a self-unregistering kill switch for devices
-  // whose old worker updates before this page code runs.
-  React.useEffect(() => {
-    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
-    void navigator.serviceWorker.getRegistrations()
-      .then(registrations => Promise.all(
-        registrations
-          .filter(registration => registration.scope === `${window.location.origin}/`)
-          .map(registration => registration.unregister()),
-      ))
-      .catch(() => null);
-    if ('caches' in window) {
-      void window.caches.keys()
-        .then(keys => Promise.all(keys.map(key => window.caches.delete(key))))
-        .catch(() => null);
-    }
-  }, []);
+  // The offline shell worker is registered by the sync engine once the
+  // signed-in owner is known (lib/offline-first). It is network-first
+  // for navigations and never intercepts /api/, so it can only help an
+  // offline reload; it can never wall anyone off from the live app.
 
   React.useEffect(() => {
     if (isRestrictedPreview() || !user || isAuthPage) return;
@@ -94,6 +79,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           {isRestrictedPreview() && <div role="status" className="mb-4 rounded-xl border border-sky-300/20 bg-sky-950/40 p-3 text-center text-sm text-sky-100">Synthetic read-only demo · example data dated 28 September 2026 · changes, sign-in and integrations are disabled.</div>}
           {children}
         </div>
+        <SyncIndicator />
       </main>
     </div>
   );

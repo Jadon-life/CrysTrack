@@ -2,8 +2,6 @@
 
 import React, { useEffect, useMemo, useState, useRef } from 'react';
 import Link from 'next/link';
-import {useOfflineToday} from '@/components/offline/offline-today-provider';
-import {OfflineTodayStatus,OfflineRoutineMarker} from '@/components/offline/offline-today-status';
 import {
   AlertTriangle,
   ArrowRight,
@@ -25,7 +23,7 @@ import { TodayStreak } from '@/components/dashboard/today-streak';
 import { CalmDisclosure } from '@/components/shared/calm-disclosure';
 import { useAuth } from '@/components/layout/auth-provider';
 import { useTheme } from '@/components/layout/theme-provider';
-import { fetcher, post } from '@/lib/api';
+import { fetcher, isQueued, post } from '@/lib/api';
 import { reportSchema } from '@/lib/wealth-report';
 import { nextDailyBoundary } from '@/lib/today-streak';
 import { MoneyAmount } from '@/components/wealth/money-amount';
@@ -98,7 +96,6 @@ function goalPercent(goal: any) {
 
 export default function DashboardPage() {
   const { user } = useAuth();
-  const offline=useOfflineToday();
   const { environment } = useTheme();
 
   const [loading, setLoading] = useState(true);
@@ -215,8 +212,11 @@ export default function DashboardPage() {
     const before = task.today_status || 'pending';
     const next = nextTodayTaskStatus(before, action);
     if (!next) return;
-    if(await offline.stageAction(task.id,next))return;
 
+    // Optimistic: the tap counts immediately. Online it confirms in the
+    // background; offline it is queued on this device and syncs itself.
+    setTasks((current) => current.map((entry) =>
+      entry.id === task.id ? { ...entry, today_status: next } : entry));
     setBusyTaskId(task.id);
     setTaskError('');
 
@@ -224,6 +224,12 @@ export default function DashboardPage() {
       const occurrence = await post(
         `/api/tasks/${encodeURIComponent(task.id)}/occurrences/${date}/${action}`, {desiredStatus:next,expectedRevision:task.daily_revision,requestId:crypto.randomUUID()},
       );
+      if (isQueued(occurrence)) {
+        // Saved on this device; the sync pill shows it and background
+        // sync confirms it. Keep the optimistic status, no error.
+        if (!undo) setUndoAction({ taskId: task.id, title: task.title, action, dateKey: date });
+        return;
+      }
       setTasks((current) => current.map((entry) =>
         entry.id === task.id ? { ...entry, today_status: occurrence?.status || next, daily_revision:occurrence.revision } : entry));
       const refreshed = await fetcher(
@@ -285,7 +291,7 @@ export default function DashboardPage() {
       href: '/tasks',
       label: 'Tasks today',
       value: taskLoadFailed ? '—' : `${completedTasks}/${todayTasks.length}`,
-      note: taskLoadFailed ? 'Tasks not verified' : todayTasks.length
+      note: taskLoadFailed ? 'No saved copy yet' : todayTasks.length
         ? `${Math.round((completedTasks / todayTasks.length) * 100)}% complete`
         : 'Nothing scheduled',
       icon: CheckCircle2,
@@ -329,7 +335,6 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-5 pb-6">
-      <OfflineTodayStatus/>
       <section className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 px-1 scenic-readable-copy">
         <div>
           <p className="text-sm text-white/75">{greetingForLocalTime(environment.localTime)}, {displayName}</p>
@@ -369,13 +374,13 @@ export default function DashboardPage() {
             <div className="min-w-0">
               <p className="text-sm font-semibold text-white">Today&apos;s tasks</p>
               <p className="text-xs text-[var(--theme-text-muted)] mt-1" aria-live="polite">
-                {taskLoadFailed ? 'Tasks are temporarily unavailable' : progress.total === 0
+                {taskLoadFailed ? 'Offline — no saved copy yet' : progress.total === 0
                   ? 'Nothing scheduled today'
                   : `${progress.completed} of ${progress.total} done · ${progress.remaining} left`}
                 {progress.skipped > 0 ? ` · ${progress.skipped} skipped` : ''}
               </p>
             </div>
-            <div className="relative h-[72px] w-[72px] shrink-0" role="img" aria-label={taskLoadFailed ? 'Task progress not verified' : `${progress.percent}% of scheduled tasks completed`}>
+            <div className="relative h-[72px] w-[72px] shrink-0" role="img" aria-label={taskLoadFailed ? 'Task progress unavailable offline' : `${progress.percent}% of scheduled tasks completed`}>
               <svg viewBox="0 0 80 80" className="h-full w-full -rotate-90" aria-hidden="true">
                 <circle cx="40" cy="40" r="31" pathLength="100" fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth="7" />
                 <circle cx="40" cy="40" r="31" pathLength="100" fill="none" stroke="var(--theme-primary)" strokeWidth="7" strokeLinecap="round" strokeDasharray={`${progress.percent} 100`} />
@@ -389,7 +394,7 @@ export default function DashboardPage() {
               <CheckCircle2 className="h-4 w-4 shrink-0" /> All done today
             </div>
           )}
-          {taskLoadFailed && <p role="alert" className="mb-3 rounded-xl bg-slate-950/85 px-3 py-3 text-sm text-amber-100">Your tasks could not be verified. Refresh this page when you’re ready; no progress is assumed.</p>}
+          {taskLoadFailed && <p role="alert" className="mb-3 rounded-xl bg-slate-950/85 px-3 py-3 text-sm text-amber-100">You’re offline and there’s no saved copy of today yet. Your routines will appear here as soon as the connection returns — nothing is lost.</p>}
           {taskError && (
             <p className="mb-3 rounded-xl border border-red-400/25 bg-red-500/10 px-3 py-2 text-sm text-red-200" role="alert">{taskError}</p>
           )}
@@ -432,7 +437,7 @@ export default function DashboardPage() {
                       {busyTaskId === task.id ? <Loader2 className="h-4 w-4 animate-spin" /> : task.today_status === 'completed' ? <Check className="h-4 w-4" /> : <span className="h-2 w-2 rounded-full bg-current" />}
                     </button>
                     <div className="min-w-0 flex-1">
-                      <OfflineRoutineMarker id={task.id}/><p className={`text-sm font-medium break-words ${task.today_status === 'completed' ? 'text-white/55 line-through' : 'text-white'}`}>{task.title}</p>
+                      <p className={`text-sm font-medium break-words ${task.today_status === 'completed' ? 'text-white/55 line-through' : 'text-white'}`}>{task.title}</p>
                       <p className="text-xs text-[var(--theme-text-muted)]">
                         {task.preferred_time || 'Any time'}
                         {task.today_status === 'skipped' ? ' · Skipped' : ''}
@@ -630,7 +635,7 @@ export default function DashboardPage() {
               </Link>
             </div>
 
-            {!wealthSummary ? <p role="status" className="text-sm text-[var(--theme-text-muted)]">Wealth is temporarily unavailable. Open Wealth to refresh; no balances are assumed.</p> : <>
+            {!wealthSummary ? <p role="status" className="text-sm text-[var(--theme-text-muted)]">You’re offline and there’s no saved Wealth copy yet. Balances will appear when the connection returns.</p> : <>
               <div className="rounded-xl border border-white/10 bg-black/10 p-3">
                 <p className="text-xs text-[var(--theme-text-muted)]">Available</p>
                 <p className="wealth-number text-sm font-semibold text-emerald-300 mt-1">

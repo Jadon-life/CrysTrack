@@ -17,15 +17,12 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   Banknote,
-  BrainCircuit,
-  CalendarClock,
   CircleDollarSign,
   HandCoins,
-  Loader2,
+  PiggyBank,
   Plus,
-  Repeat2,
+  ReceiptText,
   ShieldCheck,
-  Sparkles,
   Target,
   TrendingDown,
   TrendingUp,
@@ -37,9 +34,10 @@ import { MoneyAmount } from '@/components/wealth/money-amount';
 import { manualMoneyHint, editableMoney, moneyPresentation } from '@/lib/money-presentation';
 import { RecurringBills } from '@/components/wealth/recurring-bills';
 import { MonthlyBudgets } from '@/components/wealth/monthly-budgets';
+import { CsvTools } from '@/components/wealth/csv-tools';
 import { CreateModal } from '@/components/shared/create-modal';
 import { EXPERIENCE_CONFIG } from '@/config/experience';
-import { fetcher, patch, post } from '@/lib/api';
+import { fetcher, isQueued, patch, post } from '@/lib/api';
 import { cn, formatDate } from '@/lib/utils';
 import { suggestCategory } from '@/lib/wealth';
 import { reportSchema } from '@/lib/wealth-report';
@@ -64,7 +62,6 @@ export default function WealthPage() {
   const [data, setData] = useState(emptyData);
   const [ledgerRevision,setLedgerRevision] = useState(0);
   const [showRecent, setShowRecent] = useState(false);
-  const [wealthView,setWealthView] = useState<'overview'|'budgets'|'bills'>('overview');
   const readGeneration=useRef(0);
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState('');
@@ -142,14 +139,18 @@ export default function WealthPage() {
 
     const key = JSON.stringify(entry);
     if (!expenseIntent.current || expenseIntent.current.key !== key) expenseIntent.current = {key,id:crypto.randomUUID(),date:entry.date || new Date().toISOString()};
-    await post('/api/finance/entries', {
+    // Every money entry carries a stable receipt ID + fixed date, so an
+    // offline replay is the same entry, never a second one (no double
+    // counting for income/savings either, not just expenses).
+    const saved = await post('/api/finance/entries', {
       ...entry,
       amount,
       note: entryCurrency === 'USD' ? [entry.note, `Source ${normalized.origin}, at $1 = ₦${normalized.quote} (reference quote at entry time)`].filter(Boolean).join(' · ') : entry.note,
       targetId: entry.targetId || null,
-      date: entry.flowKind === 'expense' ? expenseIntent.current.date : entry.date || new Date().toISOString(),
-      ...(entry.flowKind === 'expense' ? {requestId:expenseIntent.current.id} : {}),
+      date: expenseIntent.current.date,
+      requestId: expenseIntent.current.id,
     });
+    if (isQueued(saved)) setStatus('Saved on this device. It will sync automatically when the connection returns.');
     expenseIntent.current = null;
     setEntry({ flowKind: 'expense', amount: '', date: '', source: '', category: '', note: '', targetId: '' });
     setEntryCurrency('NGN');
@@ -224,25 +225,46 @@ export default function WealthPage() {
   const categorySuggestion = suggestCategory(entry.source, data.entries);
   const categories = EXPERIENCE_CONFIG.wealth.categories;
 
+  const openEntry = (flowKind: string) => {
+    setEntry((current) => ({
+      ...current,
+      flowKind,
+      category: flowKind.includes('saving')
+        ? 'Savings'
+        : current.category === 'Savings'
+          ? ''
+          : current.category,
+    }));
+    setShowEntry(true);
+  };
 
 
-  const balanceCards = [
-          { label: 'Available', value: summary?.availableBalance || 0, icon: WalletCards, tone: 'text-emerald-300', note: 'Spendable cash from confirmed entries' },
-          { label: 'Net cashflow', value: summary?.netSpendableFlow || 0, icon: summary?.netSpendableFlow >= 0 ? TrendingUp : TrendingDown, tone: summary?.netSpendableFlow >= 0 ? 'text-emerald-300' : 'text-red-300', note: 'Income − expenses − savings' },
-          { label: 'Saved', value: summary?.savedBalance || 0, icon: ShieldCheck, tone: 'text-sky-300', note: 'Removed from available cash' },
-          { label: 'Safe to spend', value: summary?.safeToSpend || 0, icon: Banknote, tone: 'text-amber-300', note: 'After bills due, expected outflows & due debt' },
-          { label: 'Net position', value: summary?.netPosition || 0, icon: CircleDollarSign, tone: 'text-violet-300', note: 'Available + saved + owed to you − owed' },
-        ].map(({ label, value, icon: Icon, tone, note }) => (
-          <GlassCard key={label} padding="md">
-            <div className="flex items-center justify-between">
-              <Icon className={cn('w-5 h-5', tone)} />
-              <span className="text-xs text-[var(--theme-text-muted)]">{currency}</span>
-            </div>
-            <p className="text-xs text-[var(--theme-text-muted)] mt-4">{label}</p>
-            <div className="wealth-number text-xl sm:text-2xl font-semibold text-white mt-1 break-words"><MoneyAmount amount={value} currency={currency} rate={rate?.usdNgn} mode="summary" /></div>
-            <p className="text-xs leading-relaxed text-[var(--theme-text-muted)] mt-1">{note}</p>
-          </GlassCard>
-        ));
+
+  const balanceCard = (
+    { label, value, icon: Icon, tone, note }: { label: string; value: any; icon: any; tone: string; note: string },
+    className?: string,
+  ) => (
+    <GlassCard key={label} padding="md" className={className}>
+      <div className="flex items-center justify-between">
+        <Icon className={cn('w-5 h-5', tone)} />
+        <span className="text-xs text-[var(--theme-text-muted)]">{currency}</span>
+      </div>
+      <p className="text-xs text-[var(--theme-text-muted)] mt-4">{label}</p>
+      <div className="wealth-number text-xl sm:text-2xl font-semibold text-white mt-1 break-words"><MoneyAmount amount={value} currency={currency} rate={rate?.usdNgn} mode="summary" /></div>
+      <p className="text-xs leading-relaxed text-[var(--theme-text-muted)] mt-1">{note}</p>
+    </GlassCard>
+  );
+
+  const headlineCards = [
+    { label: 'Money available', value: summary?.availableBalance || 0, icon: WalletCards, tone: 'text-emerald-300', note: 'Cash you can use now' },
+    { label: 'Safe to spend', value: summary?.safeToSpend || 0, icon: Banknote, tone: 'text-amber-300', note: 'After bills, expected spending & due debt' },
+    { label: 'Saved', value: summary?.savedBalance || 0, icon: ShieldCheck, tone: 'text-sky-300', note: 'Set aside, not in available cash' },
+  ];
+
+  const detailCards = [
+    { label: 'Net cashflow', value: summary?.netSpendableFlow || 0, icon: summary?.netSpendableFlow >= 0 ? TrendingUp : TrendingDown, tone: summary?.netSpendableFlow >= 0 ? 'text-emerald-300' : 'text-red-300', note: 'Income − expenses − savings' },
+    { label: 'Net position', value: summary?.netPosition || 0, icon: CircleDollarSign, tone: 'text-violet-300', note: 'Available + saved + owed to you − owed' },
+  ];
 
   return (
     <div className="space-y-5 pb-8">
@@ -250,7 +272,7 @@ export default function WealthPage() {
         <div>
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-[var(--theme-primary)]">CrysTrack</p>
           <h1 className="dashboard-hero-title text-3xl sm:text-4xl font-semibold mt-1">Wealth</h1>
-          <p className="dashboard-hero-copy text-sm mt-2">Your available money, recent changes and next steps.</p>
+          <p className="dashboard-hero-copy text-sm mt-2">What you have, what is safe to spend, and what you have saved.</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -258,8 +280,6 @@ export default function WealthPage() {
             <button type="button" onClick={() => setCurrency('NGN')} className={currency === 'NGN' ? 'is-active' : ''}>₦ NGN</button>
             <button type="button" onClick={() => setCurrency('USD')} className={currency === 'USD' ? 'is-active' : ''}>$ USD</button>
           </div>
-          <Button variant="primary" onClick={() => setShowEntry(true)}><Plus className="w-4 h-4 mr-1.5" />Money entry</Button>
-          <Button variant="outline" onClick={() => setShowExpected(true)}><CalendarClock className="w-4 h-4 mr-1.5" />Expected money</Button>
         </div>
       </section>
 
@@ -269,69 +289,24 @@ export default function WealthPage() {
       {rate?.stale && <p role="status" className="rounded-xl bg-slate-950/75 px-3 py-2 text-xs text-white">Using a cached USD reference rate. NGN records stay exact.</p>}
       {!rate && <p role="status" className="rounded-xl bg-slate-950/75 px-3 py-2 text-xs text-white">{loadingRate ? 'Loading reference exchange rate…' : 'USD conversion unavailable; NGN ledger remains intact.'}</p>}
 
-      <div className="scenic-readable-strip flex flex-wrap gap-2" role="group" aria-label="Wealth views">
-        <Button variant={wealthView==='overview'?'primary':'ghost'} aria-pressed={wealthView==='overview'} onClick={()=>setWealthView('overview')}>Overview</Button>
-        <Button variant={wealthView==='budgets'?'primary':'ghost'} aria-pressed={wealthView==='budgets'} onClick={()=>setWealthView('budgets')}>Budgets</Button>
-        <Button variant={wealthView==='bills'?'primary':'ghost'} aria-pressed={wealthView==='bills'} onClick={()=>setWealthView('bills')}>Bills & subscriptions</Button>
-      </div>
-      {wealthView==='overview'&&!summary ? <GlassCard padding="md"><div role="status" className="text-sm text-white">{loading?'Verifying the complete ledger…':'Wealth is temporarily unavailable. Refresh to verify your balances; no records were changed.'}</div><Button className="mt-3" disabled={loading} onClick={()=>void load(false)}>Refresh Wealth</Button></GlassCard> : wealthView==='bills' ? <RecurringBills currency={currency} rate={rate} ledgerRevision={ledgerRevision} onChange={load}/> : wealthView==='budgets'  ? <MonthlyBudgets currency={currency} rate={rate} ledgerRevision={ledgerRevision}/> : <>
-      <p className="w-fit rounded-lg bg-black/60 px-3 py-2 text-xs text-white" data-testid="wealth-report-status">All {data.reporting?.ledgerCount} recorded transactions · {data.reporting?.month} · {data.reporting?.timezone}</p>
-      <section className="grid grid-cols-2 gap-3">
-        {balanceCards.slice(0, 2)}
+      {!summary ? <GlassCard padding="md"><div role="status" className="text-sm text-white">{loading?'Verifying the complete ledger…':'Wealth is temporarily unavailable. Refresh to verify your balances; no records were changed.'}</div><Button className="mt-3" disabled={loading} onClick={()=>void load(false)}>Refresh Wealth</Button></GlassCard> : <>
+      <section aria-label="Your money" className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+        {headlineCards.map((card, index) => balanceCard(card, index === 0 ? 'col-span-2 sm:col-span-1' : undefined))}
       </section>
 
-      <GlassCard padding="md">
-        <section aria-labelledby="wealth-attention-heading" className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-950/80 p-3">
-          <div><h2 id="wealth-attention-heading" className="text-sm font-semibold text-white">Keep an eye on</h2><p className="mt-1 text-xs text-white/85">Bills are plans; payments always need your confirmation.</p></div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" onClick={()=>setWealthView('budgets')}>Review budgets</Button>
-            <Button variant="outline" onClick={()=>setWealthView('bills')}>Review bills</Button>
-            {summary?.billsDueThisMonth && summary.billsDueThisMonth !== '0.00' && <button type="button" onClick={()=>setWealthView('bills')} className="inline-flex min-h-10 items-center rounded-lg bg-slate-950/70 px-3 text-sm text-orange-100 underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200">Bills due · {money(summary.billsDueThisMonth)}</button>}
-            {summary?.dueLiabilities !== '0.00' && <a href="#wealth-debts" className="inline-flex min-h-10 items-center rounded-lg bg-slate-950/70 px-3 text-sm text-amber-100 underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200">Due debt · {money(summary.dueLiabilities)}</a>}
-          </div>
-        </section>
-      </GlassCard>
-      <CalmDisclosure title="Balance details" description="Saved, safe to spend and net position" testId="wealth-balances">
-      <section className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        {balanceCards.slice(2)}
+      <section aria-label="Quick actions" className="grid grid-cols-3 gap-3">
+        <Button variant="primary" className="min-h-12" onClick={() => openEntry('income')}><Plus className="w-4 h-4 mr-1.5" />Add money</Button>
+        <Button variant="outline" className="min-h-12" onClick={() => openEntry('expense')}><ArrowDownRight className="w-4 h-4 mr-1.5" />Spent</Button>
+        <Button variant="outline" className="min-h-12" onClick={() => openEntry('saving')}><PiggyBank className="w-4 h-4 mr-1.5" />Save</Button>
       </section>
 
-      </CalmDisclosure>
-        <GlassCard padding="md">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 id="wealth-debts" tabIndex={-1} className="dashboard-panel-title text-sm">Money owed</h2>
-              <p className="text-xs text-[var(--theme-text-muted)] mt-1">Receivables and liabilities stay separate from income and normal spending.</p>
-            </div>
-            <button type="button" onClick={() => setShowDebt(true)} className="inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-[var(--theme-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200">+ Add debt</button>
-          </div>
-
-          <div className="space-y-2 mt-4">
-            {data.debts.filter((item: any) => item.status === 'open').slice(0, 8).map((item: any) => (
-              <div key={item.id} className="flex items-center gap-3 rounded-xl border border-white/10 bg-black/10 p-3">
-                <div className={cn('w-9 h-9 rounded-xl grid place-items-center', item.kind === 'receivable' ? 'bg-sky-500/10 text-sky-300' : 'bg-orange-500/10 text-orange-300')}>
-                  <HandCoins className="w-4 h-4" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-xs font-semibold text-white truncate">{item.counterparty}</p>
-                  <p className="text-xs text-[var(--theme-text-muted)] mt-1">
-                    {item.kind === 'receivable' ? 'Owes you' : 'You owe'} {money(item.outstanding_amount)}
-                    {item.due_date ? ` · ${formatDate(item.due_date, data.reporting.timezone)}` : ''}
-                  </p>
-                </div>
-                <button type="button" onClick={() => { setRepayingDebt(item); setRepaymentAmount(editableMoney(String(item.outstanding_amount))); }} className="inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-[var(--theme-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200">Repay</button>
-              </div>
-            ))}
-            {!data.debts.some((item: any) => item.status === 'open') && <p className="text-xs text-[var(--theme-text-muted)] py-6 text-center">No open debts or receivables.</p>}
-          </div>
-        </GlassCard>
       <GlassCard padding="md">
         <div className="flex items-center justify-between mb-3">
           <div>
-            <p className="dashboard-panel-title text-sm">Recent money</p>
-            <p className="text-xs text-[var(--theme-text-muted)] mt-1">{Math.min(showRecent ? data.entries.length : 4, data.entries.length)} of {data.entries.length} recent · full history in CSV tools.</p>
+            <h2 className="dashboard-panel-title text-sm">Recent</h2>
+            <p className="text-xs text-[var(--theme-text-muted)] mt-1">{Math.min(showRecent ? data.entries.length : 4, data.entries.length)} of {data.entries.length} recent · full history under More, in CSV tools.</p>
           </div>
-          <button type="button" onClick={() => setShowEntry(true)} className="inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-[var(--theme-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200">+ Add</button>
+          <button type="button" onClick={() => openEntry('expense')} className="inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-[var(--theme-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200">+ Add</button>
         </div>
 
         <div id="recent-money-rows" className="grid lg:grid-cols-2 gap-x-5">
@@ -358,8 +333,133 @@ export default function WealthPage() {
             );
           })}
         </div>
+        {!data.entries.length && <p className="text-xs text-[var(--theme-text-muted)] py-6 text-center">Nothing recorded yet. Use Add money or Spent above.</p>}
         {data.entries.length > 4 && <button type="button" aria-expanded={showRecent} aria-controls="recent-money-rows" onClick={()=>setShowRecent(value=>!value)} className="mt-3 inline-flex min-h-10 items-center rounded-lg px-3 text-sm font-semibold text-cyan-200 hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200">{showRecent ? 'Show fewer transactions' : `Show all ${data.entries.length} recent transactions`}</button>}
       </GlassCard>
+
+      <GlassCard padding="md">
+        <div className="flex items-center justify-between mb-3">
+          <div>
+            <h2 className="dashboard-panel-title text-sm">Savings goals</h2>
+            <p className="text-xs text-[var(--theme-text-muted)] mt-1">Money set aside for a goal. It is not part of Money available.</p>
+          </div>
+          <button type="button" onClick={() => setShowTarget(true)} className="inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-[var(--theme-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200">+ New goal</button>
+        </div>
+
+        <div className="grid md:grid-cols-2 gap-3">
+          {data.targets.map((item: any) => {
+            const current = Number(item.current_amount || 0);
+            const targetAmount = Number(item.target_amount || 0);
+            const percent = targetAmount > 0 ? Math.max(0, Math.min(100, Math.round((current / targetAmount) * 100))) : 0;
+            return (
+              <div key={item.id} className="rounded-xl border border-white/10 bg-black/10 p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-white truncate">{item.title}</p>
+                    <p className="text-xs text-[var(--theme-text-muted)] mt-1">{item.deadline ? `Target ${formatDate(item.deadline, data.reporting.timezone)}` : 'No fixed deadline'}</p>
+                  </div>
+                  <Target className="w-4 h-4 text-[var(--theme-primary)]" />
+                </div>
+                <div className="h-2 rounded-full bg-white/10 overflow-hidden mt-4">
+                  <div className="h-full bg-[var(--theme-primary)] rounded-full" style={{ width: `${percent}%` }} />
+                </div>
+                <div className="flex justify-between gap-3 mt-2">
+                  <p className="wealth-number text-xs text-white">{money(item.current_amount || 0)}</p>
+                  <p className="text-xs text-[var(--theme-text-muted)]">{percent}% of {money(item.target_amount || 0)}</p>
+                </div>
+              </div>
+            );
+          })}
+          {!data.targets.length && <p className="md:col-span-2 text-xs text-[var(--theme-text-muted)] py-6 text-center">No savings goals yet. Add one, then use Save to put money aside.</p>}
+        </div>
+      </GlassCard>
+
+      <GlassCard padding="md">
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 rounded-xl grid place-items-center bg-amber-500/10 text-amber-300">
+            <ReceiptText className="w-4 h-4" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <h2 className="dashboard-panel-title text-sm">Bills coming</h2>
+            <p className="text-xs text-[var(--theme-text-muted)] mt-1">
+              {summary?.billsDueThisMonth && summary.billsDueThisMonth !== '0.00'
+                ? `${money(summary.billsDueThisMonth)} due this month. Bills are plans; payment always needs your confirmation.`
+                : 'No bills due this month. Bills are plans; payment always needs your confirmation.'}
+            </p>
+          </div>
+        </div>
+        <CalmDisclosure title="Manage bills & subscriptions" description="Add, edit or confirm a bill payment" className="mt-4">
+          <RecurringBills currency={currency} rate={rate} ledgerRevision={ledgerRevision} onChange={load} />
+        </CalmDisclosure>
+      </GlassCard>
+
+      <GlassCard padding="md">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 id="wealth-debts" tabIndex={-1} className="dashboard-panel-title text-sm">Debts</h2>
+              <p className="text-xs text-[var(--theme-text-muted)] mt-1">Who owes you, and who you owe. Kept separate from income and spending.</p>
+            </div>
+            <button type="button" onClick={() => setShowDebt(true)} className="inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-[var(--theme-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200">+ Add debt</button>
+          </div>
+
+          <div className="space-y-2 mt-4">
+            {data.debts.filter((item: any) => item.status === 'open').slice(0, 8).map((item: any) => (
+              <div key={item.id} className="flex items-center gap-3 rounded-xl border border-white/10 bg-black/10 p-3">
+                <div className={cn('w-9 h-9 rounded-xl grid place-items-center', item.kind === 'receivable' ? 'bg-sky-500/10 text-sky-300' : 'bg-orange-500/10 text-orange-300')}>
+                  <HandCoins className="w-4 h-4" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs font-semibold text-white truncate">{item.counterparty}</p>
+                  <p className="text-xs text-[var(--theme-text-muted)] mt-1">
+                    {item.kind === 'receivable' ? 'Owes you' : 'You owe'} {money(item.outstanding_amount)}
+                    {item.due_date ? ` · ${formatDate(item.due_date, data.reporting.timezone)}` : ''}
+                  </p>
+                </div>
+                <button type="button" onClick={() => { setRepayingDebt(item); setRepaymentAmount(editableMoney(String(item.outstanding_amount))); }} className="inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-[var(--theme-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200">Repay</button>
+              </div>
+            ))}
+            {!data.debts.some((item: any) => item.status === 'open') && <p className="text-xs text-[var(--theme-text-muted)] py-6 text-center">No debts. Nobody owes you, and you owe nobody.</p>}
+          </div>
+        </GlassCard>
+      <CalmDisclosure title="More" description="Budgets, CSV tools, expected money, insights and balance details" testId="wealth-more">
+        <CalmDisclosure title="Budgets" description="Monthly limits by category">
+          <MonthlyBudgets currency={currency} rate={rate} ledgerRevision={ledgerRevision} />
+        </CalmDisclosure>
+        <CalmDisclosure title="CSV tools" description="Import a bank statement or export your records">
+          <CsvTools onChange={load} />
+        </CalmDisclosure>
+        <CalmDisclosure title="Expected money" description="Manage unconfirmed income and expense plans">
+        <GlassCard padding="md">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="dashboard-panel-title text-sm">Expected money</p>
+              <p className="text-xs text-[var(--theme-text-muted)] mt-1">Exact amount or range; exact date is optional.</p>
+            </div>
+            <button type="button" onClick={() => setShowExpected(true)} className="inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-[var(--theme-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200">+ Add expected</button>
+          </div>
+
+          <div className="space-y-2 mt-4">
+            {data.expectedFlows.filter((item: any) => item.status === 'active').slice(0, 8).map((flow: any) => (
+              <div key={flow.id} className="flex items-center gap-3 rounded-xl border border-white/10 bg-black/10 p-3">
+                <div className={cn('w-9 h-9 rounded-xl grid place-items-center', flow.direction === 'income' ? 'bg-emerald-500/10 text-emerald-300' : 'bg-red-500/10 text-red-300')}>
+                  {flow.direction === 'income' ? <ArrowUpRight className="w-4 h-4" /> : <ArrowDownRight className="w-4 h-4" />}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs font-semibold text-white truncate">{flow.title}</p>
+                  <p className="text-xs text-[var(--theme-text-muted)] mt-1">
+                    {money(flow.amount_min)}
+                    {flow.amount_max && Number(flow.amount_max) !== Number(flow.amount_min) ? ` – ${money(flow.amount_max)}` : ''}
+                    {' · '}{flow.timing_hint || flow.frequency.replace('_', ' ')}
+                  </p>
+                </div>
+                <button type="button" onClick={() => { setConfirmingFlow(flow); setActualAmount(editableMoney(String(flow.amount_min))); }} className="inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-[var(--theme-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200">
+                  {flow.direction === 'income' ? 'Received' : 'Paid'}
+                </button>
+              </div>
+            ))}
+            {!data.expectedFlows.some((item: any) => item.status === 'active') && <p className="text-xs text-[var(--theme-text-muted)] py-6 text-center">No expected money added yet.</p>}
+          </div>
+        </GlassCard>        </CalmDisclosure>
       <CalmDisclosure title="Spending insights & forecast" description="Cashflow, category patterns, projections and existing AI commentary" testId="wealth-analysis">
       <section className="grid xl:grid-cols-12 gap-4">
         <GlassCard padding="md" className="xl:col-span-7">
@@ -490,79 +590,12 @@ export default function WealthPage() {
       </section>
 
       </CalmDisclosure>
-      <div className="grid items-start gap-4 xl:grid-cols-2">
-        <CalmDisclosure title="Expected money" description="Manage unconfirmed income and expense plans">
-        <GlassCard padding="md">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="dashboard-panel-title text-sm">Expected money</p>
-              <p className="text-xs text-[var(--theme-text-muted)] mt-1">Exact amount or range; exact date is optional.</p>
-            </div>
-            <button type="button" onClick={() => setShowExpected(true)} className="inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-[var(--theme-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200">+ Add expected</button>
-          </div>
-
-          <div className="space-y-2 mt-4">
-            {data.expectedFlows.filter((item: any) => item.status === 'active').slice(0, 8).map((flow: any) => (
-              <div key={flow.id} className="flex items-center gap-3 rounded-xl border border-white/10 bg-black/10 p-3">
-                <div className={cn('w-9 h-9 rounded-xl grid place-items-center', flow.direction === 'income' ? 'bg-emerald-500/10 text-emerald-300' : 'bg-red-500/10 text-red-300')}>
-                  {flow.direction === 'income' ? <ArrowUpRight className="w-4 h-4" /> : <ArrowDownRight className="w-4 h-4" />}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-xs font-semibold text-white truncate">{flow.title}</p>
-                  <p className="text-xs text-[var(--theme-text-muted)] mt-1">
-                    {money(flow.amount_min)}
-                    {flow.amount_max && Number(flow.amount_max) !== Number(flow.amount_min) ? ` – ${money(flow.amount_max)}` : ''}
-                    {' · '}{flow.timing_hint || flow.frequency.replace('_', ' ')}
-                  </p>
-                </div>
-                <button type="button" onClick={() => { setConfirmingFlow(flow); setActualAmount(editableMoney(String(flow.amount_min))); }} className="inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-[var(--theme-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200">
-                  {flow.direction === 'income' ? 'Received' : 'Paid'}
-                </button>
-              </div>
-            ))}
-            {!data.expectedFlows.some((item: any) => item.status === 'active') && <p className="text-xs text-[var(--theme-text-muted)] py-6 text-center">No expected money added yet.</p>}
-          </div>
-        </GlassCard>        </CalmDisclosure>
-        <CalmDisclosure title="Savings goals" description="View targets or add a goal">
-      <section>
-        <div className="flex items-center justify-between mb-3">
-          <div>
-            <p className="dashboard-panel-title text-sm">Savings goals</p>
-            <p className="text-xs text-[var(--theme-text-muted)] mt-1">Savings are removed from available cash but still count toward your net position.</p>
-          </div>
-          <button type="button" onClick={() => setShowTarget(true)} className="inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-[var(--theme-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200">+ New goal</button>
-        </div>
-
-        <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-3">
-          {data.targets.map((item: any) => {
-            const current = Number(item.current_amount || 0);
-            const targetAmount = Number(item.target_amount || 0);
-            const percent = targetAmount > 0 ? Math.max(0, Math.min(100, Math.round((current / targetAmount) * 100))) : 0;
-            return (
-              <GlassCard key={item.id} padding="md">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-white truncate">{item.title}</p>
-                    <p className="text-xs text-[var(--theme-text-muted)] mt-1">{item.deadline ? `Target ${formatDate(item.deadline, data.reporting.timezone)}` : 'No fixed deadline'}</p>
-                  </div>
-                  <Target className="w-4 h-4 text-[var(--theme-primary)]" />
-                </div>
-                <div className="h-2 rounded-full bg-white/10 overflow-hidden mt-4">
-                  <div className="h-full bg-[var(--theme-primary)] rounded-full" style={{ width: `${percent}%` }} />
-                </div>
-                <div className="flex justify-between gap-3 mt-2">
-                  <p className="wealth-number text-xs text-white">{money(item.current_amount || 0)}</p>
-                  <p className="text-xs text-[var(--theme-text-muted)]">{percent}% of {money(item.target_amount || 0)}</p>
-                </div>
-              </GlassCard>
-            );
-          })}
-          {!data.targets.length && <GlassCard padding="lg" className="md:col-span-2 xl:col-span-3 text-center"><p className="text-xs text-[var(--theme-text-muted)]">No savings goals yet.</p></GlassCard>}
-        </div>
-      </section>
-
+        <CalmDisclosure title="Balance details" description="Net cashflow and net position" testId="wealth-balances">
+          <p className="w-fit rounded-lg bg-black/60 px-3 py-2 text-xs text-white" data-testid="wealth-report-status">All {data.reporting?.ledgerCount} recorded transactions · {data.reporting?.month} · {data.reporting?.timezone}</p>
+          <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {detailCards.map((card) => balanceCard(card))}
+          </section>
         </CalmDisclosure>
-      </div>
       <CalmDisclosure title="Currency & reporting help" description="NGN source amounts, reference rate and saved timezone" testId="wealth-report-help">
       <section className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-100">
         <span className="font-semibold text-white/90">Canonical ledger: NGN</span>
@@ -578,10 +611,11 @@ export default function WealthPage() {
       <p className="text-xs leading-relaxed text-slate-100">Saved timezone changes re-bucket history without changing records. Approximate amounts offer exact details; plans never change actual balances until confirmed.</p>
       </CalmDisclosure>
 
+      </CalmDisclosure>
 
       </>}
 
-      <CreateModal isOpen={showEntry} onClose={() => setShowEntry(false)} title="Add money entry" onSubmit={saveEntry}>
+      <CreateModal isOpen={showEntry} onClose={() => setShowEntry(false)} title={entry.flowKind === 'income' ? 'Add money' : entry.flowKind === 'saving' ? 'Save' : entry.flowKind === 'savings_release' ? 'Release from savings' : 'Spent'} onSubmit={saveEntry}>
         <div className="space-y-4">
           <div>
             <label className="block text-xs font-semibold text-white/85 mb-1.5">Type</label>

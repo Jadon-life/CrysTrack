@@ -53,23 +53,25 @@ export async function POST(request: Request) {
     }
   }
 
-  // Optional expense-only receipt ID. Replays return the real persisted source;
-  // clients cannot pass shard values or create a second award for this submission.
-  const parsedRequest = flowKind !== 'expense' || body.requestId == null ? null : z.string().uuid().safeParse(body.requestId);
-  if (parsedRequest && !parsedRequest.success) return NextResponse.json({ error: 'Invalid expense submission ID' }, { status: 400 });
-  const expenseId = flowKind === 'expense' && parsedRequest?.success ? parsedRequest.data : null;
+  // Optional receipt ID for every flow kind. Replays return the real
+  // persisted entry; clients cannot pass shard values or create a second
+  // entry (or a second target adjustment) for the same submission. This
+  // is what makes offline outbox replay safe for money.
+  const parsedRequest = body.requestId == null ? null : z.string().uuid().safeParse(body.requestId);
+  if (parsedRequest && !parsedRequest.success) return NextResponse.json({ error: 'Invalid entry submission ID' }, { status: 400 });
+  const expenseId = parsedRequest?.success ? parsedRequest.data : null;
   const targetId: string | null = body.targetId || null;
   const replay = async () => {
     const { data: existing, error: readError } = await supabase.from('money_entries').select('*').eq('id', expenseId!).eq('user_id', user.id).maybeSingle();
-    if (readError) return NextResponse.json({ error: 'Could not verify this expense submission' }, { status: 503 });
+    if (readError) return NextResponse.json({ error: 'Could not verify this entry submission' }, { status: 503 });
     if (!existing) return null;
     // Decimal text comparison only: no rounding or financial arithmetic is added.
     const decimalKey = (value: unknown) => String(value).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
-    const same = existing.type === 'expense' && (existing.flow_kind || existing.type) === 'expense' &&
+    const same = existing.type === storageTypeFor(flowKind) && (existing.flow_kind || existing.type) === flowKind &&
       decimalKey(existing.amount) === decimalKey(amount) && existing.source === (body.source || null) &&
       existing.category === (body.category || null) && existing.note === (body.note || null) && existing.target_id === targetId &&
       (!body.date || new Date(existing.date).getTime() === new Date(body.date).getTime());
-    return same ? NextResponse.json(existing) : NextResponse.json({ error: 'This expense submission changed. Start a new entry.' }, { status: 409 });
+    return same ? NextResponse.json(existing) : NextResponse.json({ error: 'This entry submission changed. Start a new entry.' }, { status: 409 });
   };
   if (expenseId) { const existing = await replay(); if (existing) return existing; }
 
@@ -107,7 +109,7 @@ export async function POST(request: Request) {
 
   if (error?.code === '23505' && expenseId) {
     const existing = await replay();
-    return existing || NextResponse.json({ error: 'Expense submission is unavailable' }, { status: 409 });
+    return existing || NextResponse.json({ error: 'Entry submission is unavailable' }, { status: 409 });
   }
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 

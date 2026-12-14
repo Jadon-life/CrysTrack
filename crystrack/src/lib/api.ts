@@ -1,12 +1,30 @@
-// Client-side API helpers
+// Client-side API helpers, offline-first.
+//
+// Reads are network-first with an owner-scoped device cache as a safety
+// net; replay-safe writes that fail on connectivity are queued in the
+// outbox and confirmed in the background (see lib/offline-first.ts).
+// A queued write resolves to `{ queued: true, offline: true }` so the UI
+// can update optimistically and move on — never a blocking error.
+
+import { cacheRead, cachedRead, queueMutation, shouldServeCache } from './offline-first';
+
+export interface QueuedResult {
+  queued: true;
+  offline: true;
+}
+
+export const isQueued = (value: unknown): value is QueuedResult =>
+  !!value && typeof value === 'object' && (value as QueuedResult).queued === true;
 
 export async function fetcher(url: string, options?: RequestInit) {
   // Flaky-network rule: no request may hang forever. 8s cap, and one
   // automatic retry for idempotent GETs (a single dropped connection on
   // Nigerian mobile data must not surface as a broken app). Writes are
-  // never auto-retried -- they may already have landed server-side.
+  // never auto-retried inline -- replay-safe ones go to the outbox with
+  // their original idempotency key instead.
   const method = (options?.method ?? 'GET').toUpperCase();
-  const attempts = method === 'GET' || method === 'HEAD' ? 2 : 1;
+  const isRead = method === 'GET' || method === 'HEAD';
+  const attempts = isRead ? 2 : 1;
   let res: Response | null = null;
   let lastError: unknown = null;
   for (let attempt = 0; attempt < attempts; attempt += 1) {
@@ -22,19 +40,53 @@ export async function fetcher(url: string, options?: RequestInit) {
       break;
     } catch (error) {
       lastError = error;
+      // A caller-aborted read is not a connectivity failure.
+      if (options?.signal?.aborted) throw error;
       if (attempt + 1 < attempts) await new Promise((resolve) => setTimeout(resolve, 800));
     }
   }
-  if (!res) throw lastError instanceof Error ? lastError : new Error('Network request failed');
+
+  if (!res) {
+    // Connectivity failure: serve the last good read, or queue the write.
+    if (isRead) {
+      const cached = await cachedRead(url);
+      if (cached !== undefined) return cached;
+    } else if (await tryQueue(method, url, options)) {
+      return { queued: true, offline: true } satisfies QueuedResult;
+    }
+    throw lastError instanceof Error ? lastError : new Error('Network request failed');
+  }
+
   // UI invalidation is only a fresh read; shard authority stays in source transactions.
-  if (typeof window !== 'undefined' && options?.method && !['GET','HEAD'].includes(options.method) && /^\/api\/(tasks|goals|assignments|finance\/entries)(\/|$)/.test(url)) {
+  if (typeof window !== 'undefined' && !isRead && /^\/api\/(tasks|goals|assignments|finance\/entries)(\/|$)/.test(url)) {
     window.dispatchEvent(new Event('crystrack-crystal-updated'));
   }
   if (!res.ok) {
+    if (shouldServeCache(res.status)) {
+      if (isRead) {
+        const cached = await cachedRead(url);
+        if (cached !== undefined) return cached;
+      } else if (await tryQueue(method, url, options)) {
+        return { queued: true, offline: true } satisfies QueuedResult;
+      }
+    }
     const error = await res.json().catch(() => ({ error: 'Unknown error' }));
     throw new Error(error.error || `HTTP ${res.status}`);
   }
-  return res.json();
+  const data = await res.json();
+  if (isRead) void cacheRead(url, data);
+  return data;
+}
+
+async function tryQueue(method: string, url: string, options?: RequestInit): Promise<boolean> {
+  if (typeof options?.body !== 'string') return false;
+  let body: unknown;
+  try {
+    body = JSON.parse(options.body);
+  } catch {
+    return false;
+  }
+  return queueMutation(method, url, body);
 }
 
 export async function post(url: string, body: unknown) {

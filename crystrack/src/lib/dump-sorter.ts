@@ -12,7 +12,7 @@ import modelData from './dump-model';
 export type DumpItemType =
   | 'task' | 'assignment' | 'expense' | 'income' | 'goal' | 'note'
   | 'bill' | 'budget' | 'expected' | 'debt';
-export type DumpFrequency = 'one_off' | 'weekly' | 'monthly' | 'quarterly' | 'yearly' | 'irregular';
+export type DumpFrequency = 'one_off' | 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'yearly' | 'irregular';
 export type DateCertainty = 'confirmed' | 'tentative' | 'unknown';
 export type Currency = 'NGN' | 'USD' | 'GBP' | 'EUR';
 export type ConfidenceLabel = 'Sure' | 'Fairly sure' | 'Not sure — check me';
@@ -34,8 +34,10 @@ export interface DumpProposal {
   confidenceLabel: ConfidenceLabel;
   needsReview: boolean;
   reasons: string[];
-  /** Recurrence for bill/expected; null when none stated. */
+  /** Recurrence (daily habit, weekly task, monthly bill…); null when none stated. */
   frequency: DumpFrequency | null;
+  /** Weekday 0=Sunday..6=Saturday when "every <weekday>" was stated. */
+  weekday: number | null;
   /** Debt: who the money is with. Null when not named — never invented. */
   counterparty: string | null;
   /** Debt: liability = I owe; receivable = they owe me. */
@@ -76,6 +78,11 @@ const EXPECTED_DONE = /\b(received|credited|landed|don enter|don land|already (?
 const DEBT_OWE = /\b(i owe|owe (?:my|him|her|them|\d)|^owe\b|borrowed|borrow|loan from|took a loan)\b/i;
 const DEBT_OWED = /\b(owes me|lent|lend|loaned|loan to)\b/i;
 const UNCERTAIN = /\b(maybe|might|not sure|impromptu|anytime|unknown|probably|i think|dem say|they said)\b/i;
+// A stated intention repeated daily/weekly is a habit goal, not a one-off
+// task: "I want to workout daily" -> Goal "Workout", frequency daily.
+const HABIT_INTENT = /\b(i (?:want|need|aim|plan) to|aim to|goal|target|plan to)\b/i;
+const HABIT_VERB_DAILY = /\b(work ?out|exercise|pray|meditate|run|jog|read|study|revise|practice|train)\b[^.]*\b(daily|every ?day|each day|every morning|every night|every evening)\b/i;
+const NOTE_PREFIX = /^\s*(?:please\s+)?(?:note\b|remember that\b)/i;
 // Money context gates shorthand. The h suffix is ALWAYS duration
 // ("4h" = 4 hours, never money); only the hundred word means money.
 const MONEY_CONTEXT = /\b(spent|spend|paid|pay|bought|cost|fare|cab|taxi|keke|okada|bus|uber|bolt|transport|printed|printing|photocopy|recharge|airtime|data|food|lunch|sent|received|allowance|salary|saved|borrowed|lent|repaid|refunded|withdrew|ajo|esusu|about|around|roughly|for|bill|budget|owe|owes|expecting|expected|limit|cap|rent|subscription|fees)\b/i;
@@ -217,7 +224,7 @@ export function extractDate(
     certainty: (uncertain || !firm ? 'tentative' : 'confirmed') as DateCertainty,
     reason,
   });
-  if (/\btoday\b|\btonight\b/.test(s)) return wrap(isoDay(now), true, 'date: today');
+  if (/\btoday\b|\btonight\b|\bthis night\b/.test(s)) return wrap(isoDay(now), true, 'date: today');
   if (/\btomorrow\b/.test(s)) return wrap(isoDay(addDays(now, 1)), true, 'date: tomorrow');
   if (/\bnext week\b/.test(s)) return wrap(isoDay(addDays(now, 7)), false, 'date: next week (approx)');
   if (/\bthis week\b/.test(s)) return wrap(isoDay(addDays(now, (7 - now.getUTCDay()) % 7)), false, 'date: this week (approx, end of week)');
@@ -319,11 +326,134 @@ export function mlClassify(segment: string): { type: DumpItemType; confidence: n
 
 export function extractFrequency(segment: string): DumpFrequency | null {
   const s = segment.toLowerCase();
+  if (/\b(daily|every ?day|each day|every morning|every night|every evening)\b/.test(s)) return 'daily';
   if (/\b(weekly|every week|per week|every (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b/.test(s)) return 'weekly';
   if (/\b(quarterly|every (?:3|three) months|per quarter)\b/.test(s)) return 'quarterly';
   if (/\b(yearly|annually|every year|per year|per annum|annual)\b/.test(s)) return 'yearly';
   if (/\b(monthly|every month|per month|every \d{1,2}(?:st|nd|rd|th))\b/.test(s)) return 'monthly';
   return null;
+}
+
+export function extractWeekday(segment: string): number | null {
+  const days = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+  const m = segment.toLowerCase().match(/\bevery (sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/);
+  return m ? days.indexOf(m[1]) : null;
+}
+
+// --- Clean titles -------------------------------------------------------
+// The raw dump stays untouched (raw_segment + note body); the filed record
+// gets a concise title-case noun/action: "I want to workout daily" ->
+// "Workout" (daily is frequency metadata), "please remind me to call mum
+// tomorrow" -> "Call Mum", "spent 2k printing" -> "Printing". Only phrases
+// already extracted as metadata (amount/date/frequency/course) are stripped
+// from the title, so nothing the sorter understood is lost.
+const TITLE_SMALL_WORDS = new Set(['a', 'an', 'the', 'and', 'or', 'for', 'to', 'of', 'on', 'in', 'at', 'by', 'with', 'from']);
+function titleCaseWords(text: string): string {
+  return text.split(/\s+/).filter(Boolean).map((word, i) => {
+    if (/^[A-Z]{2,}$/.test(word) || /\d/.test(word)) return word; // PHY, 101, 4h
+    const lower = word.toLowerCase();
+    if (i > 0 && TITLE_SMALL_WORDS.has(lower)) return lower;
+    return lower.charAt(0).toUpperCase() + lower.slice(1);
+  }).join(' ');
+}
+
+export interface CleanTitleContext {
+  type: DumpItemType;
+  amount: number | null;
+  courseCode: string | null;
+  category: string | null;
+  wealthCategory: string | null;
+}
+
+export function cleanDumpTitle(segment: string, ctx: CleanTitleContext): string {
+  let s = ` ${segment.replace(/\s+/g, ' ').trim().replace(/[.!?]+$/, '')} `;
+  // Protect the course code so amount stripping never eats "101".
+  const COURSE_TOKEN = '\u0002';
+  if (ctx.courseCode) {
+    const [code, num] = ctx.courseCode.split(' ');
+    s = s.replace(new RegExp(`\\b${code}[\\s-]?${num}\\b`, 'i'), COURSE_TOKEN);
+  }
+  // Leading filler/intention phrases, repeatedly ("please remind me to…").
+  const LEADING = [
+    /^\s*(?:please|abeg|kindly)\s+/i,
+    /^\s*(?:remind me to|reminder to|remember to)\s+/i,
+    /^\s*(?:note|remember that)\s*:?\s+/i,
+    /^\s*(?:my goal is to|goal is to|goal|my target is to|target is to|target)\s*:?\s+(?:to\s+)?/i,
+    /^\s*i (?:want|need|have|aim|plan|hope) to\s+/i,
+    /^\s*i (?:must|should|will|gotta)\s+/i,
+    /^\s*i'?m going to\s+/i,
+    /^\s*(?:aim to|plan to|planning to|make i|let me)\s+/i,
+    /^\s*i\s+(?=(?:owe|spent|paid|bought|saved|borrowed|lent|received|took)\b)/i,
+  ];
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const re of LEADING) {
+      if (re.test(s)) { s = s.replace(re, ' '); changed = true; }
+    }
+  }
+  // Frequency phrases are metadata, not title words.
+  s = s.replace(/\b(?:daily|weekly|monthly|quarterly|yearly|annually|every ?day|each day|every (?:morning|night|evening|week|month|year|sunday|monday|tuesday|wednesday|thursday|friday|saturday)|per (?:day|week|month|year|quarter|annum))\b/gi, ' ');
+  // Date phrases are metadata too (already extracted, tentative or firm).
+  s = s.replace(/\b(?:before|by|on|due(?: on)?)\s+(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/gi, ' ');
+  s = s.replace(/\b(?:today|tonight|this night|tomorrow|next week|this week|next month|this month|end of (?:the )?month|month ?end|in \d{1,3} days?)\b/gi, ' ');
+  s = s.replace(/\b(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/gi, ' ');
+  s = s.replace(/\b(?:by|in|before)\s+(?:january|february|march|april|may|june|july|august|september|october|november|december)(?:\s+\d{1,2}(?:st|nd|rd|th)?)?\b/gi, ' ');
+  s = s.replace(/\b\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b/g, ' ');
+  // Amount phrases: symbol/k/hundred forms always; a bare number only when
+  // it is the extracted amount (so "read 10 pages" and "90 percent" stay).
+  s = s.replace(/[₦$£€]\s*[\d,]+(?:\.\d+)?\s*k?\b/gi, ' ');
+  s = s.replace(/\b\d+(?:\.\d+)?\s*k\b/gi, ' ');
+  s = s.replace(/\b(?:\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)\s*hundred\b(?:\s*(?:dollars?|pounds?|euros?|naira))?/gi, ' ');
+  s = s.replace(/\b[\d,]+(?:\.\d+)?\s*(?:dollars?|pounds?|euros?|naira|usd|gbp|eur|ngn)\b/gi, ' ');
+  if (ctx.amount != null) {
+    s = s.replace(/\b[\d,]+(?:\.\d+)?\b/g, (m) => (parseFloat(m.replace(/,/g, '')) === ctx.amount ? ' ' : m));
+  }
+  s = s.replace(/\b(?:about|around|roughly)\s+(?=$|\s)/gi, ' ');
+  // Type-specific verb trimming: money/bill titles read as the thing itself.
+  if (ctx.type === 'expense') s = s.replace(/^\s*(?:spent|spend|bought|buying|took|paid(?!\s+back\b)|pay)\s+(?:on\s+|for\s+)?/i, ' ');
+  if (ctx.type === 'bill') s = s.replace(/^\s*(?:pay|paid)\s+(?:for\s+)?/i, ' ');
+  if (ctx.type === 'assignment') s = s.replace(/^\s*(?:do|finish|complete)\s+/i, ' ');
+  if (ctx.type === 'expected') s = s.replace(/^\s*(?:expecting|expected)\s+/i, ' ');
+  if (ctx.type === 'budget') s = s.replace(/^\s*(?:don'?t (?:want to )?spend more than|no spend pass|limit|cap)\s+/i, ' ');
+  // "saved/put aside … for fees" -> the purpose; titled Savings for Fees below.
+  let savingsPurpose = false;
+  if (ctx.category === 'savings') {
+    const stripped = s.replace(/^\s*(?:saved|save up|save|put aside|set aside|kept aside|putting aside)\s+(?:for\s+)?/i, ' ');
+    savingsPurpose = stripped !== s;
+    s = stripped;
+  }
+  s = s.replace(/\bwork out\b/gi, 'workout');
+  // Articles/possessives add nothing to a title ("submit my application").
+  s = s.replace(/\b(?:the|a|an|my|our)\s+/gi, ' ');
+  s = s.replace(/\s+/g, ' ').trim().replace(/^[\s:,-]+|[\s:,-]+$/g, '');
+  // Dangling connectors left by stripping ("budget for", "on food").
+  s = s.replace(/^(?:on|for|to|at|in)\s+/i, '').replace(/\s+(?:on|for|to|at|in|by)$/i, '').trim();
+  if (ctx.courseCode) s = s.split(COURSE_TOKEN).join(ctx.courseCode);
+  let title = titleCaseWords(s);
+  // Generic leftovers get the honest noun for their type.
+  const generic: Partial<Record<DumpItemType, string>> = {
+    expense: ctx.category ? titleCaseWords(ctx.category) : 'Expense',
+    income: 'Income',
+    goal: ctx.category === 'savings' ? 'Savings' : 'Goal',
+    bill: ctx.wealthCategory && ctx.wealthCategory !== 'Other' ? `${ctx.wealthCategory} Bill` : 'Bill',
+    budget: ctx.wealthCategory && ctx.wealthCategory !== 'Other' ? `${ctx.wealthCategory} Budget` : 'Budget',
+    expected: 'Expected Money',
+    debt: 'Debt',
+  };
+  if (!title || /^(?:saved|save|spent|paid|bought|received|credited|earned|expecting|owe|owes)$/i.test(title)) {
+    title = generic[ctx.type] ?? title;
+  }
+  if (ctx.type === 'goal' && ctx.category === 'savings' && savingsPurpose && title && !/^savings\b/i.test(title)) {
+    title = `Savings for ${title}`;
+  }
+  if (ctx.type === 'budget' && !/\b(?:budget|limit)\b/i.test(title)) title = `${title} Budget`;
+  if (ctx.type === 'expected' && /^from\b/i.test(title)) title = `Money ${title.charAt(0).toLowerCase()}${title.slice(1)}`;
+  // Concise: cap words, never mid-word. Raw text is preserved elsewhere.
+  const words = title.split(/\s+/).filter(Boolean);
+  const cap = ctx.type === 'note' ? 10 : 8;
+  if (words.length > cap) title = words.slice(0, cap).join(' ');
+  if (!title) title = titleCaseWords(segment.replace(/\s+/g, ' ').trim().slice(0, 80));
+  return title.slice(0, 120);
 }
 
 const WEALTH_CATEGORIES: Array<[RegExp, string]> = [
@@ -368,7 +498,21 @@ export function classifySegment(segment: string, now: Date = new Date()): DumpPr
   const money = extractMoney(segment);
   const amount = money?.amount ?? null;
   const courseCode = extractCourseCode(segment);
-  const { date, certainty, reason: dateReason } = extractDate(segment, now);
+  const extracted = extractDate(segment, now);
+  const frequency = extractFrequency(segment);
+  const weekday = extractWeekday(segment);
+  // "every Monday" is a recurring weekday, not a one-off date/deadline.
+  const date = weekday != null ? null : extracted.date;
+  const certainty: DateCertainty = weekday != null ? 'unknown' : extracted.certainty;
+  const dateReason = weekday != null
+    ? 'repeats on a named weekday — no one-off date invented'
+    : extracted.reason;
+  // Repeated intention (daily/weekly) with no money attached is a habit
+  // goal; one-off errand verbs stay tasks even when repeated.
+  const habitGoal = amount == null
+    && (frequency === 'daily' || frequency === 'weekly')
+    && (HABIT_INTENT.test(segment) || HABIT_VERB_DAILY.test(segment))
+    && !/\b(buy|pay|spend|send|call|submit|download|finish|assignment|homework|test|exam)\b/i.test(segment);
   let category = CATEGORIES.find(([re]) => re.test(segment))?.[1] ?? null;
   if (category === 'savings' && !SAVINGS.test(segment)) category = null;
   if (money) reasons.push(money.reason);
@@ -377,9 +521,7 @@ export function classifySegment(segment: string, now: Date = new Date()): DumpPr
   if (category) reasons.push(`category: ${category}`);
   if (courseCode) reasons.push(`course: ${courseCode}`);
   if (dateReason) reasons.push(dateReason);
-  if (!date) reasons.push('no date stated — kept tentative, not invented');
-
-  const frequency = extractFrequency(segment);
+  if (!date && weekday == null) reasons.push('no date stated — kept tentative, not invented');
   const counterparty = extractCounterparty(segment);
   const debtKind: DumpProposal['debtKind'] = DEBT_OWED.test(segment) ? 'receivable' : DEBT_OWE.test(segment) ? 'liability' : null;
   const direction: DumpProposal['direction'] = /\b(will pay|expecting to pay|fees? (?:is )?coming|pay .{0,30}(?:next|end of)|spend)\b/i.test(segment) ? 'expense' : 'income';
@@ -387,7 +529,10 @@ export function classifySegment(segment: string, now: Date = new Date()): DumpPr
   if (frequency) reasons.push(`repeats: ${frequency}`);
   let type: DumpItemType = 'note';
   let confidence = 0.4;
-  if (NOTE_SLANG.test(segment) && amount == null) {
+  if (NOTE_PREFIX.test(segment)) {
+    type = 'note'; confidence = 0.85;
+    reasons.push('you marked it as a note');
+  } else if (NOTE_SLANG.test(segment) && amount == null) {
     type = 'note'; confidence = 0.7;
     reasons.push(/\baza\b/i.test(segment) ? 'aza = account details, filed as note'
       : /\bbilling\b/i.test(segment) ? 'billing = someone asking for money, filed as note'
@@ -428,6 +573,9 @@ export function classifySegment(segment: string, now: Date = new Date()): DumpPr
     reasons.push(amount != null ? 'spending wording with amount' : 'spending wording, no amount found — add it when confirming');
   } else if (ASSIGNMENT.test(segment)) {
     type = 'assignment'; confidence = courseCode || date ? 0.85 : 0.65; reasons.push('school deadline wording');
+  } else if (habitGoal) {
+    type = 'goal'; confidence = 0.85;
+    reasons.push(`${frequency} habit you want — filed as a goal, frequency kept`);
   } else if (GOAL.test(segment)) {
     type = 'goal'; confidence = 0.75; reasons.push('goal wording');
   } else if (TASK.test(segment)) {
@@ -440,7 +588,8 @@ export function classifySegment(segment: string, now: Date = new Date()): DumpPr
   // Hybrid: strong rule signals win; trained ML decides the rest.
   const low = segment.toLowerCase();
   const strong: DumpItemType | null =
-    SAVINGS.test(low) && !WITHDREW_SAVINGS.test(low) ? 'goal'
+    NOTE_PREFIX.test(segment) ? 'note'
+    : SAVINGS.test(low) && !WITHDREW_SAVINGS.test(low) ? 'goal'
     : BUDGET.test(low) && amount != null ? 'budget'
     : BILL_WORD.test(low) && (frequency != null || BILL_FUTURE.test(low)) && !(EXPECTED.test(low) && !frequency) && !/\b(paid|spent|bought)\b/.test(low) ? 'bill'
     : EXPECTED.test(low) && !EXPECTED_DONE.test(low) && (amount != null || /\b(money|allowance|salary|payment|transfer|alert|fees|send|pay)\b/.test(low)) ? 'expected'
@@ -451,6 +600,7 @@ export function classifySegment(segment: string, now: Date = new Date()): DumpPr
     : /\b(credit alert|alert don enter|cashed out|cash out|allowance|salary|credited)\b/.test(low) ? 'income'
     : /\b(assignment|homework|exam|quiz|practical|ca test)\b/.test(low) ? 'assignment'
     : /\b(sapa|aza|billing)\b/.test(low) && !/\b(sent|received|paid|spent)\b/.test(low) ? 'note'
+    : habitGoal ? 'goal'
     : /\b(goal|target|aim)\b/.test(low) ? 'goal'
     : null;
   if (strong) {
@@ -466,18 +616,27 @@ export function classifySegment(segment: string, now: Date = new Date()): DumpPr
   }
   // No money, date, course or strong signal: ML alone never earns "Sure"
   // or even "Fairly sure" on a vague phrase.
-  if (!strong && amount == null && !date && !courseCode) confidence = Math.min(confidence, 0.5);
+  if (!strong && amount == null && !date && !courseCode && weekday == null) confidence = Math.min(confidence, 0.5);
   // Missing essentials stay reviewable however strong the wording is.
   if (['bill', 'budget', 'expected', 'debt'].includes(type) && amount == null) confidence = Math.min(confidence, 0.65);
   if (type === 'debt' && !counterparty) confidence = Math.min(confidence, 0.7);
   if (UNCERTAIN.test(segment)) { confidence -= 0.1; reasons.push('uncertain wording'); }
   confidence = Math.max(0.1, Math.min(0.95, Math.round(confidence * 100) / 100));
 
-  const title = segment.replace(/\s+/g, ' ').trim().slice(0, 120);
+  const title = cleanDumpTitle(segment, {
+    type,
+    amount,
+    courseCode,
+    category,
+    wealthCategory: ['bill', 'budget', 'expected'].includes(type) ? wealthCategory : null,
+  });
+  if (title.toLowerCase() !== segment.replace(/\s+/g, ' ').trim().toLowerCase()) {
+    reasons.push(`clean title: "${title}" (your words kept as the raw dump)`);
+  }
   return {
     raw: segment,
     type,
-    title: title.charAt(0).toUpperCase() + title.slice(1),
+    title,
     amount,
     currency: money?.currency ?? null,
     amountApproximate: money?.approximate ?? false,
@@ -490,6 +649,7 @@ export function classifySegment(segment: string, now: Date = new Date()): DumpPr
     needsReview: confidence < 0.8,
     reasons,
     frequency,
+    weekday,
     counterparty: type === 'debt' ? counterparty : null,
     debtKind: type === 'debt' ? debtKind : null,
     direction: type === 'expected' ? direction : null,

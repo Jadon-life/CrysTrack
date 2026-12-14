@@ -18,14 +18,13 @@ export interface PushSetupResult {
 }
 
 const DISABLED_MESSAGE =
-  'Push notifications are temporarily paused while CrysTrack access is fixed. ' +
-  'The service worker that delivered them could strand users on an offline page, so it has been removed.';
+  'Push notifications are temporarily paused. The offline shell worker ' +
+  'deliberately has no push handler, so nothing can strand you on an offline page.';
 
 /**
- * Emergency access fix: CrysTrack must not register a service worker.
- * /sw.js is a self-unregistering kill switch for devices that still have
- * an older worker. Push stays paused until a worker can be reintroduced
- * without ever intercepting navigation.
+ * Push stays paused. /sw.js is the offline shell worker (network-first
+ * navigations, never intercepts /api/); it has no push handler and must
+ * not be unregistered by push code.
  */
 export async function registerCrysTrackServiceWorker(): Promise<never> {
   assertRealServicesAllowed();
@@ -49,8 +48,7 @@ export async function enablePushNotifications(): Promise<PushSetupResult> {
 export async function disablePushNotifications() {
   if (isRestrictedPreview()) return;
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
-  // Never await serviceWorker.ready here: with no registration it may
-  // never resolve. Inspect existing registrations only, then remove them.
+  // Remove only any push subscription; the offline shell worker stays.
   const registrations = await navigator.serviceWorker.getRegistrations().catch(() => []);
   for (const registration of registrations) {
     const subscription = await registration.pushManager?.getSubscription().catch(() => null);
@@ -62,6 +60,5 @@ export async function disablePushNotifications() {
       }).catch(() => null);
       await subscription.unsubscribe().catch(() => null);
     }
-    await registration.unregister().catch(() => null);
   }
 }
