@@ -53,7 +53,8 @@ export function moneyPresentation(
         : exact;
     if (options.sign && n > BigInt(0)) text = '+' + text;
     const approximate = roundedWhole || canonical.rounded || unit === 'USD';
-    if (approximate) text = (unit === 'USD' ? '≈ ' : '≈') + text;
+    // USD amounts display clean, with no approximate sign (detail stays in inspect view).
+    if (approximate && unit !== 'USD') text = '≈' + text;
     if (!available) text += ' · USD unavailable';
     const canonicalText = exactMoney(canonical.amount);
     const detail = canonical.rounded

@@ -26,14 +26,14 @@ test('NGN budget of 30000 shows its USD equivalent when Wealth toggle changes',(
   const a=moneyPresentation('30000.00','NGN',1600);
   const b=moneyPresentation('30000.00','USD',1600);
   assert.equal(a.text,'₦30,000');
-  assert.equal(b.text,'≈ $18.75');
+  assert.equal(b.text,'$18.75');
   assert.equal(a.exact,'₦30,000.00');
 });
 test('USD subscription of 30 converts to ₦48,000 at same quote and vice versa for displays',()=>{
   const entered=toNgn('30','USD',1600,false);
   assert.deepEqual(entered,{ngn:'48000.00',origin:'$30.00',quote:'1600'});
   assert.equal(moneyPresentation(entered.ngn,'NGN',1600).text,'₦48,000');
-  assert.equal(moneyPresentation(entered.ngn,'USD',1600).text,'≈ $30.00');
+  assert.equal(moneyPresentation(entered.ngn,'USD',1600).text,'$30.00');
   assert.deepEqual(toNgn('30000','NGN',null,true),{ngn:'30000.00',origin:'₦30,000.00',quote:null});
 });
 test('fixed-point rounding is deterministic, avoids JS float and rejects stale rates',()=>{

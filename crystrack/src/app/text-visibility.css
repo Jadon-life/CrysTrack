@@ -1,0 +1,122 @@
+/* Text visibility guarantee — imported last.
+   Every label, value and message must stay readable over the living
+   photo background in sun (morning/day/golden) and moon (evening/night)
+   phases, on desktop and mobile. Glass gets a stronger dark tint,
+   faded text utilities get a contrast floor, tiny text gets a size
+   floor, and truncated/clamped text wraps instead of disappearing. */
+
+:root {
+  --theme-text: #ffffff;
+  --theme-text-muted: #e6eef6;
+}
+
+/* Stronger readability veil over the scene photo. */
+.environment-background__readability {
+  background:
+    linear-gradient(180deg, rgba(3, 8, 15, 0.34) 0%, rgba(3, 8, 15, 0.2) 24%, rgba(3, 8, 15, 0.36) 100%),
+    radial-gradient(circle at 50% 18%, transparent 0, transparent 26%, rgba(2, 6, 12, 0.2) 100%) !important;
+}
+.environment-background--night .environment-background__readability {
+  background:
+    linear-gradient(180deg, rgba(2, 5, 12, 0.3), rgba(2, 5, 12, 0.16) 34%, rgba(2, 5, 12, 0.4)),
+    radial-gradient(circle at 50% 35%, transparent, rgba(0, 3, 10, 0.22) 70%) !important;
+}
+
+/* Glass surfaces: enough dark tint that white text never washes out
+   against bright sky/sun areas of the background photo. */
+.crys-glass-card,
+.glass-card,
+[class*="glass-panel"],
+[class*="glass-surface"] {
+  background-color: rgba(5, 16, 28, 0.82) !important;
+  color: #ffffff;
+}
+
+/* Contrast floor for faded white/slate text utilities. */
+.text-white\/30, .text-white\/35, .text-white\/40, .text-white\/45,
+.text-white\/50, .text-white\/55, .text-white\/60, .text-white\/65,
+.text-white\/70, .text-white\/75 {
+  color: rgba(255, 255, 255, 0.92) !important;
+}
+.text-slate-300, .text-slate-400, .text-slate-500,
+.text-gray-300, .text-gray-400, .text-gray-500,
+.text-zinc-400, .text-neutral-400 {
+  color: #e2eaf2 !important;
+}
+.placeholder\:text-white\/30::placeholder,
+.placeholder\:text-white\/40::placeholder,
+.placeholder\:text-white\/50::placeholder {
+  color: rgba(255, 255, 255, 0.78) !important;
+  opacity: 1;
+}
+input::placeholder, textarea::placeholder {
+  color: rgba(255, 255, 255, 0.78);
+  opacity: 1;
+}
+
+/* Size floor: nothing readable below 12px. */
+.text-\[9px\], .text-\[10px\], .text-\[11px\] {
+  font-size: 12px !important;
+  line-height: 1.35 !important;
+}
+
+/* No disappearing text: truncation and clamps wrap instead. */
+.truncate,
+.line-clamp-1, .line-clamp-2, .line-clamp-3, .line-clamp-4 {
+  overflow: visible !important;
+  text-overflow: clip !important;
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+  -webkit-line-clamp: unset !important;
+  display: block;
+}
+span.truncate, a.truncate, button .truncate {
+  display: inline-block;
+  max-width: 100%;
+}
+
+/* Long words/amounts/emails never overflow their card on mobile. */
+p, span, a, button, label, li, td, th, h1, h2, h3, h4 {
+  overflow-wrap: break-word;
+}
+img, svg, canvas, video { max-width: 100%; }
+
+/* Disabled controls stay legible (still clearly disabled via cursor). */
+button:disabled, [aria-disabled="true"] {
+  opacity: 0.78 !important;
+}
+
+/* Text shadow only where text sits directly on the photo scene. */
+.environment-background ~ * h1,
+.environment-background ~ * h2 {
+  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.45);
+}
+
+@media (max-width: 640px) {
+  body { font-size: 15px; }
+  .text-xs { font-size: 12.5px; line-height: 1.4; }
+}
+
+/* Buttons sitting directly on the scene keep a dark readable base. */
+.glass-button, .glass-button-primary {
+  background-color: rgba(5, 18, 32, 0.88) !important;
+  color: #ffffff !important;
+}
+.glass-button:hover, .glass-button-primary:hover {
+  background-color: rgba(10, 32, 54, 0.94) !important;
+}
+
+/* Scenic headers: no fade-to-transparent where right-side actions sit. */
+.scenic-readable-copy, .scenic-readable-strip, .routine-readable-section {
+  background: linear-gradient(90deg, rgba(4, 14, 26, 0.82), rgba(4, 14, 26, 0.78)) !important;
+  border-radius: 18px;
+}
+/* Placeholders and slate text floors. */
+.placeholder\:text-slate-500::placeholder, .placeholder\:text-slate-600::placeholder {
+  color: #dbe7f1 !important; opacity: 1;
+}
+.text-slate-500, .text-slate-600 { color: #d3dfea !important; }
+/* Inputs are dark wells, not lightening layers. */
+input, textarea, select { background-color: rgba(2, 10, 20, 0.55); }
+/* Bright primary/accent fills get dark text. */
+.bg-\[var\(--theme-primary\)\], .bg-\[var\(--theme-accent\)\] { color: #08131f !important; }

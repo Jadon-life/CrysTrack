@@ -300,12 +300,12 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      <div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--theme-primary)]">CrysTrack</p><h1 className="text-2xl font-bold text-white mt-1">Settings</h1><p className="text-sm text-[var(--theme-text-muted)] mt-1">Preferences now persist and drive the real adaptive experience.</p></div>
+      <div className="scenic-readable-copy px-4 py-3"><p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--theme-primary)]">CrysTrack</p><h1 className="text-2xl font-bold text-white mt-1">Settings</h1><p className="text-sm text-[var(--theme-text-muted)] mt-1">Preferences now persist and drive the real adaptive experience.</p></div>
       {status && <div className="rounded-xl border border-[var(--theme-border)] bg-black/20 px-4 py-3 text-sm text-white">{status}</div>}
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-5">
         <GlassCard padding="sm" className="lg:col-span-1 h-fit">
-          <div className="space-y-1">{sections.map(({ id, label, icon: Icon }) => <button key={id} onClick={() => setActive(id)} className={cn('w-full flex items-center gap-3 px-3 py-3 rounded-xl text-sm font-medium transition-all', active === id ? 'bg-white/10 text-white' : 'text-[var(--theme-text-muted)] hover:text-white hover:bg-white/5')}><Icon className="w-4 h-4" /><span className="flex-1 text-left">{label}</span><ChevronRight className="w-4 h-4 opacity-50" /></button>)}</div>
+          <div className="space-y-1">{sections.map(({ id, label, icon: Icon }) => <button key={id} onClick={() => setActive(id)} className={cn('w-full flex items-center gap-3 px-3 py-3 rounded-xl text-sm font-medium transition-all', active === id ? 'bg-white/10 text-white' : 'text-[var(--theme-text-muted)] hover:text-white hover:bg-white/5')}><Icon className="w-4 h-4" /><span className="flex-1 text-left">{label}</span><ChevronRight className="w-4 h-4 opacity-90" /></button>)}</div>
         </GlassCard>
 
         <div className="lg:col-span-3">

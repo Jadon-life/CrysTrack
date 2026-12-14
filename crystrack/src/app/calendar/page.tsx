@@ -187,7 +187,7 @@ export default function CalendarPage() {
                     className={cn(
                       'calendar-day flex min-h-16 w-full flex-col items-center justify-center rounded-xl border px-1 py-2 text-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300 sm:min-h-20',
                       active ? 'border-[var(--theme-primary)] bg-white/10' : 'border-white/[0.07] bg-black/10 hover:bg-white/[0.04]',
-                      !inMonth && 'opacity-35',
+                      !inMonth && 'opacity-75',
                     )}
                   >
                     <span className={cn('grid h-7 w-7 place-items-center text-xs', today ? 'rounded-full bg-[var(--theme-primary)] font-bold text-white' : 'text-white/85')}>{date.getDate()}</span>

@@ -74,9 +74,10 @@ test('large exact strings preserve every digit beyond Number safe integers', () 
   assert.equal(p('9999999999.99', 'NGN', null, { mode: 'summary' }).text, '≈₦10,000,000,000');
 });
 test('indicative USD never masquerades as canonical or exact, including integer/zero conversions', () => {
-  assert.equal(p('2500.25', 'USD', 1600).text, '≈ $1.56');
-  assert.equal(p('1600.00', 'USD', 1600).text, '≈ $1.00');
-  assert.equal(p('0.01', 'USD', 1600).text, '≈ $0.00');
+  assert.equal(p('2500.25', 'USD', 1600).text, '$1.56');
+  assert.equal(p('1600.00', 'USD', 1600).text, '$1.00');
+  assert.ok(!p('2500.25', 'USD', 1600).text.includes('≈'));
+  assert.equal(p('0.01', 'USD', 1600).text, '$0.00');
   assert.match(p('2500.25', 'USD', 1600).detail, /Exact NGN amount: ₦2,500.25/);
   for (const rate of [undefined, 0, NaN, Infinity, -1])
     assert.equal(p('2500', 'USD', rate).text, '₦2,500 · USD unavailable');
