@@ -23,6 +23,7 @@ object AlertNotifier {
     const val CHANNEL_SILENT_COPY = "crystrack_silent_copy"
 
     fun ensureChannels(context: Context, dndBreakthrough: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
         val urgent = NotificationChannel(
             CHANNEL_URGENT, "Urgent class alerts", NotificationManager.IMPORTANCE_HIGH
@@ -75,7 +76,10 @@ object AlertNotifier {
             if (silentForDnd) append("\n(Kept silent: Do Not Disturb is on)")
         }
 
-        val notification = Notification.Builder(context, CHANNEL_URGENT)
+        @Suppress("DEPRECATION")
+        val notification = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+            Notification.Builder(context, CHANNEL_URGENT)
+        else Notification.Builder(context))
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
             .setContentTitle("⚠ $group — check now")
             .setContentText(quote)
@@ -105,7 +109,10 @@ object AlertNotifier {
         ensureChannels(context, dndBreakthrough = false)
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
         val body = if (sender != null) "$sender: $text" else text
-        val notification = Notification.Builder(context, CHANNEL_SILENT_COPY)
+        @Suppress("DEPRECATION")
+        val notification = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+            Notification.Builder(context, CHANNEL_SILENT_COPY)
+        else Notification.Builder(context))
             .setSmallIcon(android.R.drawable.ic_dialog_email)
             .setContentTitle(group)
             .setContentText(body)

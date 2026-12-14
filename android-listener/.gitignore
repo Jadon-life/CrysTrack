@@ -4,5 +4,5 @@ app/build/
 local.properties
 *.keystore
 *.jks
-*.apk
-*.idsig
+build-release/
+keystore-password.txt

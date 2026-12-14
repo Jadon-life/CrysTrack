@@ -5,23 +5,47 @@ plugins {
 
 android {
     namespace = "com.crystrack.listener"
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "com.crystrack.listener"
-        // 26 = Android 8.0. Covers virtually every phone in use, and gives us
-        // notification channels + JobScheduler without AndroidX.
+        // 23 = Android 6.0. Notification channels (API 26+) are guarded in
+        // code; older devices use the legacy notification builder.
         minSdk = 26
-        targetSdk = 34
-        versionCode = 3
-        versionName = "0.2.0"
+        targetSdk = 35
+        versionCode = 7
+        versionName = "0.2.4"
     }
 
+    signingConfigs {
+        create("release") {
+            // Release keystore lives OUTSIDE the repo; credentials come from
+            // the environment only, never from source.
+            val ks = System.getenv("CRYSTRACK_KEYSTORE")
+            if (ks != null) {
+                storeFile = file(ks)
+                storePassword = System.getenv("CRYSTRACK_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("CRYSTRACK_KEY_ALIAS") ?: "crystrack"
+                keyPassword = System.getenv("CRYSTRACK_KEY_PASSWORD")
+            }
+            // Maximum install compatibility: JAR (v1) for old Android,
+            // APK Signature Schemes v2 + v3 for modern Android.
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
+            enableV4Signing = false
+        }
+    }
     buildTypes {
         release {
-            // Sideload build: no Play Store, no paid signing. A debug-signed
-            // APK installs fine; see README for the optional free keystore.
             isMinifyEnabled = false
+            // CI has no release keystore: debug-sign there, then the APK is
+            // re-signed locally with the real release key before delivery.
+            signingConfig = if (System.getenv("CRYSTRACK_KEYSTORE") != null) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
     compileOptions {

@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "CrysTrackListener"
-include(":app")
+include(":app", ":diag")

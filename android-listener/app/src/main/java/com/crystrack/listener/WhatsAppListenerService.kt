@@ -111,8 +111,9 @@ class WhatsAppListenerService : NotificationListenerService() {
                 val bundle = p as? android.os.Bundle ?: continue
                 val text = bundle.getCharSequence("text")?.toString() ?: continue
                 // "sender_person" (API 28+) carries a Person; older builds use "sender".
-                val person = bundle.getParcelable<android.app.Person>("sender_person")
-                val sender = person?.name?.toString()
+                val sender = (if (android.os.Build.VERSION.SDK_INT >= 28)
+                    bundle.getParcelable<android.app.Person>("sender_person")?.name?.toString()
+                else null)
                     ?: bundle.getCharSequence("sender")?.toString()
                 out += sender to text
             }
