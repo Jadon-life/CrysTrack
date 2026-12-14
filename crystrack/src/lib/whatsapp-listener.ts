@@ -89,6 +89,81 @@ export const listenerSyncSchema = z
 export type ListenerMessage = z.infer<typeof listenerMessageSchema>;
 
 /**
+ * MacroDroid-friendly single-notification payload.
+ *
+ * MacroDroid magic text ({not_title}, {notification}) is substituted raw, so
+ * a quote/newline in a WhatsApp message can break hand-written JSON. Form
+ * encoding avoids that: MacroDroid sends title/text as form fields and the
+ * values are URL-encoded by the HTTP action. A simple JSON {title,text}
+ * shape is also accepted for other automation apps.
+ *
+ * WhatsApp group notifications usually carry the group as the title and
+ * "Sender: message" as the text. We split that prefix when it looks like a
+ * sender; otherwise sender stays null (unknown, never invented).
+ */
+const simpleNotificationSchema = z
+  .object({
+    title: cleanText(200),
+    text: cleanText(2000),
+    sub_text: z.union([cleanText(200), z.null()]).optional(),
+    timestamp_ms: z.number().int().positive().optional(),
+  })
+  .strict();
+
+function simpleToMessage(input: z.infer<typeof simpleNotificationSchema>, nowMs: number): ListenerMessage {
+  let sender: string | null = null;
+  let text = input.text;
+  const prefix = /^([^:\n]{1,80}):\s+([\s\S]+)$/.exec(text);
+  if (prefix && !/^(https?|www\.)/i.test(prefix[1].trim())) {
+    sender = prefix[1].trim();
+    text = prefix[2].trim();
+  }
+  const timestamp = input.timestamp_ms ?? nowMs;
+  return listenerMessageSchema.parse({
+    group: input.title,
+    sender,
+    text,
+    timestamp_ms: timestamp,
+    urgent: false,
+    dedupe_key: createHash('sha256')
+      .update([input.title, sender ?? '', text, String(timestamp)].join('|'), 'utf8')
+      .digest('hex')
+      .slice(0, 32),
+  });
+}
+
+export function parseListenerSyncBody(
+  raw: string,
+  contentType: string | null,
+  nowMs: number,
+): { messages: ListenerMessage[] } | null {
+  const type = (contentType ?? '').toLowerCase();
+  if (type.includes('application/x-www-form-urlencoded')) {
+    const params = new URLSearchParams(raw);
+    const allowed = new Set(['title', 'text', 'sub_text', 'timestamp_ms']);
+    for (const key of params.keys()) if (!allowed.has(key)) return null;
+    const ts = params.get('timestamp_ms');
+    const parsed = simpleNotificationSchema.safeParse({
+      title: params.get('title') ?? '',
+      text: params.get('text') ?? '',
+      sub_text: params.get('sub_text') || undefined,
+      timestamp_ms: ts ? Number(ts) : undefined,
+    });
+    return parsed.success ? { messages: [simpleToMessage(parsed.data, nowMs)] } : null;
+  }
+  let body: unknown;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  const batch = listenerSyncSchema.safeParse(body);
+  if (batch.success) return batch.data;
+  const simple = simpleNotificationSchema.safeParse(body);
+  return simple.success ? { messages: [simpleToMessage(simple.data, nowMs)] } : null;
+}
+
+/**
  * Timestamp sanity, kept out of the schema so tests can pin `now`.
  * The on-device queue can legitimately hold days-old messages (phone off,
  * no network), so the past window is generous; the future window is not.

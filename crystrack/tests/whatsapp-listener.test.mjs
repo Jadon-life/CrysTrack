@@ -31,6 +31,7 @@ const {
   hashListenerToken,
   bearerListenerToken,
   listenerSyncSchema,
+  parseListenerSyncBody,
   timestampPlausible,
   listenerDedupeHash,
   buildListenerDigests,
@@ -85,6 +86,28 @@ test('sync schema is strict: forged user_id / extra fields / oversize batches re
   });
   assert.equal(parsed.messages[0].sender, null);
   assert.equal(parsed.messages[0].text, 'venue changed');
+});
+
+test('MacroDroid form payload: title/text, quotes/newlines safe, sender split', () => {
+  const body = new URLSearchParams({
+    title: 'CPE 100 Level',
+    text: 'Adaeze Class Rep: Venue changed to "LT2"\ncome by 9am & bring ID',
+  }).toString();
+  const parsed = parseListenerSyncBody(body, 'application/x-www-form-urlencoded', NOW);
+  assert.equal(parsed.messages.length, 1);
+  assert.equal(parsed.messages[0].group, 'CPE 100 Level');
+  assert.equal(parsed.messages[0].sender, 'Adaeze Class Rep');
+  assert.match(parsed.messages[0].text, /"LT2"/);
+  assert.equal(parsed.messages[0].timestamp_ms, NOW);
+  // Simple JSON shape also works; forged fields do not.
+  assert.ok(parseListenerSyncBody(JSON.stringify({ title: 'GST 111', text: 'test tomorrow' }), 'application/json', NOW));
+  assert.equal(
+    parseListenerSyncBody('title=G&text=x&user_id=someone-else', 'application/x-www-form-urlencoded', NOW),
+    null,
+  );
+  assert.equal(parseListenerSyncBody('title=&text=x', 'application/x-www-form-urlencoded', NOW), null);
+  // Original batch JSON still works.
+  assert.ok(parseListenerSyncBody(JSON.stringify({ messages: [msg()] }), 'application/json', NOW));
 });
 
 test('timestamp sanity: queued days-old messages pass, far future/past fail', () => {

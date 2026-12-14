@@ -5,7 +5,7 @@ import {
   buildListenerDigests,
   hashListenerToken,
   listenerDedupeHash,
-  listenerSyncSchema,
+  parseListenerSyncBody,
   timestampPlausible,
   LISTENER_SCOPE,
   MAX_SYNC_BODY_BYTES,
@@ -55,15 +55,12 @@ export async function POST(request: Request) {
   if (declaredLength > MAX_SYNC_BODY_BYTES) return fail('Batch too large', 413);
   const raw = await request.text().catch(() => '');
   if (!raw || Buffer.byteLength(raw, 'utf8') > MAX_SYNC_BODY_BYTES) return fail('Batch too large or empty', 413);
-  let body: unknown;
-  try {
-    body = JSON.parse(raw);
-  } catch {
-    return fail('Invalid JSON', 400);
-  }
-  const parsed = listenerSyncSchema.safeParse(body);
-  if (!parsed.success) return fail('Invalid sync batch', 400);
   const now = Date.now();
+  // Batch JSON from the listener app, or MacroDroid form/simple payload:
+  // title={not_title}&text={notification} (form-encoded, quote-safe).
+  const parsedData = parseListenerSyncBody(raw, request.headers.get('content-type'), now);
+  if (!parsedData) return fail('Invalid sync batch', 400);
+  const parsed = { data: parsedData };
   if (parsed.data.messages.some((m) => !timestampPlausible(m.timestamp_ms, now))) {
     return fail('Message timestamp out of range', 400);
   }
