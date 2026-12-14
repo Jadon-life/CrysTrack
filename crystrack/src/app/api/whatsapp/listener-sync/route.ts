@@ -11,6 +11,7 @@ import {
   MAX_SYNC_BODY_BYTES,
   type ListenerMessage,
 } from '@/lib/whatsapp-listener';
+import { sendUrgentTelegramAlert } from '@/lib/whatsapp-telegram';
 
 // Android listener sync. The phone captures SELECTED WhatsApp groups only
 // (friends/family and unselected groups never leave the device) and posts
@@ -120,7 +121,7 @@ export async function POST(request: Request) {
     const duplicates = batchDuplicates + (byHash.size - fresh.length);
     if (fresh.length === 0) {
       return NextResponse.json(
-        { accepted: 0, duplicates, digests: [], urgentTotal: 0 },
+        { accepted: 0, duplicates, digests: [], urgentTotal: 0, telegramSent: 0 },
         { status: 200, ...noStore },
       );
     }
@@ -149,10 +150,20 @@ export async function POST(request: Request) {
       digest_ids?: string[];
     } | null;
     if (outcome?.ok) {
+      // Server-judged urgent items only; duplicates never reach here, so
+      // retries cannot re-alert. Best-effort: failure never fails sync.
+      const telegramSent = await sendUrgentTelegramAlert(
+        admin,
+        userId,
+        groupDigests.flatMap(({ groupName, digest }) =>
+          digest.urgent.map((announcement) => ({ groupName, announcement })),
+        ),
+      );
       return NextResponse.json(
         {
           accepted: fresh.length,
           duplicates,
+          telegramSent,
           digests: groupDigests.map(({ groupName, messageCount, digest }, index) => ({
             id: outcome.digest_ids?.[index] ?? null,
             group: groupName,
@@ -178,7 +189,7 @@ export async function POST(request: Request) {
   // Lost the dedupe race twice: everything is already stored by the other
   // sync, so the phone may safely clear its queue.
   return NextResponse.json(
-    { accepted: 0, duplicates: parsed.data.messages.length, digests: [], urgentTotal: 0 },
+    { accepted: 0, duplicates: parsed.data.messages.length, digests: [], urgentTotal: 0, telegramSent: 0 },
     { status: 200, ...noStore },
   );
 }

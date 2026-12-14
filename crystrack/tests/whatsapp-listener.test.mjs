@@ -201,3 +201,62 @@ test('wiring: sync route auth/rate-limit, token route show-once, migration RLS +
   assert.ok(!/raw_text|chat_text|media_bytes|^\s*token\s+text/mi.test(migration));
   assert.ok(!/DROP TABLE|DELETE FROM public\.(?!whatsapp_listener_)/.test(migration), 'additive only');
 });
+
+const { formatUrgentTelegramText, sendUrgentTelegramAlert } = load('src/lib/whatsapp-telegram.ts');
+const urgentItem = (over = {}) => ({
+  groupName: 'CPE 31',
+  announcement: {
+    kind: 'venue_change', urgent: true, sender: 'Class Rep', at: null, atText: '',
+    quote: 'PHY 101 venue has changed to Main Auditorium by 9am',
+    courseCode: 'PHY 101', venue: 'Main Auditorium', dueText: '9am', amountText: null,
+    label: 'likely', falseAlarm: false, correction: null, corroborators: [], reasons: [],
+    ...over,
+  },
+});
+
+test('telegram alert: urgent only, group+quote+trust, false alarm excluded', () => {
+  const text = formatUrgentTelegramText([urgentItem()]);
+  assert.match(text, /CrysTrack urgent/);
+  assert.match(text, /Group: CPE 31/);
+  assert.match(text, /venue has changed to Main Auditorium/);
+  assert.match(text, /Trust: likely/);
+  assert.equal(formatUrgentTelegramText([urgentItem({ urgent: false })]), null);
+  assert.equal(formatUrgentTelegramText([urgentItem({ falseAlarm: true })]), null);
+  assert.equal(formatUrgentTelegramText([]), null);
+});
+
+test('telegram send: linked chat gets one message; failures return 0, never throw', async () => {
+  process.env.TELEGRAM_BOT_TOKEN = 'test-token';
+  const admin = {
+    from: () => ({
+      select: () => ({
+        eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { chat_id: 123 } }) }) }),
+      }),
+    }),
+  };
+  let sentBody = null;
+  const okFetch = async (url, init) => { sentBody = JSON.parse(init.body); return { ok: true }; };
+  assert.equal(await sendUrgentTelegramAlert(admin, 'user-a', [urgentItem()], okFetch), 1);
+  assert.equal(sentBody.chat_id, 123);
+  assert.match(sentBody.text, /CPE 31/);
+  assert.equal(await sendUrgentTelegramAlert(admin, 'user-a', [], okFetch), 0, 'no urgent, no send');
+  const failFetch = async () => { throw new Error('network down'); };
+  assert.equal(await sendUrgentTelegramAlert(admin, 'user-a', [urgentItem()], failFetch), 0);
+  const noConn = {
+    from: () => ({
+      select: () => ({
+        eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null }) }) }),
+      }),
+    }),
+  };
+  assert.equal(await sendUrgentTelegramAlert(noConn, 'user-a', [urgentItem()], okFetch), 0);
+  delete process.env.TELEGRAM_BOT_TOKEN;
+  assert.equal(await sendUrgentTelegramAlert(admin, 'user-a', [urgentItem()], okFetch), 0, 'no bot token, no send');
+});
+
+test('wiring: telegram alert only after successful ingest, duplicates return telegramSent 0', () => {
+  const sync = fs.readFileSync('src/app/api/whatsapp/listener-sync/route.ts', 'utf8');
+  assert.ok(sync.includes('sendUrgentTelegramAlert'));
+  assert.ok(sync.lastIndexOf('sendUrgentTelegramAlert') > sync.indexOf('outcome?.ok'));
+  assert.ok((sync.match(/telegramSent: 0/g) ?? []).length >= 2, 'duplicate paths never re-alert');
+});
