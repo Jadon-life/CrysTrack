@@ -256,3 +256,58 @@ test('wiring: History hosts the panel, nav stays eight doors, migration is addit
   assert.ok(route.includes('auth.getUser'));
   assert.ok(route.includes('saved'));
 });
+
+test('recent window: multi-day export focuses last 24h, old announcement excluded', () => {
+  const text = [
+    '12/12/2026, 8:00 am - Adaeze Class Rep: Please note: PHY 101 venue has changed, class now holding at the Old Hall by 9am',
+    '12/12/2026, 8:05 am - Bola: MTH 101 past questions number 2 hard o',
+    '13/12/2026, 8:00 am - Chidi: MTH 101 past questions tutorial moved, who get past questions PDF?',
+    '15/12/2026, 7:00 am - Tunde: Morning house, MTH 101 past questions still dey worry me',
+    '15/12/2026, 7:05 am - Adaeze Class Rep: Reminder: MTH101 assignment due Friday, submit before 4pm. Departmental dues of ₦2,500, pay by Friday.',
+    '15/12/2026, 7:10 am - Seun: MTH101_notes.pdf (file attached)',
+    '15/12/2026, 7:15 am - Bola: MTH 101 past questions, I don finish number 4, na integration by parts',
+  ].join('\n');
+  const digest = buildWhatsAppDigest(text, { groupName: 'CPE 31' });
+  assert.equal(digest.window.mode, 'last_24h');
+  assert.match(digest.window.label, /Last 24 hours of this export: 14 Dec 2026, 7:15 am → 15 Dec 2026, 7:15 am/);
+  assert.equal(digest.window.recentCount, 4);
+  assert.equal(digest.window.olderCount, 3);
+  // Old (12 Dec) venue change is context only, not recent urgent.
+  assert.equal(digest.urgent.length, 0);
+  assert.ok(!digest.announcements.some((a) => a.quote.includes('Old Hall')));
+  assert.equal(digest.olderContext.announcementCount, 1);
+  // Recent assignment/payment present with timestamp + sender + quote.
+  const recent = digest.announcements.find((a) => a.quote.includes('assignment due Friday'));
+  assert.ok(recent);
+  assert.equal(recent.sender, 'Adaeze Class Rep');
+  assert.match(recent.atText, /15\/12\/2026, 7:05 am/);
+  // Headline + actions in plain English.
+  assert.match(digest.headline, /CPE 31 recently: 4 messages/);
+  assert.ok(digest.actions.some((a) => /assignment/i.test(a.text) || /Pay ₦2,500/.test(a.text)));
+  assert.ok(digest.actions.some((a) => a.text.includes('Download MTH101_notes.pdf')));
+  // Topics are recent-only with a latest-word quote.
+  const mth = digest.topics.find((t) => t.topic === 'MTH 101 discussion');
+  assert.ok(mth);
+  assert.ok(mth.latestSample.quote.includes('integration by parts'));
+  assert.match(mth.latestSample.atText, /15\/12\/2026/);
+  // Recent material only.
+  assert.deepEqual(digest.materials.map((m) => m.name), ['MTH101_notes.pdf']);
+});
+
+test('recent window: since previous digest only new messages count', () => {
+  const text = [
+    '14/12/2026, 7:00 am - Adaeze Class Rep: Please note: PHY 101 venue has changed, class now holding at the Main Auditorium by 9am',
+    '15/12/2026, 7:00 am - Adaeze Class Rep: Please note: CHM 101 venue has changed, class now holding at the Science Block by 10am',
+  ].join('\n');
+  const first = buildWhatsAppDigest(text.split('\n')[0], { groupName: 'CPE 31' });
+  const second = buildWhatsAppDigest(text, {
+    groupName: 'CPE 31',
+    sinceIso: first.window.toAt,
+  });
+  assert.equal(second.window.mode, 'since_previous');
+  assert.match(second.window.label, /Since your last digest/);
+  assert.equal(second.window.recentCount, 1);
+  assert.equal(second.urgent.length, 1);
+  assert.ok(second.urgent[0].quote.includes('CHM 101'));
+  assert.ok(second.actions.some((a) => /Science Block/.test(a.text)));
+});

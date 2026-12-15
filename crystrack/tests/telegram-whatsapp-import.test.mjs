@@ -48,6 +48,8 @@ function mockAdmin({ linked = true, existing = null } = {}) {
       const chain = {
         select: () => chain,
         eq: () => chain,
+        order: () => chain,
+        limit: () => chain,
         maybeSingle: async () => {
           if (table === 'telegram_connections')
             return { data: linked ? { user_id: 'user-1' } : null };
@@ -139,8 +141,12 @@ test('import: linked chat txt export digested, saved for linked user, summary re
   assert.ok(inserts[0].row.urgent_count >= 1);
   const summary = sent.at(-1);
   assert.match(summary, /CrysTrack digest ready/);
-  assert.match(summary, /Group: CPE 31/);
-  assert.match(summary, /Urgent/);
+  assert.match(summary, /CPE 31 recently: 3 messages/);
+  assert.match(summary, /Last 24 hours of this export/);
+  assert.match(summary, /What you need to do/);
+  assert.match(summary, /Go to the Main Auditorium/);
+  assert.match(summary, /14\/12\/2026, 7:42 am · Adaeze Class Rep · confirmed/);
+  assert.match(summary, /Urgent recent/);
   assert.match(summary, /venue has changed/);
   assert.match(summary, /Saved to CrysTrack History/);
   assert.match(summary, /example\.test\/history/);
@@ -191,9 +197,10 @@ test('summary format: urgent quotes, trust labels, topics, materials, cap', () =
   };
   const text = formatDigestSummary(digest, { saved: true, historyUrl: 'https://x/history' });
   assert.match(text, /Messages: 999/);
-  assert.match(text, /"venue changed" — likely, Rep/);
-  assert.match(text, /Topics: MTH101 \(50\)/);
-  assert.match(text, /Materials \(1\): notes\.pdf/);
+  assert.match(text, /"venue changed" — Rep · likely/);
+  assert.match(text, /MTH101 \(50 messages\)/);
+  assert.match(text, /Recent materials \(1\)/);
+  assert.match(text, /notes\.pdf/);
   assert.ok(text.length <= 3900);
 });
 

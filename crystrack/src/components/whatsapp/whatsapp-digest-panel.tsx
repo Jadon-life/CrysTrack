@@ -347,6 +347,10 @@ export function WhatsAppDigestPanel() {
                 ? ` · ${digest.stats.firstAtText} → ${digest.stats.lastAtText}`
                 : ''}
             </p>
+            {digest.headline && <p className="mt-2 text-sm leading-relaxed text-white/90">{digest.headline}</p>}
+            {digest.window && (
+              <p className="mt-1 text-xs leading-relaxed text-[var(--theme-text-muted)]">🕒 {digest.window.label}</p>
+            )}
             {saveNote && <p className="mt-1 text-xs text-emerald-200/90">{saveNote}</p>}
             {digest.authoritativeSenders.length > 0 && (
               <p className="mt-1 text-xs text-[var(--theme-text-muted)]">
@@ -354,6 +358,22 @@ export function WhatsAppDigestPanel() {
               </p>
             )}
           </div>
+
+          {digest.actions && digest.actions.length > 0 && (
+            <div className="space-y-2">
+              <h3 className="text-sm font-semibold text-white">✅ What you need to do</h3>
+              <ul className="space-y-1.5">
+                {digest.actions.map((action, i) => (
+                  <li key={i} className="rounded-lg border border-emerald-400/20 bg-emerald-400/5 px-3 py-2 text-sm text-white/90">
+                    {action.text}
+                    <span className="block text-xs text-[var(--theme-text-muted)]">
+                      {action.sender ? `${action.sender} · ` : ''}{action.atText} — “{action.quote}”
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {digest.urgent.length > 0 && (
             <div className="space-y-2">
@@ -373,7 +393,7 @@ export function WhatsAppDigestPanel() {
             </h3>
             {digest.announcements.length === 0 ? (
               <p className="text-sm text-[var(--theme-text-muted)]">
-                No announcements spotted in this export. Banter only — or phrased in a way the rules missed.
+                No announcements spotted in the recent window. Banter only — or phrased in a way the rules missed.
               </p>
             ) : (
               digest.announcements.map((item, i) => <AnnouncementCard key={`ann-${i}`} item={item} />)
@@ -397,8 +417,15 @@ export function WhatsAppDigestPanel() {
                     {topic.samples.map((sample, i) => (
                       <p key={i} className="mt-1.5 text-xs leading-relaxed text-[var(--theme-text-muted)]">
                         <span className="text-white/80">{sample.sender}:</span> “{sample.quote}”
+                        {sample.atText ? ` · ${sample.atText}` : ''}
                       </p>
                     ))}
+                    {topic.latestSample && (
+                      <p className="mt-1.5 text-xs leading-relaxed text-[var(--theme-text-muted)]">
+                        Latest word — <span className="text-white/80">{topic.latestSample.sender}:</span> “
+                        {topic.latestSample.quote}” · {topic.latestSample.atText}
+                      </p>
+                    )}
                   </article>
                 ))}
               </div>
