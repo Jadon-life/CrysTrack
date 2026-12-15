@@ -31,6 +31,7 @@ import dynamic from 'next/dynamic';
 // Lazy: new upgrade cards must not weigh down first paint on slow networks.
 const DumpBox = dynamic(() => import('@/components/dump/dump-box').then(m => m.DumpBox), { ssr: false });
 const DomainInsightCard = dynamic(() => import('@/components/ai/domain-insight-card').then(m => m.DomainInsightCard), { ssr: false });
+const TodayClasses = dynamic(() => import('@/components/dashboard/today-classes').then(m => m.TodayClasses), { ssr: false });
 import {
   dayInTimezone,
   dueSoonAssignments,
@@ -366,6 +367,7 @@ export default function DashboardPage() {
       {urgentAssignments > 0 && <a href="#today-deadlines" className="flex min-h-10 items-center gap-2 rounded-xl bg-slate-950/80 px-4 py-3 text-sm text-amber-100 underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200"><AlertTriangle aria-hidden="true" className="h-4 w-4 shrink-0" />{urgentAssignments} assignment{urgentAssignments===1?'':'s'} need attention · View deadlines</a>}
 
       <DumpBox />
+      <TodayClasses timezone={dayContext?.timezone || environment.timezone || 'UTC'} />
       <DomainInsightCard domain="overview" />
 
       <section className="grid grid-cols-1 items-start xl:grid-cols-12 gap-4">

@@ -47,6 +47,54 @@ export function classesForWeekday(
     }));
 }
 
+export type DetailedClass = {
+  entry: TimetableEntry;
+  course: CalendarCourse | null;
+  status: 'current' | 'next' | 'later' | 'done';
+};
+
+function minutes(value?: string | null) {
+  const match = clock(value).match(/^(\d{1,2}):(\d{2})$/);
+  return match ? Number(match[1]) * 60 + Number(match[2]) : null;
+}
+
+export function detailedClassesForWeekday(
+  weekday: number,
+  timetable: TimetableEntry[],
+  courses: CalendarCourse[],
+  nowMinutes: number,
+): DetailedClass[] {
+  const entries = timetable
+    .filter((entry) => entry.weekday === weekday)
+    .sort((a, b) => clock(a.start_time).localeCompare(clock(b.start_time)) || clock(a.end_time).localeCompare(clock(b.end_time)));
+  const currentIds = new Set(entries.filter((entry) => {
+    const start = minutes(entry.start_time);
+    const end = minutes(entry.end_time);
+    return start != null && end != null && nowMinutes >= start && nowMinutes < end;
+  }).map((entry) => entry.id));
+  const nextId = currentIds.size ? null : entries.find((entry) => {
+    const start = minutes(entry.start_time);
+    return start != null && nowMinutes < start;
+  })?.id;
+
+  return entries.map((entry) => {
+    const end = minutes(entry.end_time);
+    const start = minutes(entry.start_time);
+    const status = currentIds.has(entry.id)
+      ? 'current'
+      : entry.id === nextId
+        ? 'next'
+        : (end != null && nowMinutes >= end) || (end == null && start != null && nowMinutes >= start)
+          ? 'done'
+          : 'later';
+    return {
+      entry,
+      course: courses.find((course) => course.id === entry.course_id) ?? null,
+      status,
+    };
+  });
+}
+
 export function timetableByWeekday(timetable: TimetableEntry[]) {
   return WEEKDAY_ORDER
     .map((weekday) => ({
