@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { GlassCard } from '@/components/shared/glass-card';
 import { WhatsAppListenerPanel } from '@/components/whatsapp/whatsapp-listener-panel';
+import { TelegramConnectPanel } from '@/components/settings/telegram-connect';
 import { cn } from '@/lib/utils';
 import type { DigestAnnouncement, WhatsAppDigest } from '@/lib/whatsapp-digest';
 
@@ -440,6 +441,7 @@ export function WhatsAppDigestPanel() {
         </section>
       )}
 
+      <TelegramConnectPanel />
       <WhatsAppListenerPanel />
     </GlassCard>
   );
