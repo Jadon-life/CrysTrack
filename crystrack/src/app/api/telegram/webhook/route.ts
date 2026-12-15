@@ -1,6 +1,10 @@
 import { assertRealServicesAllowed } from '@/lib/preview/mode';
 import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import {
+  handleTelegramDocumentImport,
+  TELEGRAM_IMPORT_HELP,
+} from '@/lib/telegram-whatsapp-import';
 
 export const runtime = 'nodejs';
 
@@ -34,9 +38,26 @@ export async function POST(request: Request) {
   }
 
   const message = update?.message;
+  if (!message?.chat?.id) return NextResponse.json({ ok: true });
   const text = String(message?.text || '');
+
+  // WhatsApp export import: a .zip/.txt document from a linked chat is
+  // digested and saved to History; the bot replies with the summary.
+  if (message.document) {
+    const appUrl = (process.env.NEXT_PUBLIC_APP_URL || '').replace(/\/$/, '');
+    await handleTelegramDocumentImport(createAdminClient(), message.chat.id, message.document, {
+      historyUrl: appUrl ? `${appUrl}/history` : null,
+    });
+    return NextResponse.json({ ok: true });
+  }
+
+  if (/^\/(help|start)(\s|$)/.test(text) && !/^\/start\s+[A-Za-z0-9_-]+$/.test(text)) {
+    await sendTelegramMessage(message.chat.id, TELEGRAM_IMPORT_HELP);
+    return NextResponse.json({ ok: true });
+  }
+
   const match = text.match(/^\/start\s+([A-Za-z0-9_-]+)$/);
-  if (!match || !message?.chat?.id) return NextResponse.json({ ok: true });
+  if (!match) return NextResponse.json({ ok: true });
 
   const admin = createAdminClient();
   const token = match[1];
@@ -78,6 +99,6 @@ export async function POST(request: Request) {
 
   if (consumeError) console.error('Telegram link-token consume failed after successful connection:', consumeError);
 
-  await sendTelegramMessage(message.chat.id, '✅ Telegram is now connected to CrysTrack reminders.');
+  await sendTelegramMessage(message.chat.id, '✅ Telegram is now connected to CrysTrack reminders.\n\n' + TELEGRAM_IMPORT_HELP);
   return NextResponse.json({ ok: true });
 }
