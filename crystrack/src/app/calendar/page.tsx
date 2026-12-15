@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
 import { ChevronDown, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import { GlassCard } from '@/components/shared/glass-card';
 import { fetcher } from '@/lib/api';
@@ -9,6 +8,7 @@ import { cn } from '@/lib/utils';
 import { dayInTimezone } from '@/lib/today-progress';
 import { calendarDeadlineDay } from '@/lib/calendar-date';
 import { CoursesPanel } from '@/components/courses/courses-panel';
+import { CLASS_TONE, classesForWeekday, type CalendarCourse, type TimetableEntry } from '@/lib/calendar-classes';
 
 const weekdayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -28,6 +28,8 @@ export default function CalendarPage() {
   const [goals, setGoals] = useState<any[]>([]);
   const [assignments, setAssignments] = useState<any[]>([]);
   const [feed, setFeed] = useState<any>({ bills: [], expected: [], tentative: [] });
+  const [courses, setCourses] = useState<CalendarCourse[]>([]);
+  const [timetable, setTimetable] = useState<TimetableEntry[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -41,11 +43,12 @@ export default function CalendarPage() {
         zone = 'UTC';
       }
       const current = dayInTimezone(zone);
-      const [taskData, goalData, assignmentData, feedData] = await Promise.all([
+      const [taskData, goalData, assignmentData, feedData, courseData] = await Promise.all([
         fetcher(`/api/tasks?date=${current.dateKey}&weekday=${current.weekday}`).catch(() => []),
         fetcher('/api/goals').catch(() => []),
         fetcher('/api/assignments').catch(() => []),
         fetcher('/api/calendar/feed').catch(() => null),
+        fetcher('/api/courses').catch(() => null),
       ]);
       if (!active) return;
       setTimezone(zone);
@@ -55,6 +58,8 @@ export default function CalendarPage() {
       setGoals(Array.isArray(goalData) ? goalData : []);
       setAssignments(Array.isArray(assignmentData) ? assignmentData : []);
       if (feedData) setFeed(feedData);
+      setCourses(Array.isArray(courseData?.courses) ? courseData.courses : []);
+      setTimetable(Array.isArray(courseData?.timetable) ? courseData.timetable : []);
       setLoading(false);
     };
     void load();
@@ -115,18 +120,20 @@ export default function CalendarPage() {
     // The cells are pure civil dates. Get their weekday without consulting the
     // browser's current clock or interpreting a deadline in browser local time.
     const weekday = new Date(`${key}T12:00:00Z`).getUTCDay();
+    const classEvents = classesForWeekday(weekday, timetable, courses);
     const taskEvents = tasks.filter((task: any) => task.task_schedules?.some((schedule: any) => schedule.weekday === weekday && (!schedule.start_date || (eventDay(schedule.start_date) ?? '') <= key) && (!schedule.end_date || (eventDay(schedule.end_date) ?? '9999') >= key))).map((task: any) => ({ type: 'task', title: task.title, tone: 'bg-emerald-400' }));
     const assignmentEvents = assignments.filter((item: any) => eventDay(item.deadline) === key).map((item: any) => ({ type: 'assignment', title: item.title, tone: 'bg-amber-400' }));
     const goalEvents = goals.filter((goal: any) => eventDay(goal.deadline) === key).map((goal: any) => ({ type: 'goal', title: goal.title, tone: 'bg-violet-400' }));
     const billEvents = (feed.bills ?? []).filter((b: any) => b.day === key).map((b: any) => ({ type: 'bill', title: `${b.title} · ₦${Number(b.amount).toLocaleString('en-NG')} due`, tone: 'bg-orange-400' }));
     const expectedEvents = (feed.expected ?? []).filter((f: any) => eventDay(f.expectedOn) === key).map((f: any) => ({ type: 'expected', title: `${f.direction === 'income' ? 'Expected in' : 'Expected out'}: ${f.title} · ₦${Number(f.amount).toLocaleString('en-NG')}`, tone: 'bg-lime-300' }));
     const tentativeEvents = (feed.tentative ?? []).filter((t: any) => t.day === key).map((t: any) => ({ type: 'tentative', title: `${t.title} (tentative — not confirmed)`, tone: 'bg-sky-300' }));
-    return [...assignmentEvents, ...goalEvents, ...taskEvents, ...billEvents, ...expectedEvents, ...tentativeEvents];
+    return [...classEvents, ...assignmentEvents, ...goalEvents, ...taskEvents, ...billEvents, ...expectedEvents, ...tentativeEvents];
   };
 
   const selectedDate = new Date(`${selected}T12:00:00`);
   const selectedEvents = eventsFor(selectedDate);
   const groupsForSelected = [
+    { type: 'class', label: 'Classes', tone: CLASS_TONE },
     { type: 'task', label: 'Routines', tone: 'bg-emerald-400' },
     { type: 'assignment', label: 'Assignments', tone: 'bg-amber-400' },
     { type: 'goal', label: 'Goals', tone: 'bg-violet-400' },
@@ -147,7 +154,7 @@ export default function CalendarPage() {
       <header className="scenic-readable-strip max-w-3xl">
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--theme-primary)]">Plan · Time</p>
         <h1 className="text-2xl font-bold text-white mt-1">Calendar</h1>
-        <p className="text-sm text-white/85 mt-1">Routines, deadlines, bills due, expected money and tentative dates in one place. Tentative means not confirmed yet.</p>
+        <p className="text-sm text-white/85 mt-1">Classes, routines, deadlines, bills due, expected money and tentative dates in one place. Tentative means not confirmed yet.</p>
       </header>
       <div className="grid xl:grid-cols-[1fr_330px] gap-4">
         <GlassCard padding="md" depth="substantial" className="calendar-glass calendar-glass--grid">
@@ -168,6 +175,7 @@ export default function CalendarPage() {
               const active = key === selected;
               const today = key === todayKey;
               const groups = [
+                { type: 'class', tone: CLASS_TONE },
                 { type: 'task', tone: 'bg-emerald-400' },
                 { type: 'assignment', tone: 'bg-amber-400' },
                 { type: 'goal', tone: 'bg-violet-400' },
@@ -228,9 +236,8 @@ export default function CalendarPage() {
             <div className="mt-4 rounded-xl border border-white/10 bg-black/10 px-3 py-5 text-center">
               <p className="text-sm font-medium text-white">Nothing scheduled for this day</p>
               <p className="mt-1 text-xs leading-relaxed text-[var(--theme-text-muted)]">
-                A clear day. Add a routine, goal or assignment whenever you need one.
+                A clear day with no classes or other scheduled items.
               </p>
-              <Link href="/plan" className="mt-3 inline-flex min-h-10 items-center text-xs font-semibold text-[var(--theme-primary)] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300">Open Plan</Link>
             </div>
           ) : (
             <div className="mt-4 space-y-2">
