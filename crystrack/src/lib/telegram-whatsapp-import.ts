@@ -7,7 +7,7 @@
 // active) may import; the digest is saved for that user only. The raw
 // export is parsed in memory and never stored — only the digest (short
 // quotes, topics, material pointers) is saved, same as History import.
-import { buildWhatsAppDigest, type WhatsAppDigest } from './whatsapp-digest';
+import { buildWhatsAppDigest, previousDigestEndIso, type WhatsAppDigest } from './whatsapp-digest';
 import { isZipBuffer, readWhatsAppZip } from './whatsapp-zip';
 
 /** Telegram bots can download files up to 20MB via getFile. */
@@ -81,34 +81,57 @@ export function formatDigestSummary(
 ): string {
   const lines: string[] = [];
   lines.push(opts.alreadyImported ? '✅ Already imported — digest from before:' : '✅ CrysTrack digest ready');
-  lines.push(`Group: ${digest.groupName || 'WhatsApp group'}`);
-  lines.push(`Messages: ${digest.stats.totalMessages} · senders: ${digest.stats.senderCount}`);
+  if (digest.headline) lines.push('', digest.headline);
+  else lines.push(`Group: ${digest.groupName || 'WhatsApp group'}`);
+  if (digest.window) lines.push(`🕒 ${digest.window.label}`);
+  else lines.push(`Messages: ${digest.stats.totalMessages} · senders: ${digest.stats.senderCount}`);
 
+  const actions = digest.actions ?? [];
+  if (actions.length) {
+    lines.push('', '✅ What you need to do');
+    for (const a of actions.slice(0, 6)) lines.push(`• ${a.text}`);
+  } else if (digest.window) {
+    lines.push('', '✅ What you need to do: nothing spotted in recent messages.');
+  }
+
+  const when = (a: { atText?: string; sender?: string | null; label?: string }) =>
+    [a.atText, a.sender, a.label].filter(Boolean).join(' · ');
   if (digest.urgent.length) {
-    lines.push('', `🚨 Urgent (${digest.urgent.length})`);
-    for (const a of digest.urgent.slice(0, 5)) {
-      lines.push(`• "${clip(a.quote, 300)}" — ${a.label}${a.sender ? `, ${a.sender}` : ''}`);
+    lines.push('', `🚨 Urgent recent (${digest.urgent.length})`);
+    for (const a of digest.urgent.slice(0, 4)) {
+      lines.push(`• "${clip(a.quote, 280)}" — ${when(a)}`);
     }
-    if (digest.urgent.length > 5) lines.push(`+${digest.urgent.length - 5} more urgent in History.`);
+    if (digest.urgent.length > 4) lines.push(`+${digest.urgent.length - 4} more urgent in History.`);
   } else {
-    lines.push('', '🚨 Urgent: none found.');
+    lines.push('', '🚨 Urgent recent: none found.');
   }
 
   const rest = digest.announcements.filter((a) => !a.urgent);
   if (rest.length) {
-    lines.push('', `📢 Announcements (${rest.length})`);
+    lines.push('', `📢 Recent announcements (${rest.length})`);
     for (const a of rest.slice(0, 5)) {
-      lines.push(`• "${clip(a.quote, 220)}" — ${a.label}${a.sender ? `, ${a.sender}` : ''}`);
+      lines.push(`• "${clip(a.quote, 220)}" — ${when(a)}`);
     }
     if (rest.length > 5) lines.push(`+${rest.length - 5} more in History.`);
   }
 
   if (digest.topics.length) {
-    lines.push('', `💬 Topics: ${digest.topics.slice(0, 6).map((t) => `${t.topic} (${t.messageCount})`).join(' · ')}`);
+    lines.push('', '💬 What people discussed recently');
+    for (const t of digest.topics.slice(0, 4)) {
+      lines.push(`• ${t.topic} (${t.messageCount} messages)`);
+      const latest = t.latestSample ?? t.samples?.[t.samples.length - 1];
+      if (latest) lines.push(`  Latest word: "${clip(latest.quote, 180)}" — ${latest.sender}${latest.atText ? `, ${latest.atText}` : ''}`);
+    }
   }
   if (digest.materials.length) {
-    const names = digest.materials.slice(0, 6).map((m) => m.name || `${m.kind} shared`);
-    lines.push(`📎 Materials (${digest.materials.length}): ${names.join(' · ')}`);
+    lines.push('', `📎 Recent materials (${digest.materials.length})`);
+    for (const m of digest.materials.slice(0, 6)) {
+      lines.push(`• ${m.name || `${m.kind} shared`}${m.sender ? ` — ${m.sender}` : ''}${m.atText ? `, ${m.atText}` : ''}`);
+    }
+    if (digest.materials.length > 6) lines.push(`+${digest.materials.length - 6} more in History.`);
+  }
+  if (digest.olderContext && digest.olderContext.messageCount > 0) {
+    lines.push('', `Older context only: ${digest.olderContext.messageCount} older messages (${digest.olderContext.announcementCount} announcements) were left out of the recent lists above.`);
   }
 
   lines.push(
@@ -246,10 +269,30 @@ export async function handleTelegramDocumentImport(
     return 'not_export';
   }
 
+  const groupName = groupNameFromExportFileName(classified.fileName);
+  // Recent focus: only messages after the previous digest for this
+  // group/user count as new; first import falls back to last 24h.
+  let sinceIso: string | null = null;
+  if (groupName) {
+    try {
+      const { data: previous } = await admin
+        .from('whatsapp_digests')
+        .select('digest')
+        .eq('user_id', userId)
+        .eq('group_name', groupName)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      sinceIso = previousDigestEndIso(previous?.digest);
+    } catch {
+      sinceIso = null;
+    }
+  }
   const digest = buildWhatsAppDigest(text, {
-    groupName: groupNameFromExportFileName(classified.fileName),
+    groupName,
     zipMaterialNames,
     source: 'export',
+    sinceIso,
   });
   if (digest.stats.totalMessages === 0) {
     await reply(

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import {
   buildDigestFromMessages,
   buildWhatsAppDigest,
+  previousDigestEndIso,
   type WhatsAppMessage,
 } from '@/lib/whatsapp-digest';
 import { isZipBuffer, readWhatsAppZip } from '@/lib/whatsapp-zip';
@@ -148,7 +149,19 @@ export async function POST(request: Request) {
   }
 
   if (!text.trim()) return badRequest('That export had no chat text in it.');
-  let digest = buildWhatsAppDigest(text, { groupName, authoritativeSenders, zipMaterialNames, source });
+  let sinceIso: string | null = null;
+  if (groupName) {
+    const { data: previous } = await supabase
+      .from('whatsapp_digests')
+      .select('digest')
+      .eq('user_id', user.id)
+      .eq('group_name', groupName)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    sinceIso = previousDigestEndIso(previous?.digest);
+  }
+  let digest = buildWhatsAppDigest(text, { groupName, authoritativeSenders, zipMaterialNames, source, sinceIso });
   if (digest.stats.totalMessages === 0 && source === 'paste') {
     // Copied plain messages (the iPhone share/copy path) carry no export
     // timestamps. Digest them as pasted lines instead of rejecting.
@@ -156,6 +169,7 @@ export async function POST(request: Request) {
       groupName,
       authoritativeSenders,
       source: 'paste',
+      sinceIso,
     });
   }
   if (digest.stats.totalMessages === 0) {

@@ -76,7 +76,31 @@ export interface DigestTopic {
   participants: string[];
   firstAtText: string;
   lastAtText: string;
-  samples: { sender: string; quote: string }[];
+  samples: { sender: string; quote: string; atText?: string }[];
+  /** Most recent substantive message on the topic — the latest word. */
+  latestSample?: { sender: string; quote: string; atText: string } | null;
+}
+
+export interface DigestWindow {
+  mode: 'since_previous' | 'last_24h' | 'last_300' | 'all';
+  /** Plain label, e.g. "Last 24 hours of this export: 14 Dec 2026, 7:42 am → 15 Dec 2026, 7:42 am". */
+  label: string;
+  fromAt: string | null;
+  toAt: string | null;
+  fromText: string | null;
+  toText: string | null;
+  recentCount: number;
+  olderCount: number;
+  totalCount: number;
+}
+
+export interface DigestAction {
+  kind: AnnouncementKind | 'material' | 'decision';
+  /** Plain instruction for Emmanuel, derived only from quoted facts. */
+  text: string;
+  sender: string | null;
+  atText: string;
+  quote: string;
 }
 
 export interface DigestMaterial {
@@ -84,6 +108,7 @@ export interface DigestMaterial {
   /** File name when the export named one; null for "media omitted". */
   name: string | null;
   sender: string | null;
+  at?: string | null;
   atText: string;
   quote: string;
   /** Pointer guidance: where the heavy file should live. */
@@ -101,6 +126,14 @@ export interface WhatsAppDigest {
     firstAtText: string | null;
     lastAtText: string | null;
   };
+  /** Recent-focus window; older export content is context only. */
+  window?: DigestWindow;
+  /** Plain-English "what happened recently" headline. */
+  headline?: string;
+  /** Things Emmanuel needs to do, from recent items only. */
+  actions?: DigestAction[];
+  /** Brief older-than-window context; never mixed into recent lists. */
+  olderContext?: { messageCount: number; announcementCount: number; urgentCount: number };
   urgent: DigestAnnouncement[];
   announcements: DigestAnnouncement[];
   topics: DigestTopic[];
@@ -123,6 +156,12 @@ export interface DigestOptions {
    * 'paste' = text pasted/shared in (the iPhone path), 'export' = file.
    */
   source?: 'export' | 'listener' | 'paste';
+  /**
+   * ISO end of the previous digest for this group/user. When given, only
+   * messages after it are "recent". Otherwise exports focus on the last
+   * 24h of the export itself (last 300 messages if no timestamps parse).
+   */
+  sinceIso?: string | null;
 }
 
 const MAX_QUOTE = 500;
@@ -450,7 +489,7 @@ const TOPIC_LEXICON: [string, RegExp][] = [
 function clusterTopics(messages: WhatsAppMessage[]): DigestTopic[] {
   const buckets = new Map<
     string,
-    { count: number; people: Set<string>; first: string; last: string; samples: { sender: string; quote: string }[] }
+    { count: number; people: Set<string>; first: string; last: string; samples: { sender: string; quote: string; atText: string }[]; latest: { sender: string; quote: string; atText: string } | null }
   >();
   for (const m of messages) {
     if (m.system || !m.sender || m.text.length < 3) continue;
@@ -467,14 +506,16 @@ function clusterTopics(messages: WhatsAppMessage[]): DigestTopic[] {
     if (!topic) continue;
     let bucket = buckets.get(topic);
     if (!bucket) {
-      bucket = { count: 0, people: new Set(), first: m.atText, last: m.atText, samples: [] };
+      bucket = { count: 0, people: new Set(), first: m.atText, last: m.atText, samples: [], latest: null };
       buckets.set(topic, bucket);
     }
     bucket.count++;
     bucket.people.add(m.sender);
     bucket.last = m.atText;
-    if (bucket.samples.length < 2 && m.text.length >= 15 && !isMediaPlaceholder(m.text)) {
-      bucket.samples.push({ sender: m.sender, quote: quoteOf(m.text) });
+    if (m.text.length >= 15 && !isMediaPlaceholder(m.text)) {
+      if (bucket.samples.length < 2)
+        bucket.samples.push({ sender: m.sender, quote: quoteOf(m.text), atText: m.atText });
+      bucket.latest = { sender: m.sender, quote: quoteOf(m.text), atText: m.atText };
     }
   }
   const min = messages.length > 200 ? 3 : 2;
@@ -489,6 +530,7 @@ function clusterTopics(messages: WhatsAppMessage[]): DigestTopic[] {
       firstAtText: b.first,
       lastAtText: b.last,
       samples: b.samples,
+      latestSample: b.latest,
     }));
 }
 
@@ -530,6 +572,7 @@ function collectMaterials(messages: WhatsAppMessage[], zipNames: string[]): Dige
         kind: materialKind(name, t),
         name,
         sender: m.sender,
+        at: m.at,
         atText: m.atText,
         quote: quoteOf(t),
         pointerNote: POINTER_NOTE,
@@ -539,6 +582,7 @@ function collectMaterials(messages: WhatsAppMessage[], zipNames: string[]): Dige
         kind: materialKind(null, t),
         name: null,
         sender: m.sender,
+        at: m.at,
         atText: m.atText,
         quote: quoteOf(t),
         pointerNote: 'Exported without media, so no file name — ask the sender or check the chat; keep any copy in NotebookLM/Drive.',
@@ -564,6 +608,185 @@ function collectMaterials(messages: WhatsAppMessage[], zipNames: string[]): Dige
 
 // ------------------------------------------------------------------ digest
 
+
+// ------------------------------------------------------------ recent window
+
+const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+/** ISO (UTC) -> Lagos wall-clock label, e.g. "14 Dec 2026, 7:42 am". */
+export function lagosLabel(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return null;
+  const d = new Date(t + 60 * 60 * 1000);
+  let h = d.getUTCHours();
+  const ampm = h >= 12 ? 'pm' : 'am';
+  h = h % 12 || 12;
+  const min = String(d.getUTCMinutes()).padStart(2, '0');
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${h}:${min} ${ampm}`;
+}
+
+/** End-of-window ISO from a previously saved digest (new or legacy shape). */
+export function previousDigestEndIso(digest: unknown): string | null {
+  const d = digest as WhatsAppDigest | null;
+  if (!d) return null;
+  if (d.window?.toAt) return d.window.toAt;
+  const lastText = d.stats?.lastAtText;
+  if (lastText) {
+    const parsed = parseWhatsAppExport(`${lastText} - CrysTrack: marker`);
+    if (parsed[0]?.at) return parsed[0].at;
+  }
+  return null;
+}
+
+function selectWindow(
+  messages: WhatsAppMessage[],
+  options: DigestOptions,
+): { recent: WhatsAppMessage[]; window: DigestWindow } {
+  const total = messages.length;
+  const stamped = messages.filter((m) => m.at);
+  const latestAt = stamped.length
+    ? stamped.reduce((max, m) => ((m.at as string) > max ? (m.at as string) : max), stamped[0].at as string)
+    : null;
+  const mk = (
+    mode: DigestWindow['mode'],
+    recent: WhatsAppMessage[],
+    fromAt: string | null,
+    label: string,
+  ): { recent: WhatsAppMessage[]; window: DigestWindow } => ({
+    recent,
+    window: {
+      mode,
+      label,
+      fromAt,
+      toAt: latestAt,
+      fromText: lagosLabel(fromAt),
+      toText: lagosLabel(latestAt),
+      recentCount: recent.length,
+      olderCount: total - recent.length,
+      totalCount: total,
+    },
+  });
+
+  if (options.source === 'listener') {
+    return mk('all', messages, stamped[0]?.at ?? null,
+      `Live capture batch: ${total} message${total === 1 ? '' : 's'}`);
+  }
+  const since = options.sinceIso && !Number.isNaN(Date.parse(options.sinceIso)) ? options.sinceIso : null;
+  if (since && stamped.length) {
+    const recent = messages.filter((m) => m.at && (m.at as string) > since);
+    return mk('since_previous', recent, since,
+      recent.length
+        ? `Since your last digest (${lagosLabel(since)}): ${recent.length} new message${recent.length === 1 ? '' : 's'} up to ${lagosLabel(latestAt)}; ${total - recent.length} older ignored`
+        : `No new messages since your last digest (${lagosLabel(since)}); ${total} older message${total === 1 ? '' : 's'} in this export ignored`);
+  }
+  if (latestAt) {
+    const fromMs = Date.parse(latestAt) - 24 * 60 * 60 * 1000;
+    const fromAt = new Date(fromMs).toISOString();
+    const recent = messages.filter((m) => m.at && Date.parse(m.at) >= fromMs);
+    return mk('last_24h', recent, fromAt,
+      `Last 24 hours of this export: ${lagosLabel(fromAt)} → ${lagosLabel(latestAt)} · ${recent.length} recent message${recent.length === 1 ? '' : 's'}, ${total - recent.length} older ignored`);
+  }
+  const recent = messages.slice(-300);
+  return mk('last_300', recent, null,
+    `No readable timestamps, so this covers the last ${recent.length} of ${total} messages; ${total - recent.length} older ignored`);
+}
+
+function actionFor(a: DigestAnnouncement): DigestAction | null {
+  if (a.falseAlarm) return null;
+  const course = a.courseCode ? `${a.courseCode} ` : '';
+  const when = a.dueText ? ` ${a.dueText}` : '';
+  let text: string | null = null;
+  switch (a.kind) {
+    case 'venue_change':
+      text = `Go to ${a.venue ?? 'the new venue in the quote'} for ${course}class${when} — venue changed`.replace(/\s+/g, ' ');
+      break;
+    case 'cancellation':
+      text = `${course}class/test cancelled or moved${when} — do not go by the old plan`.replace(/\s+/g, ' ');
+      break;
+    case 'deadline':
+      text = `Meet the ${course}deadline${when}`.replace(/\s+/g, ' ');
+      break;
+    case 'assignment':
+      text = `Do/submit the ${course}assignment${when}`.replace(/\s+/g, ' ');
+      break;
+    case 'test_exam':
+      text = `Prepare for the ${course}test/exam${when}`.replace(/\s+/g, ' ');
+      break;
+    case 'payment':
+      text = `Pay ${a.amountText ?? 'the amount in the quote'}${when}`.replace(/\s+/g, ' ');
+      break;
+    case 'class_schedule':
+      text = `${course}class holds${a.venue ? ` at ${a.venue}` : ''}${when}`.replace(/\s+/g, ' ');
+      break;
+    case 'announcement':
+      if (/\b(vote|decide|decision|agreed|we agreed|concluded|choose|pick)\b/i.test(a.quote))
+        text = 'Note the decision in the quote';
+      break;
+  }
+  return text ? { kind: a.kind, text, sender: a.sender, atText: a.atText, quote: a.quote } : null;
+}
+
+function buildActions(
+  urgent: DigestAnnouncement[],
+  announcements: DigestAnnouncement[],
+  materials: DigestMaterial[],
+): DigestAction[] {
+  const rank: Record<string, number> = {
+    venue_change: 0, cancellation: 0, deadline: 1, payment: 1, test_exam: 2,
+    assignment: 2, class_schedule: 3, decision: 4, announcement: 4, material: 5,
+  };
+  const actions: DigestAction[] = [];
+  for (const a of [...urgent, ...announcements]) {
+    const action = actionFor(a);
+    if (action) actions.push(action);
+  }
+  for (const m of materials) {
+    if (m.name && (m.kind === 'pdf' || m.kind === 'document' || m.kind === 'file')) {
+      actions.push({
+        kind: 'material',
+        text: `Download ${m.name} from the WhatsApp group`,
+        sender: m.sender,
+        atText: m.atText,
+        quote: m.quote,
+      });
+    }
+  }
+  const seen = new Set<string>();
+  return actions
+    .filter((a) => {
+      const key = a.text.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .sort((x, y) => (rank[x.kind] ?? 9) - (rank[y.kind] ?? 9))
+    .slice(0, 8);
+}
+
+function buildHeadline(
+  groupName: string | null,
+  window: DigestWindow,
+  urgent: DigestAnnouncement[],
+  announcements: DigestAnnouncement[],
+  actions: DigestAction[],
+  topics: DigestTopic[],
+  materials: DigestMaterial[],
+): string {
+  const group = groupName || 'This group';
+  if (window.recentCount === 0) return `${group}: nothing new in the recent window.`;
+  const bits: string[] = [];
+  if (urgent.length) bits.push(`${urgent.length} urgent item${urgent.length === 1 ? '' : 's'} (${urgent[0].kind === 'venue_change' ? 'venue change' : 'cancellation'}${urgent[0].courseCode ? `, ${urgent[0].courseCode}` : ''})`);
+  const restCount = announcements.filter((a) => !a.falseAlarm).length;
+  if (restCount) bits.push(`${restCount} announcement${restCount === 1 ? '' : 's'}/deadline${restCount === 1 ? '' : 's'}`);
+  if (materials.length) bits.push(`${materials.length} material${materials.length === 1 ? '' : 's'} shared`);
+  if (topics.length) bits.push(`main discussion: ${topics[0].topic.toLowerCase()}`);
+  const what = bits.length ? bits.join(', ') : 'no urgent or actionable announcement spotted';
+  const act = actions.length
+    ? ` You have ${actions.length} thing${actions.length === 1 ? '' : 's'} to do — first: ${actions[0].text}.`
+    : ' Nothing you must do from these messages.';
+  return `${group} recently: ${window.recentCount} message${window.recentCount === 1 ? '' : 's'}, ${what}.${act}`;
+}
+
 export function buildWhatsAppDigest(text: string, options: DigestOptions = {}): WhatsAppDigest {
   return buildDigestFromMessages(parseWhatsAppExport(text), options);
 }
@@ -580,6 +803,8 @@ export function buildDigestFromMessages(
   // Defensive copy with stable indexes: trust judgement uses msg.index as
   // position, so re-index whatever the caller handed us, in caller order.
   const messages = input.map((m, index) => ({ ...m, index }));
+  const { recent, window } = selectWindow(messages, options);
+  const recentIndexes = new Set(recent.map((m) => m.index));
   const userMessages = messages.filter((m) => !m.system && m.sender);
 
   // Authority: names Emmanuel supplied + names that carry a role + anyone
@@ -606,10 +831,17 @@ export function buildDigestFromMessages(
   }
 
   const announcements: DigestAnnouncement[] = [];
+  let olderAnnouncementCount = 0;
+  let olderUrgentCount = 0;
   for (const m of userMessages) {
     if (isMediaPlaceholder(m.text) || m.text.length < 12) continue;
     const kind = classify(m.text);
     if (!kind) continue;
+    if (!recentIndexes.has(m.index)) {
+      olderAnnouncementCount++;
+      if (kind === 'venue_change' || kind === 'cancellation') olderUrgentCount++;
+      continue;
+    }
     const trust = judgeTrust(m, messages, authority);
     const due = DUE_TEXT_RE.exec(m.text);
     const amount = AMOUNT_RE.exec(m.text);
@@ -649,7 +881,16 @@ export function buildDigestFromMessages(
   urgent.reverse();
   rest.reverse();
 
-  const materials = collectMaterials(messages, options.zipMaterialNames ?? []);
+  // Zip file names carry no timestamp; only attach them when the window
+  // covers the whole export, else they would masquerade as recent.
+  const materials = collectMaterials(
+    recent,
+    window.olderCount === 0 ? (options.zipMaterialNames ?? []) : [],
+  );
+  const topics = clusterTopics(recent);
+  const urgentTop = urgent.slice(0, 20);
+  const announcementsTop = rest.slice(0, 80);
+  const actions = buildActions(urgentTop, announcementsTop, materials);
   const senders = new Set(userMessages.map((m) => m.sender as string));
 
   return {
@@ -663,9 +904,17 @@ export function buildDigestFromMessages(
       firstAtText: messages[0]?.atText ?? null,
       lastAtText: messages[messages.length - 1]?.atText ?? null,
     },
-    urgent: urgent.slice(0, 20),
-    announcements: rest.slice(0, 80),
-    topics: clusterTopics(messages),
+    window,
+    headline: buildHeadline(options.groupName?.trim() || null, window, urgentTop, announcementsTop, actions, topics, materials),
+    actions,
+    olderContext: {
+      messageCount: window.olderCount,
+      announcementCount: olderAnnouncementCount,
+      urgentCount: olderUrgentCount,
+    },
+    urgent: urgentTop,
+    announcements: announcementsTop,
+    topics,
     materials,
     // Capped: a huge export must not produce an unbounded digest row.
     authoritativeSenders: [...authority.entries()].slice(0, 50).map(([key, why]) => ({
@@ -673,6 +922,7 @@ export function buildDigestFromMessages(
       why,
     })),
     limits: [
+      `Recent focus: ${window.label}. Older messages are context only and are not mixed into the lists above.`,
       'Rules-first digest, no AI: it can miss announcements phrased unusually — every item keeps its original quote so you can check.',
       'Trust labels are judgement from sender role, corroboration and corrections in these messages only; WhatsApp does not mark group admins reliably, so add your class rep/admin names for sharper labels.',
       'Materials are pointers only (names/placeholders). Heavy files belong in NotebookLM/Drive, not CrysTrack.',
