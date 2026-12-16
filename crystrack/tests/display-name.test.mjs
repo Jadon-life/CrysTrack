@@ -24,7 +24,7 @@ test('auth provider can refresh visible signed-in user', () => {
 
 test('settings refreshes display name after successful save', () => {
   const settings = read('src/app/settings/page.tsx');
-  assert.match(settings, /const \{ user, refreshUser \} = useAuth\(\)/);
+  assert.match(settings, /const \{ user, refreshUser, signOut \} = useAuth\(\)/);
   assert.match(settings, /await refreshUser\(\)/);
   assert.match(settings, /setStatus\('Profile saved'\)/);
   assert.match(settings, /Display name cannot be empty/);

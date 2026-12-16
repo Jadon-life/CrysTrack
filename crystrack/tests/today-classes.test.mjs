@@ -44,12 +44,13 @@ test('Arctic Today: header dump command, class pins, then Life overview (saved t
   const shell = fs.readFileSync('src/components/layout/arctic-shell.tsx', 'utf8');
   // Dump moved to the shell header command (prompt v2); Today itself is
   // greeting/date, class pins over the forest stage, Life overview, lower
-  // panels, then disclosures. No redundant Next Class card.
+  // panels. No redundant Next Class card or AI dashboard.
   assert.match(shell, /<DumpBox variant="command" compactOpen=\{compactDump\}/);
   assert.doesNotMatch(page, /<DumpBox/);
   assert.match(page, /dynamic\(\(\) => import\('@\/components\/dashboard\/today-classes'\)/);
   assert.ok(page.indexOf('<TodayClasses') < page.indexOf('aria-label="Life overview"'));
-  assert.ok(page.indexOf('aria-label="Life overview"') < page.indexOf('<DomainInsightCard'));
+  assert.ok(page.indexOf('aria-label="Life overview"') < page.indexOf('className="today-lower"'));
+  assert.doesNotMatch(page, /<DomainInsightCard/);
   assert.match(page, /dayContext\?\.timezone \|\| environment\.timezone/);
   assert.match(card, /fetcher\('\/api\/courses'\)/);
   assert.match(card, /const day = dayInTimezone\(timezone, now\)/);

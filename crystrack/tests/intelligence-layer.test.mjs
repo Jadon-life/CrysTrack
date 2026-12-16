@@ -6,12 +6,13 @@ import { join } from 'node:path';
 const root = process.cwd();
 const read = (relative) => readFileSync(join(root, relative), 'utf8');
 
-test('AI page folded into Today; no AI/Insights nav doors (2026-12-13 cut)', () => {
+test('AI page redirects to Today; approved design has no standalone AI dashboard', () => {
   const nav = read('src/components/navigation/nav-items.tsx');
   assert.equal(nav.includes("href: '/ai'"), false);
   assert.equal(nav.includes("href: '/insights'"), false);
   assert.match(read('src/app/ai/page.tsx'), /redirect\('\/'\)/);
-  assert.match(read('src/app/page.tsx'), /DomainInsightCard/);
+  assert.doesNotMatch(read('src/app/page.tsx'), /<DomainInsightCard/);
+  assert.ok(existsSync(join(root, 'src/app/api/ai/domain/[domain]/route.ts')));
 });
 
 test('goal check-ins use database-backed occurrence keys', () => {

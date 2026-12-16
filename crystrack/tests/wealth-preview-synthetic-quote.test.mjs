@@ -14,7 +14,8 @@ test('synthetic Wealth can demonstrate the currency toggle without external rate
   assert.match(preview, /setRate\(/);
   assert.doesNotMatch(preview, /fetch\(|localStorage|setItem\(/);
   assert.match(ui, /Synthetic demonstration: the USD preview uses a fixed demo rate of ₦1,550 per \$1/);
-  assert.match(ui, /Synthetic example quote — not current market FX/);
-  assert.match(ui, /!isRestrictedPreview\(\) && <a/);
+  assert.match(ui, /not a real or tradeable exchange rate/);
+  assert.match(ui, /rate\?\.stale/);
+  assert.match(ui, /USD conversion unavailable; NGN ledger remains intact/);
   assert.doesNotMatch(ui, /WealthCurrencyConverter/);
 });

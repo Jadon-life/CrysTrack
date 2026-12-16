@@ -37,22 +37,23 @@ test('active Today dashboard and insights do not ship demo data', () => {
   assert.equal(insights.includes('You completed 12 tasks'), false);
 });
 
-test('tasks bind checkbox and streak to real API state', () => {
+test('tasks bind completion and focus to real API state', () => {
   const tasks = read('src/app/tasks/page.tsx');
   assert.equal(tasks.includes('checked={false}'), false);
   assert.equal(tasks.includes('0 day streak'), false);
   assert.equal(tasks.includes('task.today_status'), true);
-  assert.equal(tasks.includes('task.streak'), true);
+  assert.match(tasks, /toggleTaskCompletion\(task\.id\)/);
+  assert.match(tasks, /fetcher\('\/api\/daily-records\/context'\)/);
 });
 
 test('active Today stat surfaces use discoverable classes, no dynamic Tailwind', () => {
   const today = read('src/app/page.tsx');
   assert.equal(today.includes('bg-${'), false);
   // Arctic v2: stats live in the Life overview glass panel and the lower
-  // panels; extra real features sit in GlassCard disclosures below.
+  // panels; legacy disclosures no longer render.
   assert.equal(today.includes('className="overview-panel"'), true);
   assert.equal(today.includes('className="today-lower"'), true);
-  assert.equal(today.includes('<GlassCard padding="md">'), true);
+  assert.equal(today.includes('<CalmDisclosure'), false);
 });
 
 test('retired dashboard components are not part of the application', () => {

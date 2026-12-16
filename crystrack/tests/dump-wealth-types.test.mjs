@@ -141,7 +141,7 @@ test('calendar feed + page carry bills, expected and tentative', () => {
     assert.ok(feed.includes(needle), `feed missing ${needle}`);
   }
   const page = fs.readFileSync('src/app/calendar/page.tsx', 'utf8');
-  for (const needle of ['/api/calendar/feed', 'Bills due', 'Expected money', 'Tentative (not confirmed)', 'CoursesPanel']) {
+  for (const needle of ['/api/calendar/feed', 'Bills due', 'Expected money', 'Tentative (not confirmed)', '/api/courses', 'classesForWeekday(weekday, timetable, courses)']) {
     assert.ok(page.includes(needle), `calendar missing ${needle}`);
   }
 });
