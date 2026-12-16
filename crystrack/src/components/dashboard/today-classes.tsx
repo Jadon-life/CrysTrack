@@ -2,7 +2,7 @@
 import React, { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import * as Dialog from '@radix-ui/react-dialog';
-import { ArrowRight, Check, Leaf, Loader2, MapPin, X } from 'lucide-react';
+import { ArrowRight, Check, Clock, Leaf, Loader2, MapPin, Play, X } from 'lucide-react';
 import { fetcher } from '@/lib/api';
 import { clock, detailedClassesForWeekday, type CalendarCourse, type DetailedClass, type TimetableEntry } from '@/lib/calendar-classes';
 import { dayInTimezone } from '@/lib/today-progress';
@@ -193,35 +193,32 @@ export function TodayClasses({ timezone, onContext }: { timezone: string; headin
   };
   const detailBody = (item: DetailedClass) => (
     <>
-      <div className="class-image flex items-end justify-between gap-3 p-3">
-        <span className="inline-flex items-center gap-2 text-xs"><Leaf size={14} aria-hidden="true" />A little space for learning</span>
-        <button ref={closeRef} type="button" onClick={() => close()} aria-label="Close class details" className="grid h-11 w-11 place-items-center rounded-full border border-white/20 bg-black/30"><X className="h-4 w-4" /></button>
+      <div className="class-image">
+        <span className="image-label"><Leaf size={12} aria-hidden="true" />A little space for learning</span>
+        <button ref={closeRef} type="button" onClick={() => close()} aria-label="Close class details" className="class-close"><X className="h-4 w-4" /></button>
       </div>
       <div className="class-card-body">
-        <span className="text-xs" style={{color:'var(--muted)'}}>{item.status === 'current' ? 'Now' : item.status === 'next' ? 'Next' : item.status === 'done' ? 'Done' : 'Later'} · {pretty(item.entry.start_time)}–{pretty(item.entry.end_time)}</span>
-      <p className="mt-2 text-2xl font-semibold">{item.course?.code ?? 'Course'}</p>
-      {item.course?.title && <p className="course-name text-sm" style={{color:'var(--muted)'}}>{item.course.title}</p>}
-      <p className="mt-3 flex flex-wrap gap-3 text-sm">
-        <span>{pretty(item.entry.start_time)}–{pretty(item.entry.end_time)}</span>
-        {item.entry.venue && <span className="inline-flex items-center gap-1"><MapPin className="h-3.5 w-3.5" />{item.entry.venue}</span>}
-        {item.entry.kind && <span className="capitalize">{item.entry.kind}</span>}
-      </p>
+        <div className="class-card-title"><h2>{item.course?.code ?? 'Course'}</h2><span className={`class-status${item.status === 'done' || item.status === 'current' ? ' accent' : ''}`}><i aria-hidden="true" />{item.status === 'current' ? 'Now' : item.status === 'next' ? 'Next' : item.status === 'done' ? 'Finished' : 'Later'}</span></div>
+        {item.course?.title && <p className="course-name">{item.course.title}</p>}
+        <div className="class-card-info"><Clock aria-hidden="true" /><span>{pretty(item.entry.start_time)} – {pretty(item.entry.end_time)}</span></div>
+        {item.entry.venue && <div className="class-card-info"><MapPin aria-hidden="true" /><span>{item.entry.venue}</span></div>}
+        {item.entry.kind && <p className="class-card-info capitalize">{item.entry.kind}</p>}
       <button ref={attendRef} type="button" onClick={() => { if (!tourPin) void attendance.toggle(item.entry.id); }}
         aria-pressed={attended(item.entry.id)}
         disabled={Boolean(tourPin) || attendance.disabled || attendance.pending(item.entry.id)}
-        className="arctic-btn mt-4 w-full justify-center" style={attended(item.entry.id) ? {background:'var(--accent)',color:'var(--accent-ink)'} : undefined}>
-        {attended(item.entry.id) ? <><Check className="h-4 w-4" /> Attended · tap to undo</> : 'Mark attended'}
+        className="arctic-btn attendance-cta" style={attended(item.entry.id) ? {background:'var(--accent)',color:'var(--accent-ink)'} : undefined}>
+        {attended(item.entry.id) ? <><Check className="h-4 w-4" /> Attended · tap to undo</> : <><Play aria-hidden="true" /> Mark attended</>}
       </button>
       {attendance.pending(item.entry.id) && <p role="status" className="mt-2 text-xs">Waiting to sync</p>}
       {attendance.message && <p role="status" className="mt-2 text-xs">{attendance.message}</p>}
-      <Link href="/calendar" className="arctic-btn mt-2 w-full justify-center">Open in Calendar <ArrowRight className="h-4 w-4" /></Link>
+      <Link href="/calendar" className="class-calendar-link">Open in Calendar <ArrowRight className="h-4 w-4" /></Link>
       </div>
     </>
   );
   return (
     <section className="panorama" aria-label="Today's classes">
       <div className="pin-stage" ref={stageRef}>
-        <svg className="pin-trail" viewBox="0 0 800 200" preserveAspectRatio="none" aria-hidden="true"><path d="M0 150C140 150 180 100 300 90S550 85 800 40" fill="none" stroke="rgba(205,229,240,.5)" strokeWidth="1" /></svg>
+        <svg className="pin-trail" viewBox="0 0 800 200" preserveAspectRatio="none" aria-hidden="true"><path className="path-base" d="M0 150C140 150 180 100 300 90S550 85 800 40" pathLength="100" /><path className="path-lit" d="M0 150C140 150 180 100 300 90S550 85 800 40" pathLength="100" strokeDasharray={`${dayPercent} 100`} /></svg>
         {state === 'loading' && <p role="status" className="stage-note"><Loader2 className="inline h-4 w-4 animate-spin" /> Loading today&apos;s classes…</p>}
         {state === 'error' && <p role="status" className="stage-note">Today&apos;s classes could not be loaded right now.</p>}
         {state === 'ready' && classes.length === 0 && <p className="stage-note">No classes today. Tap a class. Make it yours.</p>}
@@ -236,7 +233,7 @@ export function TodayClasses({ timezone, onContext }: { timezone: string; headin
               style={{ '--pin-x': `${x}%`, '--pin-y': `${y}px` } as React.CSSProperties}
               aria-expanded={isSel} aria-controls={isSel && !compact ? 'arctic-pin-detail' : undefined}
               aria-label={`${item.course?.code ?? 'Course'}, ${pretty(item.entry.start_time)} to ${pretty(item.entry.end_time)}${item.entry.venue ? `, ${item.entry.venue}` : ''}${attended(item.entry.id) ? ', attended' : ''}. View details`}>
-              {attended(item.entry.id) && <Check className="h-4 w-4" aria-hidden="true" />}
+              {attended(item.entry.id) ? <Check aria-hidden="true" /> : <MapPin aria-hidden="true" />}
               <span><strong>{item.course?.code ?? 'Course'}</strong>
               <small>{attended(item.entry.id) ? 'Attended' : pretty(item.entry.start_time).replace(':00','')}</small></span>
             </button>
@@ -247,7 +244,7 @@ export function TodayClasses({ timezone, onContext }: { timezone: string; headin
             {detailBody(selected)}
           </article>
         )}
-        {classes.length > 0 && <p className="stage-note">Tap a class. Make it yours.</p>}
+        {classes.length > 0 && <p className="stage-note"><Leaf aria-hidden="true" />Tap a class. Make it yours.</p>}
       </div>
       {selected && compact && tourPin && <div className="class-sheet" aria-hidden="true">{detailBody(selected)}</div>}
       {selected && compact && !tourPin && <Dialog.Root open onOpenChange={open => { if (!open) close(); }}>

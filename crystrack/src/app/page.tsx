@@ -367,13 +367,13 @@ export default function DashboardPage() {
           <p className="greeting">Today, as it is.</p>
           <h1>{dateLabel}{dateObj && <span>{dateObj.getUTCFullYear()}</span>}</h1>
           <div className="day-context">
-            <span>{classCtx ? `${classCtx.classes.length} class${classCtx.classes.length === 1 ? '' : 'es'}` : 'Classes loading'}</span><span aria-hidden="true">·</span>
-            <span>{openTasks} open task{openTasks === 1 ? '' : 's'}</span><span aria-hidden="true">·</span>
+            <span>{classCtx ? `${classCtx.classes.length} class${classCtx.classes.length === 1 ? '' : 'es'}` : 'Classes loading'}</span><i className="context-dot" aria-hidden="true" />
+            <span>{openTasks} open task{openTasks === 1 ? '' : 's'}</span><i className="context-dot" aria-hidden="true" />
             {urgentAssignments ? <Link href="/assignments">{urgentAssignments} assignment{urgentAssignments === 1 ? '' : 's'} due</Link> : <span>A little space to focus</span>}
           </div>
           <div className="mini-actions">
-            <button type="button" className="arctic-btn" onClick={() => setTourOpen(true)}>▷ Play tour</button>
-            <span className="self-center text-xs" style={{color:'var(--scene-muted)'}}>• Your day, at your pace</span>
+            <button type="button" className="arctic-btn" onClick={() => setTourOpen(true)}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"><path d="m9 5 11 7-11 7Z" /></svg> Play tour</button>
+            <span className="live-label"><i aria-hidden="true" />Your day, at your pace</span>
           </div>
           {tourOpen && <ArcticTour onStop={() => setTourOpen(false)} />}
         </div>
@@ -381,30 +381,29 @@ export default function DashboardPage() {
         <TodayClasses key={user?.id} timezone={dayContext?.timezone || environment.timezone || 'UTC'} onContext={setClassCtx} />
 
         <section className="overview-panel" aria-label="Life overview">
-          <h2>Life overview</h2>
-          <p className="text-xs" style={{color:'var(--muted)'}}>{weekLabel}</p>
+          <div className="overview-heading"><h2>Life overview</h2><p>{weekLabel}</p></div>
           {!wealthSummary ? <p role="status" className="mt-4 text-sm" style={{color:'var(--muted)'}}>You’re offline and there’s no saved Wealth copy yet. Balances will appear when the connection returns.</p> : <>
           <div className="kpi-primary">
-            <p className="text-xs" style={{color:'var(--muted)'}}>Spendable balance</p>
-            <p className="mt-1 text-4xl font-medium tabular-nums tracking-tight"><MoneyAmount amount={wealthSummary.safeToSpend} currency={currency} rate={rate?.usdNgn} inspect={false} /></p>
-            <div className="mt-3 flex items-end justify-between gap-3">
-              <div><p className="text-xs" style={{color:'var(--muted)'}}>Last 7 days</p>
-              <p className="text-xs font-medium">{recent ? <><MoneyAmount amount={recent.spent} currency={currency} rate={rate?.usdNgn} inspect={false} /> spent</> : 'Full week unavailable'}</p></div>
+            <span className="kpi-label">Spendable balance</span>
+            <p className="balance-value"><MoneyAmount amount={wealthSummary.safeToSpend} currency={currency} rate={rate?.usdNgn} inspect={false} /></p>
+            <div className="kpi-trend">
+              <div><span className="kpi-caption">Last 7 days</span>
+              <p className="kpi-detail">{recent ? <><MoneyAmount amount={recent.spent} currency={currency} rate={rate?.usdNgn} inspect={false} /> spent</> : 'Full week unavailable'}</p></div>
               {recent && <svg width="86" height="26" viewBox="0 0 86 26" role="img" aria-label="Daily available balance over the last seven days"><polyline fill="none" stroke="var(--accent)" strokeWidth="1.5" points={recent.points} /></svg>}
             </div>
           </div>
           <div className="kpi-secondary">
-            <div><p className="text-sm">Tasks completed</p><p className="text-xs" style={{color:'var(--muted)'}}>{openTasks} remaining</p></div>
-            <p className="text-2xl font-medium tabular-nums">{completedTasks}<span className="text-xs" style={{color:'var(--muted)'}}> /{progress.total}</span></p>
+            <div className="kpi-copy"><p className="kpi-label">Tasks completed</p><p className="kpi-detail">{openTasks} remaining</p></div>
+            <p className="stat-value">{completedTasks}<small>/ {progress.total}</small></p>
             <div className="progress" style={{gridColumn:'1 / -1'}} role="progressbar" aria-valuenow={progress.percent} aria-valuemin={0} aria-valuemax={100} aria-label="Task completion"><i style={{width:`${progress.percent}%`}} /></div>
           </div>
           <div className="kpi-secondary">
-            <div><p className="text-sm">Assignments due</p><p className="text-xs" style={{color:'var(--muted)'}}>{overdueCount} overdue · {watchlist === null ? 'Watchlist unavailable' : `${watchlist} on Watchlist`}</p></div>
-            <div className="text-right"><p className="text-2xl font-medium tabular-nums">{dueThisWeek}</p><p className="text-xs" style={{color:'var(--muted)'}}>this week</p></div>
+            <div className="kpi-copy"><p className="kpi-label">Assignments due</p><p className="kpi-detail">{overdueCount} overdue · {watchlist === null ? 'Watchlist unavailable' : `${watchlist} on Watchlist`}</p></div>
+            <div className="stat-value assignment-count">{dueThisWeek}<small>this week</small></div>
           </div>
           <div className="kpi-secondary">
-            <div><p className="text-sm">Set aside</p><p className="text-xs" style={{color:'var(--muted)'}}>{(wealth.targets || []).length} savings goal{(wealth.targets || []).length === 1 ? '' : 's'}</p></div>
-            <strong className="text-xl font-medium tabular-nums">{totalSavings === undefined ? '—' : <MoneyAmount amount={totalSavings} currency={currency} rate={rate?.usdNgn} inspect={false} />}</strong>
+            <div className="kpi-copy"><p className="kpi-label">Set aside</p><p className="kpi-detail">{(wealth.targets || []).length} savings goal{(wealth.targets || []).length === 1 ? '' : 's'}</p></div>
+            <strong className="stat-value balance-value">{totalSavings === undefined ? '—' : <MoneyAmount amount={totalSavings} currency={currency} rate={rate?.usdNgn} inspect={false} />}</strong>
           </div>
           </>}
           <div className="overview-foot">
