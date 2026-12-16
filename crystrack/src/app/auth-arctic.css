@@ -15,7 +15,7 @@
 }
 .auth-environment__image {
   position: absolute;
-  z-index: -2;
+  z-index: 0;
   inset: 0;
   width: 100%;
   height: 100%;
@@ -25,7 +25,7 @@
 }
 .auth-environment__shade {
   position: absolute;
-  z-index: -1;
+  z-index: 1;
   inset: 0;
   pointer-events: none;
   background:
@@ -34,7 +34,7 @@
 }
 .auth-environment__content {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   width: min(100%, 440px);
   margin: auto;
 }
