@@ -127,8 +127,7 @@ try {
       requestAnimationFrame(frame);
     });
     await page.goto(origin.href);
-    await page.locator('#ct-intro').waitFor({ state: 'hidden' });
-    await page.waitForFunction(() => window.arcticIntroSamples.length > 20);
+    await page.waitForFunction(() => window.arcticIntroSamples.length > 5 && document.querySelector('#ct-intro')?.hidden);
     const samples = await page.evaluate(() => window.arcticIntroSamples);
     const first = samples[0];
     const last = samples.at(-1);

@@ -8,6 +8,15 @@ interface ArcticIntroProps {
   reducedMotion: boolean;
 }
 
+const HOLD_MS = 280;
+const TRAVEL_MS = 920;
+const APERTURE_OFFSET_MS = 50;
+
+function easeInOut(progress: number, power: number) {
+  const time = Math.max(0, Math.min(1, progress));
+  return time < 0.5 ? (2 * time) ** power / 2 : 1 - (2 - 2 * time) ** power / 2;
+}
+
 export function ArcticIntro({ contentRef, markRef, reducedMotion }: ArcticIntroProps) {
   const overlayRef = useRef<HTMLDivElement>(null);
   const logoRef = useRef<HTMLImageElement>(null);
@@ -28,13 +37,13 @@ export function ArcticIntro({ contentRef, markRef, reducedMotion }: ArcticIntroP
     }
 
     let finished = false;
-    let timeline: { kill: () => void } | undefined;
+    let animationFrame = 0;
     const wasInert = content.inert;
     const finish = () => {
       if (finished) return;
       finished = true;
       clearTimeout(readinessDeadline);
-      timeline?.kill();
+      cancelAnimationFrame(animationFrame);
       overlay.hidden = true;
       logo.style.visibility = 'hidden';
       content.inert = wasInert;
@@ -53,7 +62,7 @@ export function ArcticIntro({ contentRef, markRef, reducedMotion }: ArcticIntroP
     window.addEventListener('resize', interrupt);
     media.addEventListener('change', interrupt);
 
-    void Promise.all([import('gsap'), logo.decode()]).then(([{ gsap }]) => {
+    void logo.decode().then(() => {
       if (finished) return;
       clearTimeout(readinessDeadline);
       const source = logo.getBoundingClientRect();
@@ -63,21 +72,28 @@ export function ArcticIntro({ contentRef, markRef, reducedMotion }: ArcticIntroP
         return;
       }
       played.current = true;
+      const centerX = innerWidth / 2;
+      const centerY = innerHeight / 2;
       const x = destination.left + destination.width / 2;
       const y = destination.top + destination.height / 2;
       const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y)) + 12;
-      const frame = { x: innerWidth / 2, y: innerHeight / 2, scale: 1, radius: 0 };
-      const paint = () => {
-        logo.style.transform = `translate(-50%, -50%) translate(${frame.x - innerWidth / 2}px, ${frame.y - innerHeight / 2}px) scale(${frame.scale})`;
-        mask.style.setProperty('--rx', `${frame.x}px`);
-        mask.style.setProperty('--ry', `${frame.y}px`);
-        mask.style.setProperty('--rr', `${frame.radius}px`);
+      const scale = destination.width / source.width;
+      const start = performance.now();
+      const paint = (now: number) => {
+        const elapsed = now - start - HOLD_MS;
+        const travel = easeInOut(elapsed / TRAVEL_MS, 4);
+        const aperture = easeInOut((elapsed - APERTURE_OFFSET_MS) / TRAVEL_MS, 3);
+        const dx = (x - centerX) * travel;
+        const dy = (y - centerY) * travel;
+        logo.style.transform = `translate(-50%, -50%) translate(${dx}px, ${dy}px) scale(${1 + (scale - 1) * travel})`;
+        mask.style.setProperty('--rx', `${centerX + dx}px`);
+        mask.style.setProperty('--ry', `${centerY + dy}px`);
+        mask.style.setProperty('--rr', `${radius * aperture}px`);
+        if (elapsed >= TRAVEL_MS + APERTURE_OFFSET_MS) finish();
+        else animationFrame = requestAnimationFrame(paint);
       };
-      paint();
       logo.style.visibility = 'visible';
-      timeline = gsap.timeline({ delay: 0.28, onComplete: finish })
-        .to(frame, { x, y, scale: destination.width / source.width, duration: 0.92, ease: 'power3.inOut', onUpdate: paint }, 0)
-        .to(frame, { radius, duration: 0.92, ease: 'power2.inOut', onUpdate: paint }, 0.05);
+      animationFrame = requestAnimationFrame(paint);
     }).catch(interrupt);
     return finish;
   }, [contentRef, markRef, reducedMotion]);

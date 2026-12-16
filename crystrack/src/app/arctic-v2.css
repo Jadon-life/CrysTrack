@@ -132,6 +132,47 @@ option{background:#14232c;color:var(--text)}
 .page-head .proto-eyebrow{display:block}
 .page-head h1{font-family:var(--font-instrument-serif),'Instrument Serif',Georgia,serif;font-size:clamp(38px,4vw,58px);font-weight:400;line-height:1.45;margin:7px 0;letter-spacing:normal}
 .page-head p{font-size:14px;color:var(--scene-muted)}
+.assignment-toolbar{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.assignment-add{order:2;white-space:nowrap}
+.assignment-views{display:flex;gap:4px;padding:4px;border:1px solid var(--line);border-radius:16px;background:rgba(10,22,29,.48);min-width:0;overflow:auto}
+.assignment-views button{min-height:44px;white-space:nowrap;padding:0 13px;border-radius:12px;color:var(--muted);font-size:13px}
+.assignment-views button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink)}
+.assignment-views small{margin-left:7px;opacity:.75;font-size:11px}
+.assignment-deadline-panel{padding:22px 24px 16px;border:1px solid var(--line);border-radius:20px;background:var(--surface);backdrop-filter:blur(26px)}
+.assignment-deadline-overview{display:flex;justify-content:space-between;gap:18px;align-items:center;padding-bottom:20px;border-bottom:1px solid var(--line)}
+.assignment-deadline-date{margin:7px 0 8px;font-size:36px;line-height:1.12;letter-spacing:-.045em}
+.assignment-deadline-detail,.assignment-deadline-counts,.assignment-week p{color:var(--muted);font-size:13px}
+.assignment-deadline-counts{display:grid;gap:7px;text-align:right}
+.assignment-deadline-counts strong{color:var(--text);font-weight:500;font-size:16px}
+.assignment-week{padding-top:16px}
+.assignment-week p{margin-top:4px}
+.assignment-horizon{display:flex;justify-content:space-between;gap:7px;overflow-x:auto;margin:0;padding:12px 0 2px;list-style:none;scroll-snap-type:x proximity}
+.assignment-horizon li{flex:1 0 56px;scroll-snap-align:start}
+.assignment-horizon button{display:grid;align-content:center;justify-items:center;gap:2px;width:100%;min-height:73px;border:1px solid transparent;border-radius:12px;color:var(--muted);font-size:12px}
+.assignment-horizon button[aria-current=date]{border-color:var(--line)}
+.assignment-horizon button:hover{background:var(--surface-2)}
+.assignment-horizon button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink)}
+.assignment-horizon strong{font-weight:450;color:var(--text);font-size:25px;letter-spacing:-.035em}
+.assignment-horizon button[aria-pressed=true] strong{color:inherit}
+.assignment-horizon-dots{display:flex;gap:3px;min-height:4px}
+.assignment-horizon-dots i{width:4px;height:4px;border-radius:50%;background:currentColor}
+.assignment-board{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-items:start}
+.assignment-board.has-watchlist{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}
+.assignment-due-list{grid-row:1;grid-column:1;min-width:0}
+.assignment-due-list>h2{margin:4px 0 14px}
+.assignment-extra{padding:8px 16px;border:1px solid var(--line);border-radius:13px;background:var(--surface);color:var(--text)}
+.assignment-extra summary{padding:6px 0;width:fit-content;cursor:pointer;font-size:13px}
+@media(max-width:760px){
+ .assignment-toolbar{align-items:flex-end;flex-direction:column}
+ .assignment-add{order:0}
+ .assignment-views{width:100%}
+ .assignment-views button{padding:0 8px}
+ .assignment-deadline-panel{padding:17px 15px 13px}
+ .assignment-deadline-overview{display:grid;gap:15px}
+ .assignment-deadline-date{font-size:30px}
+ .assignment-deadline-counts{display:flex;justify-content:space-between;text-align:left}
+ .assignment-board.has-watchlist{grid-template-columns:minmax(0,1fr)}
+}
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:20px;backdrop-filter:blur(26px);box-shadow:inset 0 1px 0 var(--inner);padding:22px;color:var(--text)}
 .panel h2{font-size:17px;font-weight:550}
 .panel .sub{font-size:12px;color:var(--muted);margin-top:3px}
@@ -204,7 +245,11 @@ a:focus-visible,summary:focus-visible,button:focus-visible,input:focus-visible,s
 @media(max-width:760px){.arctic-scene img{object-position:50% 50%}}
 @media(max-width:760px){
   .arctic-profile>span:last-child{display:none}
-  .arctic-profile{padding:5px}
+ .arctic-topbar{padding-top:12px}
+ .arctic-profile{height:44px;padding:3px}
+ .arctic-topbar .dump-command{height:52px}
+ .arctic-main{padding-top:12px}
+ .page-head h1{letter-spacing:-.035em}
   .proto-segmented button{padding:0 13px}
 }
 .panel input{background:var(--surface-2)!important}

@@ -112,17 +112,25 @@ export function demoRead(pathname: string, search = new URLSearchParams()): unkn
   if (pathname === '/api/tasks') return tasks;
   if (pathname === '/api/goals') return goals;
   if (pathname === '/api/assignments') { const items=[
-    {id:'00000000-0000-4000-8000-000000000061',user_id:DEMO_USER.id,title:'Example lab report',description:'DEMO-201',course_code:'DEMO-201',deadline:'2026-12-19T23:00:00Z',status:'pending',priority:'medium',computed_status:'due_soon',completed_at:null,created_at:DEMO_USER.created_at},
-    {id:'00000000-0000-4000-8000-000000000062',user_id:DEMO_USER.id,title:'Example problem set',description:'DEMO-102',course_code:'DEMO-102',deadline:'2026-12-22T23:00:00Z',status:'pending',priority:'medium',computed_status:'upcoming',completed_at:null,created_at:DEMO_USER.created_at},
-    {id:'00000000-0000-4000-8000-000000000063',user_id:DEMO_USER.id,title:'Example test (next week)',description:'DEMO-101 · Watchlist — no firm date',course_code:'DEMO-101',deadline:null,status:'pending',priority:'medium',computed_status:'watchlist',completed_at:null,created_at:DEMO_USER.created_at}];
-    return search.has('page') ? {items,hasMore:false,page:0,timezone:'Africa/Lagos',now:'2026-12-16T13:08:00Z',counts:{due_soon:1,upcoming:1,watchlist:1},week:['2026-12-16','2026-12-17','2026-12-18','2026-12-19','2026-12-20','2026-12-21','2026-12-22'].map(day=>({day,count:day==='2026-12-19'||day==='2026-12-22'?1:0}))} : items; }
+    {id:'00000000-0000-4000-8000-000000000061',user_id:DEMO_USER.id,title:'Example lab report',description:null,category:'DEMO-201',course_code:'DEMO-201',deadline:'2026-12-19T12:00:00Z',status:'pending',priority:'medium',computed_status:'upcoming',completed_at:null,created_at:DEMO_USER.created_at},
+    {id:'00000000-0000-4000-8000-000000000062',user_id:DEMO_USER.id,title:'Example problem set',description:null,category:'DEMO-102',course_code:'DEMO-102',deadline:'2026-12-22T12:00:00Z',status:'pending',priority:'medium',computed_status:'upcoming',completed_at:null,created_at:DEMO_USER.created_at}];
+    if (!search.has('page')) return items;
+    const state = search.get('state');
+    const from = search.get('from');
+    const to = search.get('to');
+    const visible = items.filter(item => (!state || ['all', 'active', item.computed_status].includes(state)) &&
+      (!from || item.deadline.slice(0, 10) >= from) && (!to || item.deadline.slice(0, 10) <= to));
+    return {items:visible.slice(0, Number(search.get('limit') || 30)),hasMore:false,page:0,timezone:'Africa/Lagos',now:'2026-12-16T13:08:00Z',counts:{upcoming:items.length},week:['2026-12-16','2026-12-17','2026-12-18','2026-12-19','2026-12-20','2026-12-21','2026-12-22'].map(day=>({day,count:items.filter(item=>item.deadline.startsWith(day)).length}))}; }
   if (pathname === '/api/daily-records/context') return context;
   if (pathname === '/api/daily-records') return {context,snapshots:[]};
   if (/^\/api\/daily-notes\/\d{4}-\d{2}-\d{2}$/.test(pathname)) return {day_key:DEMO_DAY,body:'',revision:0,updated_at:null};
   if (pathname === '/api/wealth') return demoWealth;
   if (pathname === '/api/dumps' && search.get('view') === 'history') return {dumps:[{id:'00000000-0000-4000-8000-000000000020',raw_text:'example subscription 2k monthly. food budget 40k. example income 10k next week. i owe example friend 2k',created_at:DEMO_USER.created_at,items:demoDumpItems}],counts:{waiting:3,confirmed:1,dismissed:0}};
-  if (pathname === '/api/dumps') return {items:demoDumpItems.filter(i=>i.status!=='confirmed'),watchlist:[]};
-  if (pathname === '/api/calendar/feed') return {bills:[{id:'demo-bill-1',title:'Example subscription',day:'2026-12-21',amount:2000}],expected:[{id:'demo-exp-1',title:'Example income 10k',direction:'income',amount:10000,expectedOn:'2026-12-21T12:00:00Z',frequency:'one_off'}],tentative:[{id:'demo-tent-1',title:'Example test (DEMO-101)',day:'2026-12-23',type:'assignment'}],available:{bills:true,expected:true,tentative:true}};
+  if (pathname === '/api/dumps') return {items:demoDumpItems.filter(i=>i.status!=='confirmed'),watchlist:[{
+    id:'00000000-0000-4000-8000-000000000063',title:'Example test (next week)',course_code:'DEMO-101',
+    event_date:'2026-12-23',date_certainty:'tentative',status:'confirmed',created_record_type:'dump_item_watchlist',
+  }]};
+  if (pathname === '/api/calendar/feed') return {bills:[{id:'demo-bill-1',title:'Example subscription',day:'2026-12-21',amount:2000}],expected:[{id:'demo-exp-1',title:'Example income 10k',direction:'income',amount:10000,expectedOn:'2026-12-21T12:00:00Z',frequency:'one_off'}],tentative:[],available:{bills:true,expected:true,tentative:true}};
   if (pathname === '/api/courses') return demoCourses;
   if (pathname === '/api/attendance') return {records:[]};
   if (['/api/finance','/api/finance/entries','/api/finance/targets','/api/wealth/debts','/api/wealth/expected','/api/reminders'].includes(pathname)) return [];

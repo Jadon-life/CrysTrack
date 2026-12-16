@@ -62,7 +62,7 @@ export async function GET() {
         expectedOn: f.expected_on,
         frequency: f.frequency,
       })),
-      tentative: (tentative.data ?? []).map((t) => ({
+      tentative: (tentative.data ?? []).filter((t) => (t.final_type ?? t.proposed_type) !== 'assignment').map((t) => ({
         id: t.id,
         title: t.course_code ? `${t.title} (${t.course_code})` : t.title,
         day: t.event_date,

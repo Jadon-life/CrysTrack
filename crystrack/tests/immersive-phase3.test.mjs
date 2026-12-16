@@ -22,9 +22,11 @@ test('authenticated layout mounts Arctic shell with the required opening reveal'
   const shell = read('src/components/layout/arctic-shell.tsx');
   assert.match(shell, /<ArcticIntro contentRef=\{contentRef\} markRef=\{markRef\}/);
   const intro = read('src/components/layout/arctic-intro.tsx');
-  assert.match(intro, /delay: 0\.28/); // ~280ms hold
-  assert.match(intro, /duration: 0\.92, ease: 'power3\.inOut'/); // diagonal move
-  assert.match(intro, /duration: 0\.92, ease: 'power2\.inOut'/); // circular aperture
+  assert.match(intro, /const HOLD_MS = 280;/);
+  assert.match(intro, /const TRAVEL_MS = 920;/);
+  assert.match(intro, /const APERTURE_OFFSET_MS = 50;/);
+  assert.match(intro, /easeInOut\(elapsed \/ TRAVEL_MS, 4\)/); // power3.inOut
+  assert.match(intro, /easeInOut\(\(elapsed - APERTURE_OFFSET_MS\) \/ TRAVEL_MS, 3\)/); // power2.inOut
   assert.match(intro, /prefers-reduced-motion: reduce/);
   assert.match(intro, /ct-emblem\.webp/); // same mark as header/favicon
 });
