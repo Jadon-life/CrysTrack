@@ -157,7 +157,7 @@ try {
   if(route==='/auth'||route==='/auth/reset-password') assert.equal(await page.locator('input[type=password]').count(),0);
   signals.push(await page.evaluate(()=>window.__previewSignals));
  }
- // Exercise the real review dialog using read-only synthetic pending items.
+  // Exercise the real review dialog using read-only synthetic pending items.
  for(const viewport of [{width:1280,height:600},{width:390,height:600}]) {
   await page.setViewportSize(viewport);
   // A browser-only fixture simulates acknowledgement and subsequent reads;
@@ -193,20 +193,20 @@ try {
   assert.equal(await dialog.evaluate(el=>Boolean(el.closest('.arctic-topbar'))),false,'Review must escape header stacking context');
   assert.equal(await list.locator('.proto-dump-card').count(),3);
   assert.ok(await list.evaluate(el=>el.scrollHeight>el.clientHeight),'Long review list must overflow its independent scroll container');
-  const before=await footer.boundingBox();
-  assert.ok(before&&before.y>=0&&before.y+before.height<=viewport.height,'Confirm footer must stay within viewport');
+  const footerBefore=await footer.boundingBox();
+  assert.ok(footerBefore&&footerBefore.y>=0&&footerBefore.y+footerBefore.height<=viewport.height,'Confirm footer must stay within viewport');
   await list.hover();
   await page.mouse.wheel(0,800);
   await page.waitForFunction(()=>document.querySelector('.dump-review-list')?.scrollTop>0);
-  const after=await footer.boundingBox();
-  assert.ok(after&&Math.abs(before.y-after.y)<2,'Footer must not move while cards scroll');
+  const footerAfter=await footer.boundingBox();
+  assert.ok(footerAfter&&Math.abs(footerBefore.y-footerAfter.y)<2,'Footer must not move while cards scroll');
   assert.equal(await footer.evaluate(el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));}),true,'Dashboard must not cover the confirm button');
   await list.evaluate(el=>{el.scrollTop=0;});
   const amount=dialog.locator('input[id^="dump-amount-"]').first();
   await amount.fill('abc');
   await dialog.locator('button[aria-label^="Confirm "]').first().click();
   await dialog.getByRole('status').filter({hasText:'Enter a valid positive amount'}).waitFor();
-  // Failure must leave all items in the modal. Retry dismisses one only.
+  // A failed cancel leaves the item visible. Retrying dismisses only one item.
   const dismiss=dialog.locator('button[aria-label^="Dismiss "]').first();
   await dismiss.click();
   await dialog.getByRole('status').filter({hasText:'Cancellation unavailable. Retry.'}).waitFor();
@@ -220,43 +220,63 @@ try {
   assert.equal(remaining.length,0);
   assert.equal(new Set(dismissedIds).size,3);
   await pending.waitFor({state:'hidden'});
-  signals.push(await page.evaluate(()=>window.__previewSignals));
   await Promise.all([page.waitForResponse(response=>response.url()===origin+'/api/dumps'&&response.request().method()==='GET'),page.reload()]);
   await page.getByRole('heading',{name:'Life overview',exact:true}).waitFor();
   await pending.waitFor({state:'hidden'});
-  signals.push(await page.evaluate(()=>window.__previewSignals));
   await page.unroute(origin+'/api/dumps');
   await page.unroute(origin+'/api/dumps/cancel');
  }
+ console.log('PASS: desktop/mobile dump review scrolling, validation, acknowledged cancellation, retry and reload.');
+
+ // Desktop navigation must be hover-controlled, not pinned open by click focus.
  await page.setViewportSize({width:1280,height:900});
- console.log('PASS: desktop/mobile dump review scrolling, validation, acknowledged individual/batch cancellation, failure retry and reload with isolated fixture.');
-  await dialog.waitFor();
-  assert.equal(await dialog.evaluate(el=>Boolean(el.closest('.arctic-topbar'))),false,'Review must escape header stacking context');
-  assert.equal(await list.locator('.proto-dump-card').count(),3);
-  assert.ok(await list.evaluate(el=>el.scrollHeight>el.clientHeight),'Long review list must overflow its independent scroll container');
-  const before=await footer.boundingBox();
-  assert.ok(before&&before.y>=0&&before.y+before.height<=viewport.height,'Confirm footer must stay within viewport');
-  await list.hover();
-  await page.mouse.wheel(0,800);
-  await page.waitForFunction(()=>document.querySelector('.dump-review-list')?.scrollTop>0);
-  const after=await footer.boundingBox();
-  assert.ok(after&&Math.abs(before.y-after.y)<2,'Footer must not move while cards scroll');
-  assert.equal(await footer.evaluate(el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));}),true,'Dashboard must not cover the confirm button');
-  await list.evaluate(el=>{el.scrollTop=0;});
-  const amount=dialog.locator('input[id^="dump-amount-"]').first();
-  await amount.fill('abc');
-  await dialog.locator('button[aria-label^="Confirm "]').first().click();
-  await dialog.getByRole('status').filter({hasText:'Enter a valid positive amount'}).waitFor();
-  // Failure must leave all items in the modal. Retry dismisses one only.
-  const dismiss=dialog.locator('button[aria-label^="Dismiss "]').first();
-  await dismiss.click();
-  await dialog.getByRole('status').filter({hasText:'Cancellation unavailable. Retry.'}).waitFor();
-  assert.equal(await list.locator('.proto-dump-card').count(),3);
-  await dismiss.click();
-  await dialog.getByRole('button',{name:'Confirm all (2)',exact:true}).waitFor();
-  assert.equal(remaining.length,2);
-  if(viewport.width>760) await page.keyboard.press('Escape');
-  else await dialog.getByRole('button',{name:'Cancel dump',exact:true}).click();
+ await page.goto(origin+'/');
+ await page.getByRole('heading',{name:'Life overview',exact:true}).waitFor();
+ await page.locator('#ct-intro').waitFor({state:'hidden'});
+ const rail=page.getByRole('navigation',{name:'Main navigation'});
+ const waitRailWidth=width=>page.waitForFunction(expected=>Math.abs(document.querySelector('.arctic-rail').getBoundingClientRect().width-expected)<1,width);
+ await page.mouse.move(1100,850);
+ await waitRailWidth(60);
+ await rail.hover();
+ await waitRailWidth(178);
+ await rail.getByRole('link',{name:'Tasks',exact:true}).click();
+ await page.waitForURL(origin+'/tasks');
+ await page.getByRole('heading',{name:'Your tasks',exact:true}).waitFor();
+ await waitRailWidth(178);
+ await page.mouse.move(1100,850);
+ await waitRailWidth(60);
+ assert.equal(await rail.getByRole('link',{name:'Tasks',exact:true}).getAttribute('aria-current'),'page');
+ assert.equal(await rail.locator('.arctic-rail-selection').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(67, 94, 107)');
+ assert.equal(await page.locator('.arctic-avatar').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(67, 94, 107)');
+ const selectedFilter=page.locator('.filter-pills button[aria-pressed=true]').first();
+ await selectedFilter.waitFor();
+ assert.equal(await selectedFilter.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(67, 94, 107)');
+ await page.keyboard.press('Tab');
+ await rail.getByRole('link',{name:'Assignments',exact:true}).focus();
+ await waitRailWidth(178);
+ console.log('PASS: desktop rail collapses after pointer exit, selected state remains, keyboard focus remains accessible.');
+
+ // The restricted Preview must show the same Arctic brand and forest scene,
+ // without creating a real Supabase client or exposing live auth controls.
+ await page.goto(origin+'/auth');
+ await page.getByRole('heading',{name:/Explore/}).waitFor();
+ await page.locator('.auth-environment').waitFor();
+ await page.locator('.auth-brand').waitFor();
+ const authEmblem=page.locator('.auth-brand__mark img');
+ const authForest=page.locator('.auth-environment__image');
+ assert.equal(await authEmblem.getAttribute('src'),'/arctic/ct-emblem.webp');
+ assert.ok(await authEmblem.evaluate(img=>img.complete&&img.naturalWidth>0),'Approved CrysTrack emblem must load on auth');
+ assert.ok(await authForest.evaluate(img=>img.complete&&img.naturalWidth>0),'Approved Arctic forest background must load on auth');
+ assert.equal(await page.locator('.auth-card').count(),1);
+ assert.equal(await page.locator('input[type=password]').count(),0,'Synthetic auth preview must never expose real sign-in');
+ await page.screenshot({path:path.join(root,'.preview-test/auth-arctic-desktop.png'),fullPage:true});
+ await page.goto(origin+'/auth/reset-password');
+ await page.getByRole('heading',{name:'Password recovery',exact:true}).waitFor();
+ await page.locator('.auth-brand__mark img').waitFor();
+ assert.ok(await page.locator('.auth-environment__image').evaluate(img=>img.complete&&img.naturalWidth>0));
+ await page.screenshot({path:path.join(root,'.preview-test/auth-recovery-arctic-desktop.png'),fullPage:true});
+ console.log('PASS: authentication and recovery use the approved emblem, forest scene and Arctic glass preview without live Auth.');
+
  await page.goto(origin+'/settings');
  await page.getByText('Synthetic read-only demo',{exact:false}).first().waitFor();
  const reminderSwitch=page.getByRole('switch',{name:'Class reminders',exact:true});
