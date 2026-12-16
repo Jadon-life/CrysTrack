@@ -302,7 +302,7 @@ export default function SettingsPage() {
   const setDefaultChannel = (_value: string) => setPrefs((current: any) => ({ ...current, default_reminder_channels: ['push'] }));
 
   return (
-    <div className="space-y-6">
+    <div className="arctic-secondary arctic-settings space-y-6">
       <div className="page-head">
         <span className="proto-eyebrow">Make room for your way</span>
         <h1>Settings.</h1>
@@ -310,17 +310,17 @@ export default function SettingsPage() {
       </div>
       {status && <div className="rounded-xl border border-[var(--theme-border)] bg-black/20 px-4 py-3 text-sm text-white">{status}</div>}
 
-      <section className="panel" aria-label="A familiar face">
+      <section className="panel arctic-profile-settings" aria-label="A familiar face">
         <h2>A familiar face</h2>
         <p className="sub">What should CrysTrack call you?</p>
-        <div className="mt-5 flex items-end gap-3">
-          <span aria-hidden="true" className="grid h-[52px] w-[52px] shrink-0 place-items-center rounded-2xl border text-xl" style={{borderColor:'var(--line)',fontFamily:'var(--font-instrument-serif),Georgia,serif'}}>{String(profile?.display_name || 'there').slice(0,1).toUpperCase()}</span>
+        <div className="profile-line mt-5 flex items-end gap-3">
+          <span aria-hidden="true" className="profile-initial grid shrink-0 place-items-center border" style={{borderColor:'var(--line)',fontFamily:'var(--font-instrument-serif),Georgia,serif'}}>{String(profile?.display_name || 'there').slice(0,1).toUpperCase()}</span>
           <label className="min-w-0 flex-1">
             <span className="sub block">Your name</span>
             <input value={profile?.display_name || ''} onChange={(e) => setProfile((c: any) => ({ ...(c || {}), display_name: e.target.value }))}
-              className="mt-1 min-h-[52px] w-full rounded-2xl border bg-transparent px-4 text-[15px]" style={{borderColor:'var(--line)'}} aria-label="Your name" />
+              className="profile-name-input mt-1 w-full border bg-transparent px-3 text-[15px]" style={{borderColor:'var(--line)'}} aria-label="Your name" />
           </label>
-          <button type="button" onClick={() => void saveProfile()} className="min-h-[52px] shrink-0 rounded-2xl px-5 text-sm font-semibold" style={{background:'var(--accent)',color:'var(--accent-ink)'}}>Save</button>
+          <button type="button" onClick={() => void saveProfile()} className="profile-save min-h-11 shrink-0 px-4 text-sm font-medium" style={{background:'var(--accent)',color:'var(--accent-ink)'}}>Save</button>
         </div>
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t pt-6" style={{borderColor:'var(--line)'}}>
           <div><h3 className="text-[15px] font-semibold">Currency</h3><p className="sub">Choose how amounts are displayed.</p></div>

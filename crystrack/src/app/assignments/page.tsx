@@ -192,7 +192,7 @@ export default function AssignmentsPage() {
   const submittedCount = data ? (data.counts.completed_on_time ?? 0) + (data.counts.finished_late ?? 0) + (data.counts.completion_unknown ?? 0) : null;
   const watchCount = watchlist?.length ?? null;
   return (
-    <div className="arctic-assignments space-y-4">
+    <div className="arctic-secondary arctic-assignments space-y-4">
       <header className="page-head">
         <span className="proto-eyebrow">Keep the important dates</span>
         <h1>Assignments, honest dates.</h1>

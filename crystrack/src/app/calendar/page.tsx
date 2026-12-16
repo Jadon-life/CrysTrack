@@ -179,14 +179,14 @@ export default function CalendarPage() {
 
   return (
     <Dialog.Root open={sheetOpen} onOpenChange={setSheetOpen}>
-    <div className="space-y-6">
+    <div className="arctic-secondary arctic-calendar space-y-6">
       <header className="page-head">
         <span className="proto-eyebrow">A clearer view</span>
         <h1>Calendar, with the timetable.</h1>
         <p>Classes, deadlines and dated tasks, together. Nothing guessed.</p>
       </header>
-      <Reveal><div className="grid lg:grid-cols-[minmax(0,1fr)_340px] gap-4 items-start">
-        <GlassCard padding="md" depth="substantial" className="calendar-glass calendar-glass--grid">
+      <Reveal><div className="arctic-calendar-layout">
+        <GlassCard padding="md" depth="substantial" className="calendar-glass calendar-glass--grid arctic-calendar-panel">
           <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-2xl font-medium tracking-tight text-white" aria-live="polite">{monthLabel}</h2>
             <div className="flex gap-2">
@@ -198,7 +198,7 @@ export default function CalendarPage() {
               <button type="button" aria-label="Next month" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))} className="arctic-btn !min-w-11 !p-2 justify-center"><ChevronRight className="h-4 w-4" /></button>
             </div>
           </div>
-          <div className="grid grid-cols-7 gap-1">
+          <div className="arctic-calendar-grid grid grid-cols-7">
             {weekdayNames.map((day) => (
               <div
                 key={day}
@@ -233,11 +233,12 @@ export default function CalendarPage() {
                     onClick={() => { setSelected(key); setHovered(null); }}
                     className={cn(
                       'calendar-day proto-cal-day flex min-h-16 w-full flex-col items-center justify-center border px-1 py-2 text-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7] sm:min-h-20',
-                      active ? 'is-selected border-[var(--theme-primary)] bg-white/10' : 'border-white/[0.07] bg-black/10 hover:bg-white/[0.04]',
-                      !inMonth && 'opacity-75',
+                      active ? 'is-selected' : '',
+                      today && 'is-today',
+                      !inMonth && 'is-outside',
                     )}
                   >
-                    <span className={cn('grid h-8 w-8 place-items-center text-sm font-bold', today ? 'rounded-full bg-gradient-to-br from-[#A9E4F7] to-[#4DB6D6] text-[#0B2A3D]' : 'text-white/90')}>{date.getDate()}</span>
+                    <span className="arctic-calendar-number">{date.getDate()}</span>
                     <span className="proto-density" aria-hidden="true">
                       {groups.slice(0, 4).map((group) => <i key={group.type} className={group.tone} />)}
                     </span>
@@ -264,8 +265,8 @@ export default function CalendarPage() {
             })}
           </div>
         </GlassCard>
-        <GlassCard padding="md" depth="substantial" className="calendar-glass h-fit lg:sticky lg:top-24">
-          <h2 className="text-sm font-semibold text-white">
+        <GlassCard padding="md" depth="substantial" className="calendar-glass arctic-agenda-panel h-fit">
+          <h2 className="agenda-date">
             {selectedDate.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}
           </h2>
           <p className="mt-1 text-xs text-[var(--theme-text-muted)]">
@@ -279,9 +280,9 @@ export default function CalendarPage() {
               </p>
             </div>
           ) : (
-            <div className="mt-4 space-y-2">
+            <div className="arctic-agenda mt-4">
               {groupsForSelected.map((category) => (
-                <details key={selected + '-' + category.type} open className="calendar-day-details overflow-hidden rounded-xl border border-white/10 bg-black/10">
+                <details key={selected + '-' + category.type} open className="calendar-day-details arctic-agenda-section">
                   <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 px-3 py-3 text-sm font-medium text-white hover:bg-white/[0.05] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7] [&::-webkit-details-marker]:hidden">
                     <span className={cn('h-2 w-2 shrink-0 rounded-full', category.tone)} aria-hidden="true" />
                     <span className="min-w-0 flex-1">{category.label}</span>
@@ -290,7 +291,7 @@ export default function CalendarPage() {
                   </summary>
                   <div className="space-y-2 border-t border-white/10 p-2">
                     {category.events.map((event, index) => (
-                      <p key={event.type + index} className="calendar-event-glass rounded-lg border border-white/[0.06] p-3 text-sm text-white">
+                      <p key={event.type + index} className="calendar-event-glass arctic-agenda-event">
                         {event.title}
                       </p>
                     ))}

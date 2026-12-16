@@ -292,7 +292,7 @@ export default function WealthPage() {
   const flowLabel = { expense: 'Spending', income: 'Income', saving: 'Savings' }[flowTab];
   const flowRange = `${new Date(`${barDays[0].key}T12:00:00Z`).toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'})} – ${new Date(`${anchorDay}T12:00:00Z`).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})}`;
   return (
-    <div className="space-y-4 pb-8">
+    <div className="arctic-secondary arctic-wealth space-y-4 pb-8">
       <div className="page-head">
         <span className="proto-eyebrow">Know where it goes</span>
         <h1>Money, counted.</h1>
@@ -301,49 +301,49 @@ export default function WealthPage() {
 
       {summary && (
       <div className="ref-grid ref-grid--wealth">
-        <section className="panel" aria-label="Spendable balance">
+        <section className="panel arctic-balance-panel" aria-label="Available balance">
           <div className="flex items-start justify-between gap-3">
-            <p className="proto-eyebrow">Spendable balance</p>
+            <p className="proto-eyebrow">Available balance</p>
             <div className="proto-segmented" aria-label="Wealth display currency">
               <button type="button" onClick={() => setCurrency('NGN')} aria-pressed={currency==='NGN'} className={currency === 'NGN' ? 'is-active' : ''}>₦</button>
               <button type="button" onClick={() => setCurrency('USD')} aria-pressed={currency==='USD'} className={currency === 'USD' ? 'is-active' : ''}>$</button>
             </div>
           </div>
-          <p className="big-num mt-4"><MoneyAmount amount={summary.availableBalance || 0} currency={currency} rate={rate?.usdNgn} mode="summary" /></p>
-          <p className="sub mt-2">{new Date(`${anchorDay}T12:00:00Z`).toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'})} · {currency}</p>
+          <p className="wealth-balance"><MoneyAmount amount={summary.availableBalance || 0} currency={currency} rate={rate?.usdNgn} mode="summary" /></p>
+          <p className="balance-date sub">{new Date(`${anchorDay}T12:00:00Z`).toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'})} · {currency}</p>
           <p className="mt-5 text-sm"><span style={{color:'var(--muted)'}}>Safe to spend</span>&nbsp; <strong className="tabular-nums">{money(summary.safeToSpend || 0)}</strong></p>
           <p className="sub">After bills, expected spending &amp; due debt</p>
-          <div className="mt-6 flex flex-wrap gap-3">
+          <div className="wealth-actions">
             <button type="button" onClick={() => openEntry('income')} className="flex min-h-[52px] flex-1 items-center justify-center gap-2 rounded-2xl text-sm font-semibold" style={{background:'var(--accent)',color:'var(--accent-ink)'}}><Plus className="w-4 h-4" /> Add money</button>
             <button type="button" className="arctic-btn min-h-[52px]" onClick={() => openEntry('expense')}>Spent</button>
             <button type="button" className="arctic-btn min-h-[52px]" onClick={() => openEntry('saving')}>Save</button>
           </div>
-          <div className="mt-6 flex items-center justify-between border-t pt-5 text-sm" style={{borderColor:'var(--line)'}}>
+          <div className="balance-footer border-t" style={{borderColor:'var(--line)'}}>
             <span style={{color:'var(--muted)'}}>Saved separately</span>
             <strong className="text-lg tabular-nums">{money(summary.savedBalance || 0)}</strong>
           </div>
         </section>
 
-        <section className="panel" aria-label="Money moved">
+        <section className="panel arctic-money-chart" aria-label="Money moved">
           <div className="flex items-start justify-between gap-3">
             <div><h2>Money moved</h2><p className="sub">Last seven days</p><p className="sub">{flowRange}</p></div>
-            <p className="text-2xl font-medium tabular-nums">{fullWeek ? money(decimal(selectedFlow?.total ?? flowTotal)) : '—'}</p>
+            <p className="money-period-total">{fullWeek ? money(decimal(selectedFlow?.total ?? flowTotal)) : '—'}</p>
           </div>
           <div className="filter-pills mt-5" role="group" aria-label="Money moved type">
             {([['expense','Spending'],['income','Income'],['saving','Savings']] as const).map(([key,label]) => (
               <button key={key} type="button" aria-pressed={flowTab===key} className={flowTab===key?'is-active':''} onClick={() => setFlowTab(key)}>{label}</button>
             ))}
           </div>
-          {fullWeek ? <div className="bar-chart" role="group" aria-label="Choose a day to see ledger entries">
+          {fullWeek ? <div className="money-chart-scroll"><div className="bar-chart money-bars" role="group" aria-label="Choose a day to see ledger entries">
             {barDays.map(d => (
               <button key={d.key} type="button" className="col" aria-pressed={selectedFlow === d}
                 aria-label={`${d.label}, ${decimal(d.total)} Nigerian naira`} onClick={() => setFlowDay(flowDay === d.key ? null : d.key)}>
-                <span className={`bar${selectedFlow === d ? ' today' : ''}`} style={{height:`${Math.max(4, Number(d.total * BigInt(104) / maxFlow))}px`}} />
+                <span className="money-bar-tip" aria-hidden="true">{money(decimal(d.total))}</span><span className="money-bar-track"><span className={`bar${selectedFlow === d ? ' today' : ''}`} style={{height:`${Math.max(4, Number(d.total * BigInt(104) / maxFlow))}px`}} /></span>
                 <span className="lab" aria-hidden="true">{d.label}</span>
               </button>
             ))}
-          </div> : <p className="mt-5 text-sm">The recent ledger is too full to show exact totals for all seven days.</p>}
-          <div className="mt-2 flex items-center justify-between text-xs" style={{color:'var(--muted)'}}>
+          </div></div> : <p className="mt-5 text-sm">The recent ledger is too full to show exact totals for all seven days.</p>}
+          <div className="chart-caption flex items-center justify-between" style={{color:'var(--muted)'}}>
             <span>Whole week&nbsp; <strong style={{color:'var(--text)'}}>{fullWeek ? money(decimal(flowTotal)) : '—'}</strong></span>
             {selectedFlow ? <button type="button" className="arctic-btn" onClick={() => setFlowDay(null)}>Show whole week</button> : <span>Tap a bar to inspect</span>}
           </div>
@@ -367,24 +367,24 @@ export default function WealthPage() {
           <button type="button" onClick={() => openEntry('expense')} className="inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-[var(--theme-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]">+ Add</button>
         </div>
 
-        <div id="recent-money-rows" className="grid lg:grid-cols-2 gap-x-5">
+        <div id="recent-money-rows" className="arctic-ledger-rows">
           {recordRows.slice(0, showRecent ? recordRows.length : 4).map((item: any) => {
             const kind = String(item.flow_kind || item.type || '');
             const positive = ['income', 'borrow', 'receivable_repayment', 'savings_release'].includes(kind);
             const neutral = kind === 'transfer';
             return (
-              <div key={item.id} className="flex items-center gap-3 py-3 border-b border-white/[0.08]">
+              <div key={item.id} className="ledger-row">
                 <div className={cn(
-                  'w-9 h-9 rounded-xl grid place-items-center border border-white/10',
+                  'ledger-icon w-9 h-9 rounded-xl grid place-items-center border border-white/10',
                   positive ? 'bg-[#1E7EA0]/10 text-[#A9E4F7]' : neutral ? 'bg-white/5 text-white/60' : 'bg-[#1E7EA0]/10 text-[#A9E4F7]',
                 )}>
                   {positive ? <ArrowUpRight className="w-4 h-4" /> : <ArrowDownRight className="w-4 h-4" />}
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="text-xs font-medium text-white truncate">{item.source || item.category || kind.replaceAll('_', ' ')}</p>
+                  <p className="ledger-title">{item.source || item.category || kind.replaceAll('_', ' ')}</p>
                   <p className="text-xs text-[var(--theme-text-muted)] mt-1">{item.category || 'Uncategorised'} · {formatDate(item.date, data.reporting.timezone)}</p>
                 </div>
-                <p className={cn('wealth-number text-xs font-semibold', positive ? 'text-[#A9E4F7]' : neutral ? 'text-white/70' : 'text-[#A9E4F7]')}>
+                <p className={cn('wealth-number ledger-amount', positive ? 'text-[#A9E4F7]' : neutral ? 'text-white/70' : 'text-[#A9E4F7]')}>
                   {positive ? '+' : neutral ? '' : '-'}{money(item.amount)}
                 </p>
               </div>
@@ -422,7 +422,7 @@ export default function WealthPage() {
                   <Target className="w-4 h-4 text-[var(--theme-primary)]" />
                 </div>
                 <div className="h-2 rounded-full bg-white/10 overflow-hidden mt-4">
-                  <div className="h-full rounded-full" style={{ width: `${percent}%`, background: 'linear-gradient(90deg,#A9E4F7,#4DB6D6,#A9E4F7)', boxShadow: '0 0 16px rgba(77,182,214,.55)', transition: 'width 1s cubic-bezier(.22,1,.36,1)' }} />
+                  <div className="h-full rounded-full" style={{ width: `${percent}%`, background: 'var(--accent)', transition: 'width 1s cubic-bezier(.22,1,.36,1)' }} />
                 </div>
                 <div className="flex justify-between gap-3 mt-2">
                   <p className="wealth-number text-xs text-white">{money(item.current_amount || 0)}</p>

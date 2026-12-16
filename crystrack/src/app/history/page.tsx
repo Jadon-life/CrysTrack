@@ -132,7 +132,7 @@ export default function HistoryPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="arctic-secondary arctic-history space-y-6">
       <header className="page-head">
         <span className="proto-eyebrow">The little things add up</span>
         <h1>History, as recorded.</h1>
@@ -151,17 +151,17 @@ export default function HistoryPage() {
         </section>
       )}
 
-      <GlassCard padding="sm">
+      <GlassCard padding="sm" className="arctic-history-toolbar">
         <label className="mb-3 block text-sm">
           Search activity
           <input type="search" value={search} maxLength={120} onChange={event => setSearch(event.target.value)}
-            className="mt-1 block min-h-11 w-full rounded-xl border border-white/15 px-3" />
+            className="history-search mt-1 block min-h-11 w-full border px-3" />
         </label>
         <div className="mb-3 flex items-center gap-2">
           <Filter className="h-4 w-4 text-[var(--theme-text-muted)]" aria-hidden="true" />
           <span className="text-sm font-medium text-white">Filter activity</span>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="history-filter-pills">
           <button type="button" aria-pressed={filterType === null} onClick={() => setFilterType(null)}
             className={cn('min-h-10 rounded-full border px-3 py-1.5 text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7]', !filterType ? 'border-white/20 bg-white/10 text-white' : 'border-white/10 text-[var(--theme-text-muted)] hover:bg-white/5')}>All</button>
           {categories.map((category) => (
@@ -226,12 +226,12 @@ export default function HistoryPage() {
                         const outcome = taskOutcome(item);
                         const time = new Date(item.created_at);
                         return (
-                          <div key={item.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-white/[0.08] bg-black/10 p-3 sm:flex-nowrap">
+                          <div key={item.id} className="arctic-history-entry">
                             <span className="shrink-0 text-[var(--theme-primary)]" aria-hidden="true">
                               {entityIcons[item.entity_type] || <CheckCircle2 className="h-4 w-4" />}
                             </span>
                             <div className="min-w-0 flex-1">
-                              <p className="break-words text-sm font-medium text-white">
+                              <p className="history-message-title">
                                 {item.metadata_json?.title || item.type?.replaceAll('_', ' ') || 'Activity'}
                               </p>
                               <p className="mt-0.5 text-xs capitalize text-[var(--theme-text-muted)]">

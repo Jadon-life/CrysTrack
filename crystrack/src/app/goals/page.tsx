@@ -251,7 +251,7 @@ export default function GoalsPage() {
   })() : null;
 
   return (
-    <div className="space-y-6">
+    <div className="arctic-secondary arctic-goals space-y-6">
       <header className="page-head">
         <span className="proto-eyebrow">A little, often</span>
         <h1>Goals, checked in.</h1>
@@ -263,14 +263,16 @@ export default function GoalsPage() {
 
       {error && <div className="rounded-xl border border-[#1E7EA0]/20 bg-[#1E7EA0]/10 px-4 py-3 text-sm text-[#A9E4F7]">{error}</div>}
       {!loading && weekly && weekly.rows.length > 0 && (
-        <section className="panel" aria-label="Weekly check-ins">
-          <h2>Small steps, this week.</h2>
-          <p className="sub">{weekly.completed} of {weekly.scheduled} scheduled check-ins complete</p>
-          <div className="mt-4 space-y-3">
+        <section className="panel arctic-goal-summary" aria-label="Weekly check-ins">
+          <div className="goal-summary-top">
+            <div><span className="proto-eyebrow">Showing up counts</span><div className="goal-lead-number"><strong>{weekly.completed}</strong><span> / {weekly.scheduled}</span></div><p className="sub">{weekly.completed} of {weekly.scheduled} scheduled check-ins complete</p></div>
+            <div className="goal-summary-copy"><h2>Small steps.<br/><em>Steady progress.</em></h2></div>
+          </div>
+          <div className="habit-list mt-4 space-y-3">
             {weekly.rows.map(({ goal, segments }) => (
-              <div key={goal.id} className="grid gap-2 border-t border-white/10 pt-3 sm:grid-cols-[minmax(0,1fr)_220px]">
+              <div key={goal.id} className="habit-row grid gap-2 border-t border-white/10 pt-3 sm:grid-cols-[minmax(0,1fr)_220px]">
                 <a href={'#goal-' + goal.id} className="truncate text-sm">{goal.title}</a>
-                <div className="grid grid-cols-7 gap-1.5" role="list" aria-label={'Check-in schedule for ' + goal.title}>
+                <div className="goal-segments grid grid-cols-7 gap-1.5" role="list" aria-label={'Check-in schedule for ' + goal.title}>
                   {segments.map(({ date, scheduled, completed }, index) => (
                     <span key={date} role="listitem" aria-label={`${weekdays[(index + 1) % 7]}: ${completed ? 'complete' : scheduled ? 'scheduled' : 'not scheduled'}`}
                       className={cn('h-2 rounded-full', completed ? 'bg-[var(--accent)]' : scheduled ? 'bg-white/25' : 'bg-white/5')} />

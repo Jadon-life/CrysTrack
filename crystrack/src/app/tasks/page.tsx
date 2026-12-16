@@ -210,7 +210,7 @@ export default function TasksPage() {
     : tasks;
 
   return (
-    <div className="space-y-5">
+    <div className="arctic-secondary arctic-tasks space-y-5">
 <div className="page-head">
         <span className="proto-eyebrow">One thing at a time</span>
         <h1>Tasks, dated or not.</h1>
@@ -219,7 +219,7 @@ export default function TasksPage() {
 
       {error && <div className="rounded-xl border border-[#1E7EA0]/20 bg-[#1E7EA0]/10 px-4 py-3 text-sm text-[#A9E4F7]">{error}</div>}
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="arctic-screen-toolbar">
         <div className="filter-pills" role="group" aria-label="Filter tasks">
           {([['all','All',tasks.length],['open','Open',openList.length],['watchlist','Watchlist',watchList.length],['done','Done',doneList.length]] as const).map(([key,label,count]) => (
             <button key={key} type="button" aria-pressed={listFilter===key} className={listFilter===key?'is-active':''} onClick={() => setListFilter(key)}>{label}<small>{count}</small></button>
@@ -229,18 +229,18 @@ export default function TasksPage() {
       </div>
 
       <div className="ref-grid ref-grid--tasks">
-        <section className="panel" aria-label="Task in focus">
+        <section className="panel arctic-task-focus" aria-label="Task in focus">
           <div className="flex items-center justify-between"><p className="sub">Doing now</p><p className="sub">In focus</p></div>
           {focusTask ? <>
-            <h2 className="mt-6 text-4xl font-medium tracking-tight">{focusTask.title}</h2>
-            <p className="sub mt-2">{taskLabel(focusTask)}</p>
+            <h2 className="focus-title">{focusTask.title}</h2>
+            <p className="focus-date sub">{taskLabel(focusTask)}</p>
             <button type="button" disabled={!focusTask.scheduled_today || focusTask.today_status==='skipped'}
               onClick={() => void toggleTaskCompletion(focusTask.id)}
-              className="mt-8 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl text-sm font-semibold disabled:opacity-50"
+              className="focus-complete flex min-h-11 w-full items-center justify-center gap-2 text-sm font-medium disabled:opacity-50"
               style={{background:'var(--accent)',color:'var(--accent-ink)'}}>
               {focusTask.today_status==='completed' ? 'Mark incomplete' : '✓ Mark complete'}
             </button>
-            <div className="mt-3 grid grid-cols-2 gap-3">
+            <div className="focus-secondary grid grid-cols-2">
               <button type="button" className="arctic-btn justify-center" onClick={() => setTaskView('week')}>Change date</button>
               <button type="button" className="arctic-btn justify-center" onClick={nextFocus}>› Next task</button>
             </div>
@@ -248,15 +248,15 @@ export default function TasksPage() {
               <button type="button" className="skip-btn mt-2" onClick={() => void toggleTaskSkip(focusTask.id)}>{focusTask.today_status==='skipped' ? 'Unskip today' : 'Skip today'}</button>
             )}
           </> : <p className="mt-6 text-sm" style={{color:'var(--muted)'}}>No tasks yet. Add one when you are ready.</p>}
-          <div className="mt-8 border-t pt-5" style={{borderColor:'var(--line)'}}>
+          <div className="task-progress-block border-t" style={{borderColor:'var(--line)'}}>
             <div className="flex items-center justify-between text-sm"><span style={{color:'var(--muted)'}}>Your progress</span><span className="tabular-nums">{doneList.length} / {tasks.length}</span></div>
             <div className="progress mt-3" role="progressbar" aria-valuenow={tasks.length?Math.round(doneList.length/tasks.length*100):0} aria-valuemin={0} aria-valuemax={100} aria-label="Task progress"><i style={{width:`${tasks.length?doneList.length/tasks.length*100:0}%`}} /></div>
-            <p className="mt-4 text-sm"><strong>{openList.length}</strong> <span style={{color:'var(--muted)'}}>still open</span>&nbsp;&nbsp;<strong>{watchList.length}</strong> <span style={{color:'var(--muted)'}}>on Watchlist</span></p>
+            <div className="task-context"><span><strong>{openList.length}</strong> still open</span><span><strong>{watchList.length}</strong> on Watchlist</span></div>
             <p className="sub mt-2">{schedulingDay ? new Date(`${schedulingDay}T12:00:00Z`).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'}) : ''}</p>
           </div>
         </section>
 
-        <section className="panel" aria-label="Your tasks">
+        <section className="panel arctic-task-list" aria-label="Your tasks">
           <h2>Your tasks</h2>
           <p className="sub">Select a task to bring it into focus.</p>
           <div className="mt-4">
@@ -267,8 +267,8 @@ export default function TasksPage() {
                   aria-label={task.today_status==='completed' ? `Mark ${task.title} incomplete` : `Complete ${task.title}`}
                   aria-pressed={task.today_status==='completed'}
                   onClick={() => void toggleTaskCompletion(task.id)}>{task.today_status==='completed' ? '✓' : ''}</button>
-                <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setFocusId(task.id)} aria-label={`Bring ${task.title} into focus`}>
-                  <span className={`block truncate text-[15px] ${task.today_status==='completed'?'line-through opacity-60':''}`}>{task.title}</span>
+                <button type="button" className="task-copy min-w-0 flex-1 text-left" onClick={() => setFocusId(task.id)} aria-label={`Bring ${task.title} into focus`}>
+                  <span className={`task-name block ${task.today_status==='completed'?'line-through opacity-60':''}`}>{task.title}</span>
                   <span className="sub block">{taskLabel(task)}</span>
                 </button>
                 <button type="button" className="skip-btn" aria-label={`Archive ${task.title}`} onClick={() => setArchiveTarget(task)}>×</button>
