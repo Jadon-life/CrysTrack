@@ -18,7 +18,7 @@ export default function ResetPasswordPage() {
       <GlassCard padding="lg" className="auth-card auth-card--preview">
         <span className="auth-kicker">ACCOUNT SECURITY</span>
         <h1 className="auth-title mt-3">Password recovery</h1>
-        <p className="auth-subtitle mt-3">Account recovery is unavailable in the read-only CrysTrack demo.</p>
+        <p className="auth-subtitle mt-3">Synthetic read-only demo. Account recovery is unavailable in this environment.</p>
         <Link className="auth-text-link mt-5 inline-flex min-h-11 items-center" href="/">Back to the demo</Link>
       </GlassCard>
     </div>;
