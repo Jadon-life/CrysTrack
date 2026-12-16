@@ -172,7 +172,7 @@ test('wiring: always-ask question blocks filing until answered', () => {
   const ui = fs.readFileSync('src/components/dump/dump-box.tsx', 'utf8');
   assert.ok(ui.includes('item.extracted?.question'));
   assert.ok(ui.includes('Choose type'));
-  assert.ok(ui.includes('disabled={Boolean(item.extracted?.question && !edits[item.id])}'));
+  assert.ok(ui.includes('disabled={Boolean(item.extracted?.question && !edits[item.id]) || confirmingAll || actingId !== null}'));
 });
 
 test('corrections strictly personal: API query scoped to user_id only', () => {
