@@ -13,7 +13,9 @@ test('prototype environment is aurora scene with guarded Three.js', () => {
 
 test('authenticated layout mounts Arctic shell with the required opening reveal', () => {
   const layout = read('src/components/layout/app-layout.tsx');
-  assert.match(layout, /<EnvironmentBackground \/>/); // auth pages only
+  assert.match(layout, /function AuthEnvironment/);
+  assert.ok(layout.includes('/arctic/forest.webp'));
+  assert.doesNotMatch(layout, /EnvironmentBackground/);
   assert.match(layout, /<ArcticShell>/);
   assert.doesNotMatch(layout, /<TopNavigation/);
   // The old immersive ceremony stays retired; the Arctic v2 opening reveal
