@@ -216,7 +216,7 @@ try {
  ];
  const visualDir=path.join(artifactDir,'visual');fs.mkdirSync(visualDir,{recursive:true});
  const measurements=[];
- for(const viewport of [{width:1440,height:900},{width:390,height:844}]) {
+ for(const viewport of [{width:1440,height:900},{width:1366,height:768},{width:1280,height:600},{width:1024,height:768},{width:768,height:1024},{width:390,height:844},{width:360,height:800}]) {
   await page.setViewportSize(viewport);
   for(const [name,route,heading] of visualRoutes) {
    assert.equal((await page.goto(origin+route)).status(),200,route);
@@ -262,13 +262,14 @@ try {
    await page.screenshot({path:path.join(visualDir,filename),fullPage:false,animations:'disabled'});
    measurements.push({name,route,filename,...metrics});
    console.log('Visual evidence: '+filename+'; document width '+metrics.document.width);
-   if(name==='today'){
+   if(name==='today' && [1440,390].includes(viewport.width)){
     assert.ok(metrics.stage && metrics.stage.height>0,'Class timeline must be rendered');
     const pins=page.locator('.panorama .class-pin');
     for(let i=0;i<Math.min(2,await pins.count());i++){
      await pins.nth(i).click();
      const detail=page.getByRole('dialog').filter({has:page.getByRole('button',{name:'Close class details'})});
      await detail.waitFor({state:'visible'});
+     await detail.locator('.class-forest-photo').evaluate(async image=>{await image.decode();if(!image.naturalWidth)throw Error('Class forest failed to decode');});
      await page.screenshot({path:path.join(visualDir,'today-class-'+(i+1)+'-'+viewport.width+'x'+viewport.height+'.png'),fullPage:false,animations:'disabled'});
      await detail.getByRole('button',{name:'Close class details'}).click();
      await detail.waitFor({state:'hidden'});

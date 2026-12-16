@@ -194,6 +194,8 @@ export function TodayClasses({ timezone, onContext }: { timezone: string; headin
   const detailBody = (item: DetailedClass) => (
     <>
       <div className="class-image">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img className="class-forest-photo" src="/arctic/forest-828.webp" alt="" width={828} height={466} />
         <span className="image-label"><Leaf size={12} aria-hidden="true" />A little space for learning</span>
         <button ref={closeRef} type="button" onClick={() => close()} aria-label="Close class details" className="class-close"><X className="h-4 w-4" /></button>
       </div>

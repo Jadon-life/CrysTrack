@@ -358,7 +358,8 @@ export default function WealthPage() {
       {!rate && <p role="status" className="rounded-xl bg-[#0B2A3D]/75 px-3 py-2 text-xs text-white">{loadingRate ? 'Loading reference exchange rate…' : 'USD conversion unavailable; NGN ledger remains intact.'}</p>}
 
       {!summary ? <GlassCard padding="md"><div role="status" className="text-sm text-white">{loading?'Verifying the complete ledger…':'Wealth is temporarily unavailable. Refresh to verify your balances; no records were changed.'}</div><Button className="mt-3" disabled={loading} onClick={()=>void load(false)}>Refresh Wealth</Button></GlassCard> : <>
-      <GlassCard padding="md">
+      <div className="arctic-wealth-lower">
+      <GlassCard padding="md" className="arctic-weekly-record">
         <div className="flex items-center justify-between mb-3">
           <div>
             <h2 className="dashboard-panel-title text-base">The weekly record</h2>
@@ -396,7 +397,7 @@ export default function WealthPage() {
         {recordRows.length > 4 && <button type="button" aria-expanded={showRecent} aria-controls="recent-money-rows" onClick={()=>setShowRecent(value=>!value)} className="mt-3 inline-flex min-h-10 items-center rounded-lg px-3 text-sm font-semibold text-[#A9E4F7] hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]">{showRecent ? 'Show fewer transactions' : `Show all ${recordRows.length} recent transactions`}</button>}
       </GlassCard>
 
-      <GlassCard padding="md">
+      <GlassCard padding="md" className="arctic-savings-goals">
         <div className="flex items-center justify-between mb-3">
           <div>
             <h2 className="dashboard-panel-title text-base">Savings goals</h2>
@@ -405,14 +406,14 @@ export default function WealthPage() {
           <button type="button" onClick={() => setShowTarget(true)} className="inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-[var(--theme-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]">+ New goal</button>
         </div>
 
-        <div className="grid md:grid-cols-2 gap-3">
+        <div className="arctic-savings-list">
           {data.targets.map((item: any) => {
             const current = Number(item.current_amount || 0);
             const targetAmount = Number(item.target_amount || 0);
             const percent = targetAmount > 0 ? Math.max(0, Math.min(100, Math.round((current / targetAmount) * 100))) : 0;
             return (
               <motion.button type="button" layoutId={`target-${item.id}`} key={item.id} onClick={() => setSelectedTarget(item)}
-                className="rounded-3xl border border-white/10 bg-black/25 p-5 text-left transition-colors hover:border-[rgba(77,182,214,.5)]"
+                className="arctic-savings-row text-left transition-colors"
                 aria-label={`${item.title}, ${percent}% saved. View details`}>
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
@@ -435,6 +436,7 @@ export default function WealthPage() {
         </div>
       </GlassCard>
 
+      </div>
       <GlassCard padding="md">
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-xl grid place-items-center bg-[#1E7EA0]/10 text-[#A9E4F7]">

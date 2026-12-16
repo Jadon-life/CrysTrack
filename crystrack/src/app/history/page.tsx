@@ -2,7 +2,7 @@
 
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Calendar, CheckCircle2, ChevronDown, CircleSlash2, ClipboardList, Filter, Loader2, Target, Wallet, XCircle } from 'lucide-react';
+import { Calendar, CheckCircle2, ChevronDown, CircleSlash2, ClipboardList, Loader2, Target, Wallet, XCircle } from 'lucide-react';
 import { GlassCard } from '@/components/shared/glass-card';
 import { fetcher } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -138,28 +138,21 @@ export default function HistoryPage() {
         <h1>History, as recorded.</h1>
         <p>A quiet record of what you confirmed, completed and checked in.</p>
       </header>
-      <a className="arctic-history-digest-link arctic-btn" href="#history-whatsapp-digest">WhatsApp digest</a>
-      {insights.length > 0 && (
-        <section aria-label="Insights summary" className="grid gap-3 sm:grid-cols-2">
-          {insights.map((insight: any, index: number) => (
-            <GlassCard key={insight.id ?? index} padding="md">
-              <p className="text-sm font-semibold text-white">{insight.title || 'Insight'}</p>
-              <p className="mt-1 text-sm text-[var(--theme-text-muted)]">{insight.description || insight.message || insight.summary || ''}</p>
-            </GlassCard>
-          ))}
+      {!loading && !error && (
+        <section className="panel arctic-history-summary" aria-label="Activity summary">
+          <div className="history-summary-lead">
+            <strong className="history-total">{total ?? history.length}</strong>
+            <div><h2>{searchTerm || filterType ? 'matching moments' : total === null ? 'loaded moments' : 'recorded moments'}</h2>
+              <p className="sub">{history[0] ? 'Latest · ' + formatRecordedTime(new Date(history[0].created_at), timezone) : 'No recorded activity yet'}</p></div>
+          </div>
+          <div className="history-summary-counts">
+            {(hasMore || searchTerm || filterType) && <p className="sub">In the activity shown</p>}
+            <p><span>Tasks complete</span><strong>{history.filter(item => item.type === 'task_completed').length}</strong></p>
+            <p><span>Assignments submitted</span><strong>{history.filter(item => item.type === 'assignment_submitted').length}</strong></p>
+          </div>
         </section>
       )}
-
       <GlassCard padding="sm" className="arctic-history-toolbar">
-        <label className="mb-3 block text-sm">
-          Search activity
-          <input type="search" value={search} maxLength={120} onChange={event => setSearch(event.target.value)}
-            className="history-search mt-1 block min-h-11 w-full border px-3" />
-        </label>
-        <div className="mb-3 flex items-center gap-2">
-          <Filter className="h-4 w-4 text-[var(--theme-text-muted)]" aria-hidden="true" />
-          <span className="text-sm font-medium text-white">Filter activity</span>
-        </div>
         <div className="history-filter-pills">
           <button type="button" aria-pressed={filterType === null} onClick={() => setFilterType(null)}
             className={cn('min-h-10 rounded-full border px-3 py-1.5 text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7]', !filterType ? 'border-white/20 bg-white/10 text-white' : 'border-white/10 text-[var(--theme-text-muted)] hover:bg-white/5')}>All</button>
@@ -169,6 +162,11 @@ export default function HistoryPage() {
               className={cn('min-h-10 rounded-full border px-3 py-1.5 text-xs capitalize focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7]', filterType === category ? 'border-[var(--theme-border)] bg-white/10 text-white' : 'border-white/10 text-[var(--theme-text-muted)] hover:bg-white/5')}>{category}</button>
           ))}
         </div>
+        <label className="history-search-wrap min-w-0">
+          <span className="sr-only">Search activity</span>
+          <input type="search" aria-label="Search activity" placeholder="Find a moment…" value={search} maxLength={120} onChange={event => setSearch(event.target.value)}
+            className="history-search block w-full border px-3" />
+        </label>
       </GlassCard>
 
       {loading && <div className="flex justify-center py-12" role="status">
@@ -261,6 +259,18 @@ export default function HistoryPage() {
           )}
         </section>
       )}
+      <a className="arctic-history-digest-link arctic-btn" href="#history-whatsapp-digest">WhatsApp digest</a>
+      {insights.length > 0 && (
+        <section aria-label="Insights summary" className="grid gap-3 sm:grid-cols-2">
+          {insights.map((insight: any, index: number) => (
+            <GlassCard key={insight.id ?? index} padding="md">
+              <p className="text-sm font-semibold text-white">{insight.title || 'Insight'}</p>
+              <p className="mt-1 text-sm text-[var(--theme-text-muted)]">{insight.description || insight.message || insight.summary || ''}</p>
+            </GlassCard>
+          ))}
+        </section>
+      )}
+
       {/* Preserve the existing digest and integration controls under the primary activity view. */}
       <section id="history-whatsapp-digest" aria-label="WhatsApp digest">
         <WhatsAppDigestPanel />

@@ -310,6 +310,7 @@ export default function SettingsPage() {
       </div>
       {status && <div className="rounded-xl border border-[var(--theme-border)] bg-black/20 px-4 py-3 text-sm text-white">{status}</div>}
 
+      <div className="arctic-settings-grid">
       <section className="panel arctic-profile-settings" aria-label="A familiar face">
         <h2>A familiar face</h2>
         <p className="sub">What should CrysTrack call you?</p>
@@ -322,7 +323,7 @@ export default function SettingsPage() {
           </label>
           <button type="button" onClick={() => void saveProfile()} className="profile-save min-h-11 shrink-0 px-4 text-sm font-medium" style={{background:'var(--accent)',color:'var(--accent-ink)'}}>Save</button>
         </div>
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t pt-6" style={{borderColor:'var(--line)'}}>
+        <div className="arctic-settings-currency mt-6 flex items-center justify-between gap-3 border-t pt-6" style={{borderColor:'var(--line)'}}>
           <div><h3 className="text-[15px] font-semibold">Currency</h3><p className="sub">Choose how amounts are displayed.</p></div>
           <div className="proto-segmented" role="group" aria-label="Display currency">
             <button type="button" aria-pressed={displayCurrency==='NGN'} className={displayCurrency==='NGN'?'is-active':''} onClick={() => setDisplayCurrency('NGN')}>₦ NGN</button>
@@ -351,6 +352,7 @@ export default function SettingsPage() {
         </div>
       </section>
 
+      </div>
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-5">
         <GlassCard padding="sm" className="lg:col-span-1 h-fit">
           <div className="space-y-1">{sections.map(({ id, label, icon: Icon }) => <button key={id} onClick={() => setActive(id)} className={cn('w-full flex items-center gap-3 px-3 py-3 rounded-xl text-sm font-medium transition-all', active === id ? 'bg-gradient-to-r from-[rgba(169,228,247,.9)] to-[rgba(77,182,214,.9)] text-[#0B2A3D] font-bold' : 'text-[var(--theme-text-muted)] hover:text-white hover:bg-white/5')}><Icon className="w-4 h-4" /><span className="flex-1 text-left">{label}</span><ChevronRight className="w-4 h-4 opacity-90" /></button>)}</div>
