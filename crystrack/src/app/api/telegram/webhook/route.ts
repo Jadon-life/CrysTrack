@@ -26,7 +26,8 @@ async function sendTelegramMessage(chatId: string | number, text: string) {
 
 export async function POST(request: Request) {
   const secret = process.env.TELEGRAM_WEBHOOK_SECRET;
-  if (secret && request.headers.get('x-telegram-bot-api-secret-token') !== secret) {
+  // Fail closed: without a configured secret, forged updates must not run.
+  if (!secret || request.headers.get('x-telegram-bot-api-secret-token') !== secret) {
     return NextResponse.json({ error: 'Invalid webhook secret' }, { status: 401 });
   }
 
