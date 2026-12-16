@@ -160,6 +160,27 @@ try {
  // Exercise the real review dialog using read-only synthetic pending items.
  for(const viewport of [{width:1280,height:600},{width:390,height:600}]) {
   await page.setViewportSize(viewport);
+  // A browser-only fixture simulates acknowledgement and subsequent reads;
+  // the real preview server remains read-only and its writer audit is above.
+  const fixture=await (await page.request.get(origin+'/api/dumps')).json();
+  let remaining=[...fixture.items];
+  let rejected=false;
+  const dismissedIds=[];
+  await page.route(origin+'/api/dumps', async route => {
+   if(route.request().method()!=='GET') return route.fallback();
+   return route.fulfill({json:{...fixture,items:remaining}});
+  });
+  await page.route(origin+'/api/dumps/cancel', async route => {
+   if(!rejected) {
+    rejected=true;
+    return route.fulfill({status:503,json:{error:'Cancellation unavailable. Retry.'}});
+   }
+   const ids=route.request().postDataJSON().itemIds;
+   assert.ok(ids.every(id=>remaining.some(item=>item.id===id)));
+   dismissedIds.push(...ids);
+   remaining=remaining.filter(item=>!ids.includes(item.id));
+   return route.fulfill({json:{cancelled:true}});
+  });
   await page.goto(origin+'/');
   await page.getByRole('heading',{name:'Life overview',exact:true}).waitFor();
   await page.locator('#ct-intro').waitFor({state:'hidden'});
@@ -185,13 +206,30 @@ try {
   await amount.fill('abc');
   await dialog.locator('button[aria-label^="Confirm "]').first().click();
   await dialog.getByRole('status').filter({hasText:'Enter a valid positive amount'}).waitFor();
-  await page.keyboard.press('Escape');
+  // Failure must leave all items in the modal. Retry dismisses one only.
+  const dismiss=dialog.locator('button[aria-label^="Dismiss "]').first();
+  await dismiss.click();
+  await dialog.getByRole('status').filter({hasText:'Cancellation unavailable. Retry.'}).waitFor();
+  assert.equal(await list.locator('.proto-dump-card').count(),3);
+  await dismiss.click();
+  await dialog.getByRole('button',{name:'Confirm all (2)',exact:true}).waitFor();
+  assert.equal(remaining.length,2);
+  if(viewport.width>760) await page.keyboard.press('Escape');
+  else await dialog.getByRole('button',{name:'Cancel dump',exact:true}).click();
   await dialog.waitFor({state:'hidden'});
-  await pending.waitFor();
+  assert.equal(remaining.length,0);
+  assert.equal(new Set(dismissedIds).size,3);
+  await pending.waitFor({state:'hidden'});
   signals.push(await page.evaluate(()=>window.__previewSignals));
+  await Promise.all([page.waitForResponse(response=>response.url()===origin+'/api/dumps'&&response.request().method()==='GET'),page.reload()]);
+  await page.getByRole('heading',{name:'Life overview',exact:true}).waitFor();
+  await pending.waitFor({state:'hidden'});
+  signals.push(await page.evaluate(()=>window.__previewSignals));
+  await page.unroute(origin+'/api/dumps');
+  await page.unroute(origin+'/api/dumps/cancel');
  }
  await page.setViewportSize({width:1280,height:900});
- console.log('PASS: desktop/mobile dump review scroll, unobstructed footer, validation feedback and pending review.');
+ console.log('PASS: desktop/mobile dump review scrolling, validation, acknowledged individual/batch cancellation, failure retry and reload with isolated fixture.');
  await page.goto(origin+'/settings');
  await page.getByText('Synthetic read-only demo',{exact:false}).first().waitFor();
  const reminderSwitch=page.getByRole('switch',{name:'Class reminders',exact:true});
