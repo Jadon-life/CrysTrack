@@ -157,6 +157,41 @@ try {
   if(route==='/auth'||route==='/auth/reset-password') assert.equal(await page.locator('input[type=password]').count(),0);
   signals.push(await page.evaluate(()=>window.__previewSignals));
  }
+ // Exercise the real review dialog using read-only synthetic pending items.
+ for(const viewport of [{width:1280,height:600},{width:390,height:600}]) {
+  await page.setViewportSize(viewport);
+  await page.goto(origin+'/');
+  await page.getByRole('heading',{name:'Life overview',exact:true}).waitFor();
+  await page.locator('#ct-intro').waitFor({state:'hidden'});
+  const pending=page.getByRole('button',{name:/sorted items waiting.*review before saving/});
+  await pending.click();
+  const dialog=page.getByRole('dialog',{name:'Check before saving'});
+  const list=dialog.locator('.dump-review-list');
+  const footer=dialog.getByRole('button',{name:/^Confirm all/});
+  await dialog.waitFor();
+  assert.equal(await dialog.evaluate(el=>Boolean(el.closest('.arctic-topbar'))),false,'Review must escape header stacking context');
+  assert.equal(await list.locator('.proto-dump-card').count(),3);
+  assert.ok(await list.evaluate(el=>el.scrollHeight>el.clientHeight),'Long review list must overflow its independent scroll container');
+  const before=await footer.boundingBox();
+  assert.ok(before&&before.y>=0&&before.y+before.height<=viewport.height,'Confirm footer must stay within viewport');
+  await list.hover();
+  await page.mouse.wheel(0,800);
+  await page.waitForFunction(()=>document.querySelector('.dump-review-list')?.scrollTop>0);
+  const after=await footer.boundingBox();
+  assert.ok(after&&Math.abs(before.y-after.y)<2,'Footer must not move while cards scroll');
+  assert.equal(await footer.evaluate(el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));}),true,'Dashboard must not cover the confirm button');
+  await list.evaluate(el=>{el.scrollTop=0;});
+  const amount=dialog.locator('input[id^="dump-amount-"]').first();
+  await amount.fill('abc');
+  await dialog.locator('button[aria-label^="Confirm "]').first().click();
+  await dialog.getByRole('status').filter({hasText:'Enter a valid positive amount'}).waitFor();
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({state:'hidden'});
+  await pending.waitFor();
+  signals.push(await page.evaluate(()=>window.__previewSignals));
+ }
+ await page.setViewportSize({width:1280,height:900});
+ console.log('PASS: desktop/mobile dump review scroll, unobstructed footer, validation feedback and pending review.');
  await page.goto(origin+'/settings');
  await page.getByText('Synthetic read-only demo',{exact:false}).first().waitFor();
  const reminderSwitch=page.getByRole('switch',{name:'Class reminders',exact:true});
