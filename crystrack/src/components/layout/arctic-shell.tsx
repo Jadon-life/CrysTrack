@@ -53,7 +53,6 @@ export function ArcticShell({ children }: { children: React.ReactNode }) {
   const first = name.split(' ')[0];
   return (
     <>
-    <ArcticIntro contentRef={contentRef} markRef={markRef} reducedMotion={reducedMotion} />
     <div ref={contentRef} className="arctic-camera relative min-h-screen">
       <a href="#main-content" className="skip-link">Skip to content</a>
       <div className="arctic-scene" aria-hidden="true">
@@ -132,6 +131,7 @@ export function ArcticShell({ children }: { children: React.ReactNode }) {
         </Dialog.Root>
       </nav>
     </div>
+    <ArcticIntro contentRef={contentRef} markRef={markRef} reducedMotion={reducedMotion} />
     </>
   );
 }
