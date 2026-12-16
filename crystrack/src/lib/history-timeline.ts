@@ -42,7 +42,7 @@ function dateInZone(date: Date, timezone: string): string {
 export function eventDateKey(event: HistoryEvent, timezone: string): string {
   // Task outcome events explicitly name the scheduled day, which can differ
   // from the timestamp of the check/skip event itself.
-  if (event.entity_type === 'task' && event.metadata_json?.date) {
+  if (['task', 'attendance'].includes(event.entity_type) && event.metadata_json?.date) {
     const scheduled = String(event.metadata_json.date).slice(0, 10);
     if (validDateKey(scheduled)) return scheduled;
   }

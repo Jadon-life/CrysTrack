@@ -1,16 +1,21 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { AlertCircle, Bell, BrainCircuit, Calendar, CheckCircle2, Loader2, MessageSquareText, Plus, Target, Trash2 } from 'lucide-react';
 import { GlassCard } from '@/components/shared/glass-card';
-import { DomainInsightCard } from '@/components/ai/domain-insight-card';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { CreateModal } from '@/components/shared/create-modal';
 import { del, fetcher, post } from '@/lib/api';
 import { cn, getRelativeTime } from '@/lib/utils';
+import { goalCheckinState } from '@/lib/goals/checkin-occurrence';
+import { dayInTimezone } from '@/lib/today-progress';
+import { reportSchema, type WealthReport } from '@/lib/wealth-report';
+import { useWealthCurrency } from '@/lib/wealth-currency';
+import { MoneyAmount } from '@/components/wealth/money-amount';
+import Link from 'next/link';
 
 const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const emptyCheckIn = { durationMinutes: '', responseText: '', learnedText: '', blockers: '', progressValue: '' };
@@ -18,8 +23,8 @@ const emptyCheckIn = { durationMinutes: '', responseText: '', learnedText: '', b
 function newGoalState() {
   return {
     title: '', description: '', deadline: '', category: '',
-    progressMode: 'percentage', startingValue: '0', targetValue: '', progressUnit: '%', aiCoaching: false,
-    checkinFrequency: 'weekly', checkinDays: [new Date().getDay()] as number[], checkinTime: '20:00', reminderChannel: 'push',
+    progressMode: 'ai', startingValue: '0', targetValue: '', progressUnit: '%', aiCoaching: false,
+    checkinFrequency: 'daily', checkinDays: [] as number[], checkinTime: '20:00', reminderChannel: 'push',
     deadlineReminders: true,
   };
 }
@@ -43,41 +48,37 @@ function goalIsOverdue(goal: any) {
   return Number.isFinite(deadline) && deadline < Date.now();
 }
 
-function latestAnalysis(goal: any) {
-  const saved = (goal.goal_insights || [])[0];
-  const checkin = (goal.goal_checkins || []).find((item: any) => item.ai_analysis);
-  if (saved && (!checkin || new Date(saved.generated_at).getTime() >= new Date(checkin.created_at).getTime())) {
-    return {
-      summary: saved.summary,
-      status: saved.risk_level === 'insufficient' ? 'insufficient_evidence' : (saved.risk_level || 'insufficient_evidence'),
-      next_action: saved.recommendations,
-      created_at: saved.generated_at,
-    };
-  }
-  return checkin ? { ...checkin.ai_analysis, created_at: checkin.created_at } : null;
+function SavingsPurpose(){
+  const [targets,setTargets]=useState<WealthReport['targets']|null>(null);
+  const {currency,rate}=useWealthCurrency();
+  useEffect(()=>{let active=true;void fetcher('/api/wealth',{cache:'no-store'}).then(raw=>reportSchema.parse(raw)).then(report=>{if(active)setTargets(report.targets);}).catch(()=>{if(active)setTargets(null);});return()=>{active=false;};},[]);
+  return <section className="panel" aria-label="Savings, with purpose"><div className="flex items-start justify-between gap-3"><div><h2>Savings, with purpose</h2><p className="sub">Small amounts add up.</p></div><Link href="/finance?create=savings-goal#savings-goals" className="arctic-btn">New goal</Link></div>
+  {targets===null?<p className="sub mt-4">Savings are not available yet.</p>:targets.length?targets.map(target=>{
+    const pct=Number(target.target_amount)>0?Math.max(0,Math.min(100,Number(target.current_amount)/Number(target.target_amount)*100)):0;
+    return <div key={target.id} className="arctic-purpose-row"><div className="flex justify-between gap-3"><h3>{target.title}</h3><MoneyAmount amount={target.current_amount} currency={currency} rate={rate?.usdNgn} inspect={false}/></div><div className="progress" role="progressbar" aria-label={target.title+' saved'} aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}><i style={{width:pct+'%'}}/></div><div className="flex justify-between gap-3 items-center sub"><span>of <MoneyAmount amount={target.target_amount} currency={currency} rate={rate?.usdNgn} inspect={false}/></span><span>{Math.round(pct)}%</span><Link href={'/finance?save='+encodeURIComponent(target.id)+'#savings-goals'} className="arctic-quiet-icon" aria-label={'Save toward '+target.title}>+</Link></div></div>;
+  }):<p className="sub mt-4">Create a savings goal to start.</p>}</section>;
 }
-
-function analysisTone(status: string) {
-  if (status === 'strong_progress' || status === 'on_track') return 'text-emerald-300 border-emerald-500/20 bg-emerald-500/10';
-  if (status === 'needs_attention') return 'text-amber-200 border-amber-500/20 bg-amber-500/10';
-  if (status === 'at_risk' || status === 'stalled') return 'text-red-200 border-red-500/20 bg-red-500/10';
-  return 'text-slate-200 border-white/10 bg-white/5';
-}
-
 export default function GoalsPage() {
   const searchParams = useSearchParams();
   const [goals, setGoals] = useState<any[]>([]);
+  const [weekContext, setWeekContext] = useState<{ day: string; timezone: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [checkInGoal, setCheckInGoal] = useState<any | null>(null);
   const [checkIn, setCheckIn] = useState(emptyCheckIn);
-  const [refreshingGoal, setRefreshingGoal] = useState<string | null>(null);
   const [newGoal, setNewGoal] = useState(newGoalState());
 
   const loadGoals = useCallback(async () => {
     setLoading(true); setError('');
-    try { setGoals(await fetcher('/api/goals')); }
+    try {
+      const [rows, context] = await Promise.all([
+        fetcher('/api/goals'),
+        fetcher('/api/daily-records/context').catch(() => null),
+      ]);
+      setGoals(rows);
+      setWeekContext(context);
+    }
     catch (e: any) { setError(e.message || 'Failed to load goals'); }
     finally { setLoading(false); }
   }, []);
@@ -165,7 +166,7 @@ export default function GoalsPage() {
     await loadGoals();
     window.dispatchEvent(new Event('crystrack-activity-updated'));
     if (checkInGoal.progress_mode === 'ai') {
-      setError('Check-in saved privately. Choose “Analyze my reflections” if you want optional, personalized AI feedback.');
+      setError('Check-in saved privately.');
     } else if (result?.aiStatus === 'off') {
       setError('Check-in saved. AI is off; your private reflection stays local. Review AI & Privacy in Settings if you want external analysis of permitted numeric patterns.');
     } else if ((checkInGoal.progress_mode === 'ai' || checkInGoal.ai_coaching) && result?.aiConfigured === false) {
@@ -177,24 +178,6 @@ export default function GoalsPage() {
     }
     setCheckInGoal(null);
     setCheckIn(emptyCheckIn);
-  };
-
-  const handleRefreshAnalysis = async (goal: any) => {
-    const sharePrivateEvidence = goal.progress_mode === 'ai';
-    if (sharePrivateEvidence && !window.confirm(
-      'Share this goal title, description and your six latest written check-ins with external AI for this one analysis? The provider may retain this text. Cancel keeps everything private.',
-    )) return;
-    setRefreshingGoal(goal.id);
-    setError('');
-    try {
-      const result = await post(`/api/goals/${goal.id}/analyze`, { sharePrivateEvidence });
-      if (!result?.analysis) throw new Error('No new AI analysis was confirmed.');
-      await loadGoals();
-    } catch (e: any) {
-      setError(e?.message || 'AI analysis failed. Older saved results have not been changed.');
-    } finally {
-      setRefreshingGoal(null);
-    }
   };
 
   const handleDeleteGoal = async (goal: any) => {
@@ -213,109 +196,99 @@ export default function GoalsPage() {
     }
   };
 
-  const checkInsDue = useMemo(
-    () => goals.filter((goal) => !goalIsOverdue(goal) && checkInState(goal).due),
-    [goals],
-  );
+  const weekly = weekContext ? (() => {
+    const today = new Date(weekContext.day + 'T12:00:00Z');
+    const monday = today.getTime() - ((today.getUTCDay() + 6) % 7) * 864e5;
+    const rows = goals.map(goal => {
+      const segments = Array.from({ length: 7 }, (_, i) => {
+        const day = new Date(monday + i * 864e5);
+        const date = day.toISOString().slice(0, 10);
+        const inZone = dayInTimezone(weekContext.timezone, day).dateKey;
+        const instant = inZone === date ? day : new Date(day.getTime() + (inZone > date ? -12 : 12) * 3600e3);
+        const slot = goalCheckinState(goal.checkin_config, goal.goal_checkins || [], instant, weekContext.timezone);
+        const created = goal.created_at ? dayInTimezone(weekContext.timezone, new Date(goal.created_at)).dateKey : date;
+        const scheduled = slot.scheduledToday && created <= date;
+        return { date, scheduled, completed: scheduled && slot.completed };
+      });
+      return { goal, segments };
+    });
+    return {
+      rows,
+      scheduled: rows.flatMap(row => row.segments).filter(slot => slot.scheduled).length,
+      completed: rows.flatMap(row => row.segments).filter(slot => slot.completed).length,
+    };
+  })() : null;
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col items-start sm:flex-row sm:items-center justify-between gap-4 scenic-readable-copy">
-        <div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--theme-primary)]">Plan · Direction</p><h1 className="text-2xl font-bold text-white mt-1">Goals</h1><p className="text-sm text-[var(--theme-text-muted)] mt-1">Measure outcomes and keep private check-in evidence. Optional AI discusses permitted numeric patterns.</p></div>
-        <Button variant="primary" onClick={() => setShowCreate(true)}><Plus className="w-4 h-4 mr-1.5" />New goal</Button>
-      </div>
+    <div className="arctic-secondary arctic-goals space-y-6">
+      <header className="page-head">
+        <span className="proto-eyebrow">A little, often</span>
+        <h1>Goals, checked in.</h1>
+        <p>Build the habits you want to keep, one small check-in at a time.</p>
+      </header>
+      <div className="arctic-screen-toolbar"><div><p className="sub">{goals.filter(goal=>checkInState(goal).completed).length} checked in today</p>{weekContext&&<p className="sub">{new Date(weekContext.day+'T12:00:00Z').toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'})}</p>}</div><button type="button" className="arctic-btn" onClick={()=>setShowCreate(true)}><Plus className="w-4 h-4"/>New goal</button></div>
 
-      {error && <div className="rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-200">{error}</div>}
-      <DomainInsightCard domain="goals" />
-
-      {checkInsDue.length > 0 && <div className="rounded-xl border border-amber-500/20 bg-amber-500/10 p-4 flex items-center justify-between gap-4"><div className="flex items-center gap-3"><AlertCircle className="w-5 h-5 text-amber-300" /><p className="text-sm text-amber-100">{checkInsDue.length} scheduled goal check-in{checkInsDue.length === 1 ? '' : 's'} due today.</p></div><button type="button" onClick={() => setCheckInGoal(checkInsDue[0])} className="inline-flex min-h-10 shrink-0 items-center rounded-lg px-3 text-xs font-semibold text-amber-100 hover:bg-amber-500/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300">Review now</button></div>}
-
-      {loading && <div className="flex justify-center py-12"><Loader2 className="w-8 h-8 text-[var(--theme-primary)] animate-spin" /></div>}
-      {!loading && goals.length === 0 && (
-        <GlassCard padding="lg" className="text-center py-8">
-          <Target className="mx-auto mb-3 h-8 w-8 text-[var(--theme-primary)]" aria-hidden="true" />
-          <p className="text-base font-semibold text-white">No goals yet.</p>
-          <p className="mx-auto mt-1 max-w-md text-sm leading-relaxed text-[var(--theme-text-muted)]">
-            Create an outcome you want CrysTrack to help you pursue.
-          </p>
-          <Button variant="primary" onClick={() => setShowCreate(true)} className="mt-4">
-            <Plus className="w-4 h-4 mr-1.5" /> Create your first goal
-          </Button>
-        </GlassCard>
+      {error && <div className="rounded-xl border border-[#1E7EA0]/20 bg-[#1E7EA0]/10 px-4 py-3 text-sm text-[#A9E4F7]">{error}</div>}
+      {!loading && weekly && weekly.rows.length > 0 && (
+        <section className="panel arctic-goal-summary" aria-label="Weekly check-ins">
+          <div className="goal-summary-top">
+            <div className="goal-summary-primary"><span className="proto-eyebrow">Showing up counts</span><div className="goal-lead-number"><strong>{weekly.completed}</strong><span> / {weekly.scheduled}</span></div><p className="sub">{weekly.completed} of {weekly.scheduled} planned check-ins this week.</p><p className="goal-weekrange sub">{[weekly.rows[0]?.segments[0]?.date,weekly.rows[0]?.segments[6]?.date].filter(Boolean).map(day=>new Date(day+'T12:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'})).join(' – ')}</p></div>
+            <div className="goal-summary-copy"><h2>Small steps.<br/><em>Steady progress.</em></h2><div className="goal-summary-stat"><strong>{weekly.rows.filter(row=>row.segments.some(slot=>slot.scheduled)&&row.segments.every(slot=>!slot.scheduled||slot.completed)).length}<span> / {weekly.rows.filter(row=>row.segments.some(slot=>slot.scheduled)).length}</span></strong><span className="sub">weekly goals complete</span></div></div>
+          </div>
+        </section>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        {goals.map((goal: any, index: number) => {
-          const percent = goalPercent(goal);
-          const state = checkInState(goal);
-          const overdue = goalIsOverdue(goal);
-          const due = !overdue && state.due;
-          const analysis = latestAnalysis(goal);
-          const start = goal.starting_value == null ? 0 : Number(goal.starting_value);
-          const current = Number(goal.progress_value ?? start);
-          const unit = goal.progress_unit || '';
-          return (
-            <GlassCard key={goal.id} padding="md" hover={!overdue} className={cn('animate-enter', overdue && 'ring-1 ring-red-300/40')} style={{ animationDelay: `${index * 60}ms` }}>
-              <div className="flex items-start justify-between gap-3 mb-3"><div className="flex items-center gap-2"><Target className={cn('w-5 h-5', overdue ? 'text-slate-500' : 'text-[var(--theme-primary)]')} /><StatusBadge status={overdue ? 'overdue' : goal.status} /></div><span className="text-xs uppercase tracking-wide text-[var(--theme-text-muted)]">{goal.progress_mode === 'ai' ? 'Private reflection' : 'Numeric'}</span></div>
-              <h3 className="text-lg font-semibold text-white">{goal.title}</h3>
-              {goal.description && <p className="text-sm text-[var(--theme-text-muted)] mt-1 line-clamp-2">{goal.description}</p>}
-
-              {percent != null ? <div className="mt-4"><div className="flex justify-between text-xs mb-1.5"><span className="text-[var(--theme-text-muted)]">Progress</span><span className="font-semibold text-[var(--theme-primary)]">{percent}%</span></div><Progress value={percent} className="h-2 bg-white/10" /><p className="text-xs text-[var(--theme-text-muted)] mt-1">{current}{unit ? ` ${unit}` : ''} of {goal.target_value}{unit ? ` ${unit}` : ''}</p></div> : <div className="mt-4 flex items-center gap-2 text-sm text-[var(--theme-text-muted)]"><BrainCircuit className="w-4 h-4 text-violet-300" /><span>Qualitative progress · private reflections stay local</span></div>}
-
-              {analysis && <div className={cn('mt-4 rounded-xl border p-3', analysisTone(analysis.status))}><div className="flex items-center gap-2"><BrainCircuit className="w-4 h-4" /><span className="text-xs font-bold uppercase tracking-wide">{String(analysis.status).replaceAll('_', ' ')}</span></div><p className="mt-2 text-xs">Saved AI feedback · {new Date(analysis.created_at).toLocaleDateString()}. Historical result, not live analysis.</p><p className="text-xs leading-relaxed mt-2 text-white/90">{analysis.summary}</p>{analysis.next_action && <p className="text-xs mt-2 text-white/70"><strong>Next:</strong> {analysis.next_action}</p>}</div>}
-
-              <Button size="sm" className="mt-3 w-full" disabled={refreshingGoal !== null}
-                onClick={() => void handleRefreshAnalysis(goal)}>
-                {refreshingGoal === goal.id ? 'Analyzing…' : goal.progress_mode === 'ai'
-                  ? 'Analyze my reflections' : 'Refresh AI feedback'}
-              </Button>
-              {goal.progress_mode === 'ai' && <p className="mt-1 text-xs text-[var(--theme-text-muted)]">
-                Your notes stay private unless you confirm sharing for this one analysis. Requires AI enabled in Settings.
-              </p>}
-              <div className="flex items-center justify-between gap-3 text-xs text-[var(--theme-text-muted)] mt-4 mb-4"><div className="flex items-center gap-1.5"><Calendar className="w-3.5 h-3.5" /><span>{goal.deadline ? getRelativeTime(goal.deadline) : 'No deadline'}</span></div>{overdue ? <span className="text-slate-400">Deadline passed</span> : due && <span className="text-amber-200">Check-in due</span>}</div>
-              <div className="flex items-stretch gap-2">
-                {overdue ? (
-                  <div className="flex-1 inline-flex items-center justify-center rounded-lg border border-white/10 bg-white/[0.025] px-3 py-2 text-xs font-medium text-slate-400">Deadline passed — check-ins closed</div>
-                ) : (
-                  <Button variant={due ? 'primary' : 'default'} size="sm" className="flex-1" disabled={!state.available} onClick={() => { setCheckInGoal(goal); setCheckIn({ ...emptyCheckIn, progressValue: percent != null ? String(current) : '' }); }}><MessageSquareText className="w-4 h-4 mr-1.5" />{state.completed ? 'Checked in' : state.available ? 'Check in' : 'Not scheduled today'}</Button>
-                )}
-                <button type="button" onClick={() => void handleDeleteGoal(goal)} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-xs font-semibold text-red-200 transition-colors hover:bg-red-500/20" title="Delete goal permanently"><Trash2 className="w-4 h-4" /><span className="hidden sm:inline">Delete</span></button>
-              </div>
-            </GlassCard>
-          );
-        })}
-      </div>
-
+      {loading && <div className="flex justify-center py-12"><Loader2 className="w-8 h-8 text-[var(--theme-primary)] animate-spin" /></div>}
+      {!loading && <div className="arctic-goals-workspace">
+        <section className="panel" aria-label="Your habits">
+          <h2>Your habits</h2><p className="sub">Check in once a day. Every step stays visible.</p>
+          {goals.map(goal=>{
+            const state=checkInState(goal),overdue=goalIsOverdue(goal),percent=goalPercent(goal);
+            const slots=weekly?.rows.find(row=>row.goal.id===goal.id)?.segments;
+            const done=slots?.filter(slot=>slot.completed).length??0,planned=slots?.filter(slot=>slot.scheduled).length??0;
+            return <article key={goal.id} id={'goal-'+goal.id} className="arctic-habit-row">
+              <div className="habit-main min-w-0"><div className="habit-title-row"><h3>{goal.title}</h3><span className="sub capitalize">{goal.checkin_config?.frequency||'Weekly'}</span></div>
+                {slots&&<div className="progress habit-progress" role="progressbar" aria-label={goal.title+' weekly check-ins'} aria-valuemin={0} aria-valuemax={100} aria-valuenow={planned?Math.round(done/planned*100):0}><i style={{width:(planned?done/planned*100:0)+'%'}}/></div>}
+                <p className="sub">{overdue?'Deadline passed':state.completed?'Checked in today':state.available?'Not checked in today':'Not scheduled today'}{percent!=null?' · '+percent+'% toward target':''}</p>
+              </div><div className="arctic-habit-count"><strong>{slots?done:'—'}<span>{slots?' / '+planned:''}</span></strong><span className="sub">this week</span></div>
+              <button type="button" className="arctic-btn goal-check" disabled={overdue||!state.available} onClick={()=>{setCheckInGoal(goal);setCheckIn({...emptyCheckIn,progressValue:percent!=null?String(goal.progress_value??goal.starting_value??0):''});}}>{state.completed?'Checked in':overdue?'Closed':state.available?'Check in today':'Not scheduled'}</button>
+              <button type="button" className="arctic-quiet-icon habit-delete" aria-label={'Delete '+goal.title} onClick={()=>void handleDeleteGoal(goal)}>×</button>
+            </article>;
+          })}
+          {!goals.length&&<p className="sub py-6">Add your first goal to begin.</p>}
+        </section>
+        <SavingsPurpose/>
+      </div>}
       <CreateModal isOpen={showCreate} onClose={() => setShowCreate(false)} title="Create goal" onSubmit={handleCreate}>
         <div className="space-y-4">
-          <div><label className="block text-sm font-medium text-slate-300 mb-1.5">Goal *</label><input value={newGoal.title} onChange={(e) => setNewGoal({ ...newGoal, title: e.target.value })} placeholder="e.g. Gain 10kg by December 13" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white placeholder:text-slate-500" /></div>
-          <div><label className="block text-sm font-medium text-slate-300 mb-1.5">Describe the outcome</label><textarea value={newGoal.description} onChange={(e) => setNewGoal({ ...newGoal, description: e.target.value })} placeholder="What would success look like?" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white resize-none h-20" /></div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4"><div><label className="block text-sm font-medium text-slate-300 mb-1.5">Deadline</label><input type="date" value={newGoal.deadline} onChange={(e) => setNewGoal({ ...newGoal, deadline: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" /></div><div><label className="block text-sm font-medium text-slate-300 mb-1.5">Category</label><input value={newGoal.category} onChange={(e) => setNewGoal({ ...newGoal, category: e.target.value })} placeholder="Fitness, Learning, Project…" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" /></div></div>
+          <div><label className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Goal *</label><input value={newGoal.title} onChange={(e) => setNewGoal({ ...newGoal, title: e.target.value })} placeholder="e.g. Gain 10kg by December 13" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white placeholder:text-[#1E7EA0]" /></div>
+          <div><label className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Describe the outcome</label><textarea value={newGoal.description} onChange={(e) => setNewGoal({ ...newGoal, description: e.target.value })} placeholder="What would success look like?" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white resize-none h-20" /></div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4"><div><label className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Deadline</label><input type="date" value={newGoal.deadline} onChange={(e) => setNewGoal({ ...newGoal, deadline: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" /></div><div><label className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Category</label><input value={newGoal.category} onChange={(e) => setNewGoal({ ...newGoal, category: e.target.value })} placeholder="Fitness, Learning, Project…" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" /></div></div>
 
           <div className="rounded-xl border border-white/10 bg-black/10 p-4 space-y-4">
-            <div><p className="text-sm font-medium text-white">How should progress be tracked?</p><p className="text-xs text-slate-400 mt-1">Use numbers when the outcome has a real measurement; use qualitative tracking for local written evidence. Optional AI can discuss numeric patterns; private reflections are not sent.</p></div>
-            <div className="grid grid-cols-2 gap-2"><button type="button" onClick={() => setNewGoal({ ...newGoal, progressMode: 'percentage' })} className={cn('rounded-xl border p-3 text-left', newGoal.progressMode === 'percentage' ? 'border-[var(--theme-primary)] bg-[color-mix(in_srgb,var(--theme-primary)_14%,transparent)]' : 'border-white/10 bg-white/[0.03]')}><p className="text-xs font-semibold text-white">Numeric / Percentage</p><p className="text-xs text-slate-400 mt-1">Weight, books, pages, %, projects…</p></button><button type="button" onClick={() => setNewGoal({ ...newGoal, progressMode: 'ai', aiCoaching: true })} className={cn('rounded-xl border p-3 text-left', newGoal.progressMode === 'ai' ? 'border-violet-400/50 bg-violet-500/10' : 'border-white/10 bg-white/[0.03]')}><p className="text-xs font-semibold text-white">Qualitative / Reflection</p><p className="text-xs text-slate-400 mt-1">Private evidence, with optional numeric-pattern coaching.</p></button></div>
-            {newGoal.progressMode === 'percentage' && <><div className="grid grid-cols-3 gap-2"><div><label className="block text-xs text-slate-400 mb-1">Starting</label><input type="number" value={newGoal.startingValue} onChange={(e) => setNewGoal({ ...newGoal, startingValue: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white" /></div><div><label className="block text-xs text-slate-400 mb-1">Target</label><input type="number" value={newGoal.targetValue} onChange={(e) => setNewGoal({ ...newGoal, targetValue: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white" /></div><div><label className="block text-xs text-slate-400 mb-1">Unit</label><input value={newGoal.progressUnit} onChange={(e) => setNewGoal({ ...newGoal, progressUnit: e.target.value })} placeholder="kg, books, %" className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white" /></div></div><label className="flex items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked={newGoal.aiCoaching} onChange={(e) => setNewGoal({ ...newGoal, aiCoaching: e.target.checked })} /> Add AI coaching to my numeric check-ins</label></>}
+            <div><p className="text-sm font-medium text-white">How should progress be tracked?</p><p className="text-xs text-[#4DB6D6] mt-1">Use numbers when the outcome has a real measurement; use qualitative tracking for local written evidence. Optional AI can discuss numeric patterns; private reflections are not sent.</p></div>
+            <div className="grid grid-cols-2 gap-2"><button type="button" onClick={() => setNewGoal({ ...newGoal, progressMode: 'percentage' })} className={cn('rounded-xl border p-3 text-left', newGoal.progressMode === 'percentage' ? 'border-[var(--theme-primary)] bg-[color-mix(in_srgb,var(--theme-primary)_14%,transparent)]' : 'border-white/10 bg-white/[0.03]')}><p className="text-xs font-semibold text-white">Numeric / Percentage</p><p className="text-xs text-[#4DB6D6] mt-1">Weight, books, pages, %, projects…</p></button><button type="button" onClick={() => setNewGoal({ ...newGoal, progressMode: 'ai', aiCoaching: true })} className={cn('rounded-xl border p-3 text-left', newGoal.progressMode === 'ai' ? 'border-[#4DB6D6]/50 bg-[#1E7EA0]/10' : 'border-white/10 bg-white/[0.03]')}><p className="text-xs font-semibold text-white">Qualitative / Reflection</p><p className="text-xs text-[#4DB6D6] mt-1">Private evidence, with optional numeric-pattern coaching.</p></button></div>
+            {newGoal.progressMode === 'percentage' && <><div className="grid grid-cols-3 gap-2"><div><label className="block text-xs text-[#4DB6D6] mb-1">Starting</label><input type="number" value={newGoal.startingValue} onChange={(e) => setNewGoal({ ...newGoal, startingValue: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white" /></div><div><label className="block text-xs text-[#4DB6D6] mb-1">Target</label><input type="number" value={newGoal.targetValue} onChange={(e) => setNewGoal({ ...newGoal, targetValue: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white" /></div><div><label className="block text-xs text-[#4DB6D6] mb-1">Unit</label><input value={newGoal.progressUnit} onChange={(e) => setNewGoal({ ...newGoal, progressUnit: e.target.value })} placeholder="kg, books, %" className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white" /></div></div></>}
           </div>
 
           <div className="rounded-xl border border-white/10 bg-black/10 p-4 space-y-4">
-            <div className="flex gap-2"><Bell className="w-4 h-4 text-[var(--theme-primary)] mt-0.5" /><div><p className="text-sm font-medium text-white">Check-in rhythm</p><p className="text-xs text-slate-400 mt-1">Each scheduled occurrence expires on its own boundary; a missed occurrence counts as no progress evidence recorded for that period.</p></div></div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3"><div><label className="block text-xs text-slate-400 mb-1">Frequency</label><select value={newGoal.checkinFrequency} onChange={(e) => setCheckinFrequency(e.target.value)} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white"><option value="daily" className="bg-slate-950">Daily</option><option value="weekly" className="bg-slate-950">Weekly</option><option value="specific" className="bg-slate-950">Specific days</option></select></div><div><label className="block text-xs text-slate-400 mb-1">Check-in time</label><input type="time" value={newGoal.checkinTime} onChange={(e) => setNewGoal({ ...newGoal, checkinTime: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white" /></div></div>
-            {newGoal.checkinFrequency !== 'daily' && <div className="flex flex-wrap gap-2">{weekdays.map((day, index) => <button type="button" key={day} onClick={() => toggleCheckinDay(index)} className={cn('px-2.5 py-1.5 rounded-lg border text-xs', newGoal.checkinDays.includes(index) ? 'border-[var(--theme-primary)] text-white bg-white/10' : 'border-white/10 text-slate-400')}>{day}</button>)}</div>}
-            <div><label className="block text-xs text-slate-400 mb-1">Reminder channel</label><select value={newGoal.reminderChannel} onChange={(e) => setNewGoal({ ...newGoal, reminderChannel: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white"><option value="push" className="bg-slate-950">Web Push</option><option value="telegram" className="bg-slate-950">Telegram</option><option value="both" className="bg-slate-950">Web Push + Telegram</option></select></div>
-            {newGoal.deadline && <label className="flex items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked={newGoal.deadlineReminders} onChange={(e) => setNewGoal({ ...newGoal, deadlineReminders: e.target.checked })} /> Warn me as the goal deadline approaches</label>}
+            <div className="flex gap-2"><Bell className="w-4 h-4 text-[var(--theme-primary)] mt-0.5" /><div><p className="text-sm font-medium text-white">Check-in rhythm</p><p className="text-xs text-[#4DB6D6] mt-1">Each scheduled occurrence expires on its own boundary; a missed occurrence counts as no progress evidence recorded for that period.</p></div></div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3"><div><label className="block text-xs text-[#4DB6D6] mb-1">Frequency</label><select value={newGoal.checkinFrequency} onChange={(e) => setCheckinFrequency(e.target.value)} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white"><option value="daily" className="bg-[#0B2A3D]">Daily</option><option value="weekly" className="bg-[#0B2A3D]">Weekly</option><option value="specific" className="bg-[#0B2A3D]">Specific days</option></select></div><div><label className="block text-xs text-[#4DB6D6] mb-1">Check-in time</label><input type="time" value={newGoal.checkinTime} onChange={(e) => setNewGoal({ ...newGoal, checkinTime: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white" /></div></div>
+            {newGoal.checkinFrequency !== 'daily' && <div className="flex flex-wrap gap-2">{weekdays.map((day, index) => <button type="button" key={day} onClick={() => toggleCheckinDay(index)} className={cn('px-2.5 py-1.5 rounded-lg border text-xs', newGoal.checkinDays.includes(index) ? 'border-[var(--theme-primary)] text-white bg-white/10' : 'border-white/10 text-[#4DB6D6]')}>{day}</button>)}</div>}
+            <div><label className="block text-xs text-[#4DB6D6] mb-1">Reminder channel</label><select value={newGoal.reminderChannel} onChange={(e) => setNewGoal({ ...newGoal, reminderChannel: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white"><option value="push" className="bg-[#0B2A3D]">Web Push</option><option value="telegram" className="bg-[#0B2A3D]">Telegram</option><option value="both" className="bg-[#0B2A3D]">Web Push + Telegram</option></select></div>
+            {newGoal.deadline && <label className="flex items-center gap-2 text-xs text-[#A9E4F7]"><input type="checkbox" checked={newGoal.deadlineReminders} onChange={(e) => setNewGoal({ ...newGoal, deadlineReminders: e.target.checked })} /> Warn me as the goal deadline approaches</label>}
           </div>
         </div>
       </CreateModal>
 
       <CreateModal isOpen={Boolean(checkInGoal)} onClose={() => { setCheckInGoal(null); setCheckIn(emptyCheckIn); }} title={checkInGoal ? `Check in · ${checkInGoal.title}` : 'Goal check-in'} onSubmit={submitCheckIn}>
         <div className="space-y-4">
-          {checkInGoal?.progress_mode === 'percentage' && <div><label className="block text-sm font-medium text-slate-300 mb-1.5">Current {checkInGoal.progress_unit || 'value'}</label><input type="number" value={checkIn.progressValue} onChange={(e) => setCheckIn({ ...checkIn, progressValue: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" /><p className="text-xs text-slate-500 mt-1">CrysTrack calculates the real percentage from your starting and target values.</p></div>}
-          <div><label className="block text-sm font-medium text-slate-300 mb-1.5">What moved forward?</label><textarea value={checkIn.responseText} onChange={(e) => setCheckIn({ ...checkIn, responseText: e.target.value })} placeholder={checkInGoal?.progress_mode === 'ai' ? 'Describe what you did or what changed. This private reflection stays local. Permitted AI uses numeric patterns; you can choose text to discuss in AI chat.' : 'Optional evidence or context for this progress update.'} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white resize-none h-24" /></div>
-          <div><label className="block text-sm font-medium text-slate-300 mb-1.5">What did you learn?</label><textarea value={checkIn.learnedText} onChange={(e) => setCheckIn({ ...checkIn, learnedText: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white resize-none h-16" /></div>
-          <div><label className="block text-sm font-medium text-slate-300 mb-1.5">Blockers</label><textarea value={checkIn.blockers} onChange={(e) => setCheckIn({ ...checkIn, blockers: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white resize-none h-16" /></div>
-          <div><label className="block text-sm font-medium text-slate-300 mb-1.5">Minutes spent</label><input type="number" min="0" value={checkIn.durationMinutes} onChange={(e) => setCheckIn({ ...checkIn, durationMinutes: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" /></div>
-          {(checkInGoal?.progress_mode === 'ai' || checkInGoal?.ai_coaching) && <div className="rounded-xl border border-violet-500/20 bg-violet-500/10 p-3 text-xs text-violet-100"><div className="flex gap-2"><BrainCircuit className="w-4 h-4 shrink-0" /><p>For automatic check-ins, AI only receives limited numeric progress, timing and check-in patterns when enabled in Privacy settings. Goal titles, target values and private reflections are not sent automatically. AI cannot evaluate your full goal or written evidence unless you separately confirm sharing with “Analyze my reflections”.</p></div></div>}
+          {checkInGoal?.progress_mode === 'percentage' && <div><label className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Current {checkInGoal.progress_unit || 'value'}</label><input type="number" value={checkIn.progressValue} onChange={(e) => setCheckIn({ ...checkIn, progressValue: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" /><p className="text-xs text-[#1E7EA0] mt-1">CrysTrack calculates the real percentage from your starting and target values.</p></div>}
+          <div><label className="block text-sm font-medium text-[#A9E4F7] mb-1.5">What moved forward?</label><textarea value={checkIn.responseText} onChange={(e) => setCheckIn({ ...checkIn, responseText: e.target.value })} placeholder={checkInGoal?.progress_mode === 'ai' ? 'Describe what you did or what changed. This private reflection stays local. Permitted AI uses numeric patterns; you can choose text to discuss in AI chat.' : 'Optional evidence or context for this progress update.'} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white resize-none h-24" /></div>
+          <div><label className="block text-sm font-medium text-[#A9E4F7] mb-1.5">What did you learn?</label><textarea value={checkIn.learnedText} onChange={(e) => setCheckIn({ ...checkIn, learnedText: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white resize-none h-16" /></div>
+          <div><label className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Blockers</label><textarea value={checkIn.blockers} onChange={(e) => setCheckIn({ ...checkIn, blockers: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white resize-none h-16" /></div>
+          <div><label className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Minutes spent</label><input type="number" min="0" value={checkIn.durationMinutes} onChange={(e) => setCheckIn({ ...checkIn, durationMinutes: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" /></div>
+          {(checkInGoal?.progress_mode === 'ai' || checkInGoal?.ai_coaching) && <div className="rounded-xl border border-[#1E7EA0]/20 bg-[#1E7EA0]/10 p-3 text-xs text-[#E6F8FF]"><div className="flex gap-2"><BrainCircuit className="w-4 h-4 shrink-0" /><p>For automatic check-ins, AI only receives limited numeric progress, timing and check-in patterns when enabled in Privacy settings. Goal titles, target values and private reflections are not sent automatically. AI cannot evaluate your full goal or written evidence from numeric patterns alone.</p></div></div>}
         </div>
       </CreateModal>
     </div>

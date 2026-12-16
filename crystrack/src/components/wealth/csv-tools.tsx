@@ -30,7 +30,7 @@ import {
 } from '@/lib/csv/statement';
 import { z } from 'zod';
 const control =
-  'mt-1 min-h-10 w-full min-w-0 rounded-xl border border-white/25 bg-slate-950/95 px-3 py-2 text-sm text-white [color-scheme:dark] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200';
+  'mt-1 min-h-10 w-full min-w-0 rounded-xl border border-white/25 bg-[#0B2A3D]/95 px-3 py-2 text-sm text-white [color-scheme:dark] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]';
 type Context = z.infer<typeof csvContextSchema>;
 type Receipt = z.infer<typeof csvReceiptSchema>;
 type Intent = z.infer<typeof csvImportRequestSchema>;
@@ -149,16 +149,16 @@ function OwnedCsv({ owner, onChange }: { owner: string; onChange: () => Promise<
       <GlassCard padding="md">
         <div
           data-testid="csv-reading-surface"
-          className="rounded-xl border border-white/15 bg-slate-950/80 p-4 text-white"
+          className="rounded-xl border border-white/15 bg-[#0B2A3D]/80 p-4 text-white"
         >
           <h2 id="csv-tools-title" className="text-xl font-semibold">
             CSV statement tools
           </h2>
-          <p className="mt-2 text-sm text-slate-100">
+          <p className="mt-2 text-sm text-[#E6F8FF]">
             Bring reviewed NGN transactions into Wealth, or keep a complete copy of your ledger.
             Everyday tracking stays in Overview.
           </p>
-          <p className="mt-2 text-sm text-slate-100">
+          <p className="mt-2 text-sm text-[#E6F8FF]">
             No automatic import. Your file is parsed in this browser; only explicitly selected,
             confirmed rows are saved. Historical imports earn no Crystal Shards and never confirm
             bills or expected money.
@@ -176,13 +176,13 @@ function OwnedCsv({ owner, onChange }: { owner: string; onChange: () => Promise<
           >
             Import CSV
           </Button>
-          <p className="mt-2 text-xs text-slate-200">
+          <p className="mt-2 text-xs text-[#A9E4F7]">
             UTF-8 CSV · up to 1 MiB / 500 transactions. These are supported formats, not a promise
             of compatibility with every bank or fintech exporter. Use only a trusted statement you
             intend to record.
           </p>
           {error && (
-            <p role="alert" className="mt-3 rounded-xl bg-slate-950/95 p-3 text-sm text-amber-100">
+            <p role="alert" className="mt-3 rounded-xl bg-[#0B2A3D]/95 p-3 text-sm text-[#E6F8FF]">
               {error}
             </p>
           )}
@@ -213,7 +213,7 @@ function OwnedCsv({ owner, onChange }: { owner: string; onChange: () => Promise<
             </div>
           )}
           {receipt && (
-            <p role="status" className="mt-3 text-sm text-cyan-100 tabular-nums">
+            <p role="status" className="mt-3 text-sm text-[#E6F8FF] tabular-nums">
               Confirmed import: {receipt.count} transactions · income {exactMoney(receipt.income)} ·
               expenses {exactMoney(receipt.expense)}. No spending shards added.
             </p>
@@ -221,9 +221,9 @@ function OwnedCsv({ owner, onChange }: { owner: string; onChange: () => Promise<
         </div>
       </GlassCard>
       <GlassCard padding="md">
-        <div className="rounded-xl border border-white/15 bg-slate-950/80 p-4 text-white">
+        <div className="rounded-xl border border-white/15 bg-[#0B2A3D]/80 p-4 text-white">
           <h3 className="text-lg font-semibold">Export your ledger</h3>
-          <p className="mt-2 text-sm text-slate-100">
+          <p className="mt-2 text-sm text-[#E6F8FF]">
             Inclusive saved-zone dates, all flow kinds, exact NGN and ISO instants. Up to 366 days /
             10,000 records; larger scopes fail clearly. Notes are off by default. Spreadsheet
             formulas are neutralized.
@@ -264,7 +264,7 @@ function OwnedCsv({ owner, onChange }: { owner: string; onChange: () => Promise<
           >
             {exporting ? 'Preparing complete export…' : 'Export CSV'}
           </Button>
-          <p className="mt-2 text-xs text-slate-200">
+          <p className="mt-2 text-xs text-[#A9E4F7]">
             CSV is an archive of existing entries, including protected bill/import origins. Do not
             import it again as new transactions.
           </p>
@@ -543,7 +543,7 @@ function ImportDialog({
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-sm" />
+        <Dialog.Overlay className="fixed inset-0 z-[70] bg-black/60" />
         <Dialog.Content
           onCloseAutoFocus={(e) => {
             e.preventDefault();
@@ -555,10 +555,10 @@ function ImportDialog({
             if (working) e.preventDefault();
           }}
           onInteractOutside={(e) => e.preventDefault()}
-          className="fixed left-1/2 top-[4dvh] z-[71] flex max-h-[92dvh] w-[calc(100vw_-_1rem)] max-w-[1400px] -translate-x-1/2 flex-col overflow-y-auto [&_button]:min-h-10 [&_button]:shrink-0 rounded-2xl border border-white/25 bg-slate-950/95 p-4 text-white shadow-xl sm:p-6"
+          className="fixed left-1/2 top-[4dvh] z-[71] flex max-h-[92dvh] w-[calc(100vw_-_1rem)] max-w-[1400px] -translate-x-1/2 flex-col overflow-y-auto [&_button]:min-h-10 [&_button]:shrink-0 rounded-2xl border border-white/25 bg-[#0B2A3D]/95 p-4 text-white shadow-xl sm:p-6"
         >
           <Dialog.Title className="text-xl font-semibold">Review a CSV statement</Dialog.Title>
-          <Dialog.Description className="mt-2 text-sm text-slate-200">
+          <Dialog.Description className="mt-2 text-sm text-[#A9E4F7]">
             Nothing is imported until you explicitly confirm. Import actual income/expenses only;
             savings, debts and internal transfers use their existing Wealth tools. Date-only rows
             use {context.timezone} midnight, not an invented bank payment time. Correct mistakes
@@ -572,7 +572,7 @@ function ImportDialog({
           {error && (
             <p
               role="alert"
-              className="mt-3 rounded-xl border border-amber-200/30 bg-slate-950 p-3 text-sm text-amber-100"
+              className="mt-3 rounded-xl border border-[#A9E4F7]/30 bg-[#0B2A3D] p-3 text-sm text-[#E6F8FF]"
             >
               {error}
             </p>
@@ -616,7 +616,7 @@ function ImportDialog({
                       setSource(e.target.value);
                     }}
                   />
-                  <span id="csv-source-help" className="text-xs text-slate-200">
+                  <span id="csv-source-help" className="text-xs text-[#A9E4F7]">
                     Stable lowercase account key. Do not rename it to bypass duplicate references.
                   </span>
                 </label>
@@ -706,7 +706,7 @@ function ImportDialog({
               {parsed && (
                 <>
                   <h3 className="mt-5 text-lg font-semibold">Column mapping</h3>
-                  <p className="mt-1 text-xs text-slate-200">
+                  <p className="mt-1 text-xs text-[#A9E4F7]">
                     Changing mapping/date convention resets row corrections and selections. Balance
                     is ignored. Exported ledger archives must not be imported again.
                   </p>
@@ -749,7 +749,7 @@ function ImportDialog({
                       </label>
                     ))}
                   </div>
-                  <p className="mt-3 text-xs text-slate-200 break-words [overflow-wrap:anywhere]">
+                  <p className="mt-3 text-xs text-[#A9E4F7] break-words [overflow-wrap:anywhere]">
                     First-row mapping preview:{' '}
                     {parsed.headers.map((h, i) => `${h}: ${parsed.rows[0][i]}`).join(' · ')}
                   </p>
@@ -803,7 +803,7 @@ function ImportDialog({
                         <article
                           key={i}
                           aria-label={'Statement row ' + (i + 1)}
-                          className="min-w-0 rounded-xl border border-white/20 bg-slate-950/95 p-4 text-sm"
+                          className="min-w-0 rounded-xl border border-white/20 bg-[#0B2A3D]/95 p-4 text-sm"
                         >
                           <h4 className="font-semibold">Row {i + 1}</h4>
                           <label className="mt-2 flex min-h-10 items-center gap-3">
@@ -823,7 +823,7 @@ function ImportDialog({
                             />
                             Include row {i + 1}
                           </label>
-                          <p className="text-xs text-slate-200">
+                          <p className="text-xs text-[#A9E4F7]">
                             {v.success
                               ? 'Valid NGN row'
                               : d.initialIssue ||
@@ -987,10 +987,10 @@ function ImportDialog({
                     {working ? 'Checking…' : 'Check selected rows'}
                   </Button>
                   {review && (
-                    <div className="mt-4 rounded-xl border border-cyan-200/30 bg-slate-950/95 p-4">
+                    <div className="mt-4 rounded-xl border border-[#A9E4F7]/30 bg-[#0B2A3D]/95 p-4">
                       <h3 className="font-semibold">Authoritative duplicate review</h3>
                       {reviewStale && (
-                        <p role="status" className="mt-2 text-sm text-amber-100">
+                        <p role="status" className="mt-2 text-sm text-[#E6F8FF]">
                           Review changed. Check selected rows again before confirming.
                         </p>
                       )}

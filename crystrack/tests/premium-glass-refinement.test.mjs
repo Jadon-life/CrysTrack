@@ -11,7 +11,7 @@ test('refinement loads after the September glass cascade and preserves theme tok
   assert.ok(layout.indexOf("import './premium-glass-refinement.css';") > layout.indexOf("import './premium-physical-ui-final.css';"));
   assert.match(css, /var\(--theme-glass-tint\)/);
   assert.match(css, /var\(--theme-primary\)/);
-  assert.match(theme, /#38a8ff/);
+  assert.match(theme, /#A9E4F7/);
   assert.doesNotMatch(css, /#D9B65D/i);
 });
 

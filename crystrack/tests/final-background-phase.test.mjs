@@ -4,10 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 const root = process.cwd(); const read = (relative) => fs.readFileSync(path.join(root, relative), 'utf8');
 
-test('final background renderer is a single static still-image surface', () => {
+test('prototype background is CSS aurora plus lazy Three.js surface', () => {
   const renderer = read('src/components/layout/environment-background.tsx');
-  assert.match(renderer, /environment-stability-image/);
-  assert.match(renderer, /data-background-rotation="8-photo-static-v10"/);
+  assert.match(renderer, /AuroraScene/);
+  assert.match(renderer, /three-scene/);
   assert.doesNotMatch(renderer, /<video|iframe|new Image\(|image\.decode|warmBrowserCache|environment-weather/);
 });
 

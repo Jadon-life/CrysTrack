@@ -38,7 +38,7 @@ export function SyncIndicator() {
     <button
       type="button"
       onClick={() => void syncOutbox()}
-      className="fixed bottom-4 left-1/2 z-40 -translate-x-1/2 rounded-full border border-white/15 bg-slate-950/85 px-4 py-2 text-xs text-slate-100 shadow-lg backdrop-blur focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200"
+      className="fixed bottom-4 left-1/2 z-40 -translate-x-1/2 rounded-full border border-white/15 bg-[#0B2A3D]/85 px-4 py-2 text-xs text-[#E6F8FF] shadow-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]"
       role="status"
       aria-live="polite"
     >

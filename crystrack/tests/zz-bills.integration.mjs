@@ -23,7 +23,8 @@ const clock = (n) =>
   );
 after(() =>
   localSql(
-    "CREATE OR REPLACE FUNCTION crystrack_bills.clock() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path='' AS $$ SELECT clock_timestamp() $$",
+    `CREATE OR REPLACE FUNCTION crystrack_bills.clock() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path='' AS $$ SELECT clock_timestamp() $$;
+     CREATE OR REPLACE FUNCTION crystrack_budgets.clock() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path='' AS $$ SELECT clock_timestamp() $$;`,
   ),
 );
 function fixture(zone = 'Africa/Lagos') {
@@ -126,12 +127,13 @@ test('one explicit atomic payment creates exact source, budget spend and no extr
   assert.equal(count('activity_events', u), '1');
   assert.equal(count('sep28_crystal_events', u), beforeAwards);
   assert.equal(count('wealth_expected_flows', u), beforeExpected);
+  localSql("CREATE OR REPLACE FUNCTION crystrack_budgets.clock() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path='' AS $$ SELECT crystrack_bills.clock() $$");
   const budget = json(u, 'wealth_budget_month()').items.find((c) => c.category === 'Utilities');
   assert.equal(budget.spent, '120.02');
   assert.equal(list(u).plans.seven, '0.00');
   assert.equal(
     scalar(
-      `SELECT amount::text||':'||bill_id::text||':'||bill_occurrence_id::text FROM money_entries WHERE id='${p.entryId}'`,
+      `SELECT amount::text||':'||sep28_bill_id::text||':'||bill_occurrence_id::text FROM money_entries WHERE id='${p.entryId}' AND bill_id IS NULL`,
     ),
     '120.02:' + id + ':' + o.id,
   );

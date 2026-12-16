@@ -1,16 +1,24 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
-import { GlassCard } from '@/components/shared/glass-card';
-import { fetcher } from '@/lib/api';
-import { cn } from '@/lib/utils';
+import Link from 'next/link';
+import { CalendarDays, Check, ChevronLeft, ChevronRight, ClipboardList, Loader2, MapPin } from 'lucide-react';
+import { fetcher, patch, post } from '@/lib/api';
+import { isRestrictedPreview } from '@/lib/preview/mode';
 import { dayInTimezone } from '@/lib/today-progress';
 import { calendarDeadlineDay } from '@/lib/calendar-date';
-import { CoursesPanel } from '@/components/courses/courses-panel';
-import { CLASS_TONE, classesForWeekday, type CalendarCourse, type TimetableEntry } from '@/lib/calendar-classes';
+import { classesForWeekday, detailedClassesForWeekday, clock, type CalendarCourse, type TimetableEntry } from '@/lib/calendar-classes';
 
-const weekdayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const weekdayNames = ['S','M','T','W','T','F','S'];
+const weekdayLong = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+function shortClock(value?: string|null) {
+  const m=clock(value).match(/^(\d{1,2}):(\d{2})$/);
+  if(!m)return '—';
+  const hour=Number(m[1]);return `${hour%12||12}${m[2]==='00'?'':':'+m[2]}${hour<12?'am':'pm'}`;
+}
+function civilLabel(date: Date) {
+  return date.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'}).replace(',','');
+}
 
 function dateKey(date: Date) {
   const y = date.getFullYear();
@@ -23,11 +31,12 @@ export default function CalendarPage() {
   const [cursor, setCursor] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
   const [selected, setSelected] = useState(() => dateKey(new Date()));
   const [timezone, setTimezone] = useState('UTC');
-  const [hovered, setHovered] = useState<string | null>(null);
+  const [busy,setBusy]=useState<string|null>(null);
+  const [error,setError]=useState('');
+  const [dayRead,setDayRead]=useState<{day:string;items:any[]}|null>(null);
   const [tasks, setTasks] = useState<any[]>([]);
-  const [goals, setGoals] = useState<any[]>([]);
   const [assignments, setAssignments] = useState<any[]>([]);
-  const [feed, setFeed] = useState<any>({ bills: [], expected: [], tentative: [] });
+  const [assignmentMonth,setAssignmentMonth]=useState('');
   const [courses, setCourses] = useState<CalendarCourse[]>([]);
   const [timetable, setTimetable] = useState<TimetableEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -43,11 +52,8 @@ export default function CalendarPage() {
         zone = 'UTC';
       }
       const current = dayInTimezone(zone);
-      const [taskData, goalData, assignmentData, feedData, courseData] = await Promise.all([
-        fetcher(`/api/tasks?date=${current.dateKey}&weekday=${current.weekday}`).catch(() => []),
-        fetcher('/api/goals').catch(() => []),
-        fetcher('/api/assignments').catch(() => []),
-        fetcher('/api/calendar/feed').catch(() => null),
+      const [taskData, courseData] = await Promise.all([
+        fetcher(`/api/tasks?date=${current.dateKey}&weekday=${current.weekday}`).catch(() => null),
         fetcher('/api/courses').catch(() => null),
       ]);
       if (!active) return;
@@ -55,9 +61,8 @@ export default function CalendarPage() {
       setSelected(current.dateKey);
       setCursor(new Date(Number(current.dateKey.slice(0, 4)), Number(current.dateKey.slice(5, 7)) - 1, 1));
       setTasks(Array.isArray(taskData) ? taskData : []);
-      setGoals(Array.isArray(goalData) ? goalData : []);
-      setAssignments(Array.isArray(assignmentData) ? assignmentData : []);
-      if (feedData) setFeed(feedData);
+      setDayRead(Array.isArray(taskData)?{day:current.dateKey,items:taskData}:null);
+      if(!Array.isArray(taskData)||!courseData)setError('Some calendar records could not be loaded.');
       setCourses(Array.isArray(courseData?.courses) ? courseData.courses : []);
       setTimetable(Array.isArray(courseData?.timetable) ? courseData.timetable : []);
       setLoading(false);
@@ -73,24 +78,13 @@ export default function CalendarPage() {
       1,
     );
 
-    const last = new Date(
-      cursor.getFullYear(),
-      cursor.getMonth() + 1,
-      0,
-    );
-
     const gridStart = new Date(first);
     gridStart.setDate(
       first.getDate() - first.getDay(),
     );
 
-    const cellCount =
-      Math.ceil(
-        (
-          first.getDay() +
-          last.getDate()
-        ) / 7,
-      ) * 7;
+    // Keep the approved six-row month geometry stable between months.
+    const cellCount = 42;
 
     return Array.from(
       { length: cellCount },
@@ -113,156 +107,136 @@ export default function CalendarPage() {
     );
   }, [cursor]);
 
+  const monthKey=dateKey(cursor).slice(0,7);
+  const rangeStart=dateKey(cells[0].date),rangeEnd=dateKey(cells[cells.length-1].date);
+  useEffect(()=>{
+    if(loading)return;
+    let active=true;
+    const read=async()=>{
+      try{
+        const rows:any[]=[];
+        for(let page=0;active;page++){
+          const params=new URLSearchParams({page:String(page),state:'all',limit:'200',from:rangeStart,to:rangeEnd});
+          const result=await fetcher('/api/assignments?'+params);
+          if(!Array.isArray(result?.items))throw Error('Incomplete deadlines response.');
+          rows.push(...result.items);
+          if(!result.hasMore)break;
+        }
+        if(active){setAssignments(rows);setAssignmentMonth(monthKey);}
+      }catch{if(active){setError('Calendar deadlines could not be verified.');setAssignmentMonth('');}}
+    };
+    void read();return()=>{active=false;};
+  },[loading,rangeStart,rangeEnd,monthKey]);
   const eventDay = (value: unknown) => calendarDeadlineDay(value, timezone);
   const todayKey = dayInTimezone(timezone).dateKey;
-  const eventsFor = (date: Date) => {
-    const key = dateKey(date);
-    // The cells are pure civil dates. Get their weekday without consulting the
-    // browser's current clock or interpreting a deadline in browser local time.
-    const weekday = new Date(`${key}T12:00:00Z`).getUTCDay();
-    const classEvents = classesForWeekday(weekday, timetable, courses);
-    const taskEvents = tasks.filter((task: any) => task.task_schedules?.some((schedule: any) => schedule.weekday === weekday && (!schedule.start_date || (eventDay(schedule.start_date) ?? '') <= key) && (!schedule.end_date || (eventDay(schedule.end_date) ?? '9999') >= key))).map((task: any) => ({ type: 'task', title: task.title, tone: 'bg-emerald-400' }));
-    const assignmentEvents = assignments.filter((item: any) => eventDay(item.deadline) === key).map((item: any) => ({ type: 'assignment', title: item.title, tone: 'bg-amber-400' }));
-    const goalEvents = goals.filter((goal: any) => eventDay(goal.deadline) === key).map((goal: any) => ({ type: 'goal', title: goal.title, tone: 'bg-violet-400' }));
-    const billEvents = (feed.bills ?? []).filter((b: any) => b.day === key).map((b: any) => ({ type: 'bill', title: `${b.title} · ₦${Number(b.amount).toLocaleString('en-NG')} due`, tone: 'bg-orange-400' }));
-    const expectedEvents = (feed.expected ?? []).filter((f: any) => eventDay(f.expectedOn) === key).map((f: any) => ({ type: 'expected', title: `${f.direction === 'income' ? 'Expected in' : 'Expected out'}: ${f.title} · ₦${Number(f.amount).toLocaleString('en-NG')}`, tone: 'bg-lime-300' }));
-    const tentativeEvents = (feed.tentative ?? []).filter((t: any) => t.day === key).map((t: any) => ({ type: 'tentative', title: `${t.title} (tentative — not confirmed)`, tone: 'bg-sky-300' }));
-    return [...classEvents, ...assignmentEvents, ...goalEvents, ...taskEvents, ...billEvents, ...expectedEvents, ...tentativeEvents];
+  // A day-specific read supplies frozen routines and one-off task occurrences.
+  // Never infer completion from a repeating schedule.
+  useEffect(()=>{
+    if(loading)return;
+    let active=true;
+    void fetcher(`/api/tasks?date=${selected}`).then(items=>{
+      if(active&&Array.isArray(items))setDayRead({day:selected,items});
+    }).catch(()=>{if(active)setError('Some task records could not be verified.');});
+    return()=>{active=false;};
+  },[selected,loading]);
+  const scheduledFor=(task:any,key:string,weekday:number)=>task.task_schedules?.some((schedule:any)=>schedule.weekday===weekday&&
+    (!schedule.start_date||(eventDay(schedule.start_date)??'9999')<=key)&&
+    (!schedule.end_date||(eventDay(schedule.end_date)??'')>=key));
+  const eventsFor=(date:Date)=>{
+    const key=dateKey(date);
+    const weekday=new Date(`${key}T12:00:00Z`).getUTCDay();
+    const classEvents=classesForWeekday(weekday,timetable,courses);
+    const deadlineEvents=(assignmentMonth===monthKey?assignments:[]).filter(item=>eventDay(item.deadline)===key&&item.status!=='archived');
+    const recorded=dayRead?.day===key?dayRead.items:key===todayKey?tasks:null;
+    const taskEvents=(recorded??tasks).filter(task=>
+      (recorded&&task.scheduled_today&&(key===todayKey||!isRestrictedPreview()))||
+      (key!==todayKey&&scheduledFor(task,key,weekday))
+    ).map(task=>({...task,calendarStatus:recorded&&task.scheduled_today&&(key===todayKey||!isRestrictedPreview())?task.today_status:'planned'}));
+    return {classes:classEvents,assignments:deadlineEvents,tasks:taskEvents};
   };
-
-  const selectedDate = new Date(`${selected}T12:00:00`);
-  const selectedEvents = eventsFor(selectedDate);
-  const groupsForSelected = [
-    { type: 'class', label: 'Classes', tone: CLASS_TONE },
-    { type: 'task', label: 'Routines', tone: 'bg-emerald-400' },
-    { type: 'assignment', label: 'Assignments', tone: 'bg-amber-400' },
-    { type: 'goal', label: 'Goals', tone: 'bg-violet-400' },
-    { type: 'bill', label: 'Bills due', tone: 'bg-orange-400' },
-    { type: 'expected', label: 'Expected money', tone: 'bg-lime-300' },
-    { type: 'tentative', label: 'Tentative (not confirmed)', tone: 'bg-sky-300' },
-  ].map((category) => ({
-    ...category,
-    events: selectedEvents.filter((event) => event.type === category.type),
-  })).filter((category) => category.events.length > 0);
-
-  const monthLabel = cursor.toLocaleDateString([], { month: 'long', year: 'numeric' });
+  const selectedDate=new Date(`${selected}T12:00:00`);
+  const q=eventsFor(selectedDate);
+  const selectedClasses=detailedClassesForWeekday(new Date(`${selected}T12:00:00Z`).getUTCDay(),timetable,courses,0);
+  const monthLabel=cursor.toLocaleDateString('en-GB',{month:'long',year:'numeric'});
+  const readOnly=isRestrictedPreview();
+  const toggleTask=async(task:any)=>{
+    if(readOnly||selected!==todayKey||busy||!task.daily_revision||task.calendarStatus==='skipped'||task.calendarStatus==='missed')return;
+    setBusy(task.id);setError('');
+    try{
+      await post(`/api/tasks/${task.id}/occurrences/${selected}/toggle`,{desiredStatus:task.calendarStatus==='completed'?'pending':'completed',expectedRevision:task.daily_revision,requestId:crypto.randomUUID()});
+      const items=await fetcher(`/api/tasks?date=${selected}`);
+      if(Array.isArray(items)){setTasks(items);setDayRead({day:selected,items});}
+      window.dispatchEvent(new Event('crystrack-activity-updated'));
+    }catch(e){setError(e instanceof Error?e.message:'Task update was not confirmed.');}finally{setBusy(null);}
+  };
+  const submitAssignment=async(item:any)=>{
+    if(readOnly||busy||!item.revision||item.status==='completed')return;
+    setBusy(item.id);setError('');
+    try{
+      await patch(`/api/assignments/${item.id}/complete`,{revision:item.revision});
+      setAssignments(items=>items.map(a=>a.id===item.id?{...a,status:'completed'}:a));
+      window.dispatchEvent(new Event('crystrack-activity-updated'));
+    }catch(e){setError(e instanceof Error?e.message:'Submission was not confirmed.');}finally{setBusy(null);}
+  };
 
   if (loading) return <div className="min-h-[50vh] flex items-center justify-center"><Loader2 className="w-8 h-8 animate-spin text-[var(--theme-primary)]" /></div>;
 
   return (
-    <div className="space-y-6">
-      <header className="scenic-readable-strip max-w-3xl">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--theme-primary)]">Plan · Time</p>
-        <h1 className="text-2xl font-bold text-white mt-1">Calendar</h1>
-        <p className="text-sm text-white/85 mt-1">Classes, routines, deadlines, bills due, expected money and tentative dates in one place. Tentative means not confirmed yet.</p>
+    <div className="arctic-secondary arctic-calendar space-y-6" data-calendar-state={assignmentMonth===monthKey?'ready':'loading-deadlines'}>
+      <header className="page-head">
+        <span className="proto-eyebrow">A clearer view</span>
+        <h1>Calendar, with the timetable.</h1>
+        <p>Classes, deadlines and dated tasks, together. Nothing guessed.</p>
       </header>
-      <div className="grid xl:grid-cols-[1fr_330px] gap-4">
-        <GlassCard padding="md" depth="substantial" className="calendar-glass calendar-glass--grid">
-          <div className="flex items-center justify-between mb-5"><button type="button" aria-label="Previous month" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))} className="glass-button !p-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300"><ChevronLeft className="w-4 h-4" /></button><p className="text-sm font-semibold text-white">{monthLabel}</p><button type="button" aria-label="Next month" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))} className="glass-button !p-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300"><ChevronRight className="w-4 h-4" /></button></div>
-          <div className="grid grid-cols-7 gap-1">
-            {weekdayNames.map((day) => (
-              <div
-                key={day}
-                className="text-xs uppercase tracking-wide text-center text-[var(--theme-text-muted)] py-2"
-              >
-                {day}
-              </div>
-            ))}
-
-            {cells.map(({ date, inMonth }) => {
-              const key = dateKey(date);
-              const events = eventsFor(date);
-              const active = key === selected;
+      {error&&<p className="sub" role="alert">{error}</p>}
+      <div className="arctic-calendar-layout">
+        <section className="panel arctic-calendar-panel" aria-label="Month calendar">
+          <div className="calendar-head"><h2 aria-live="polite">{monthLabel}</h2>
+            <div className="calendar-controls">
+              <button type="button" className="arctic-quiet-icon" aria-label="Previous month" onClick={()=>{const month=new Date(cursor.getFullYear(),cursor.getMonth()-1,1);setCursor(month);setSelected(dateKey(month));}}><ChevronLeft size={17}/></button>
+              <button type="button" className="arctic-quiet-button" onClick={()=>{setSelected(todayKey);setCursor(new Date(Number(todayKey.slice(0,4)),Number(todayKey.slice(5,7))-1,1));}}>Today</button>
+              <button type="button" className="arctic-quiet-icon" aria-label="Next month" onClick={()=>{const month=new Date(cursor.getFullYear(),cursor.getMonth()+1,1);setCursor(month);setSelected(dateKey(month));}}><ChevronRight size={17}/></button>
+            </div>
+          </div>
+          <div className="calendar-weekdays" aria-hidden="true">{weekdayNames.map((day,index)=><span key={index}>{day}</span>)}</div>
+          <div className="arctic-calendar-grid calendar-grid" role="group" aria-label={monthLabel+'. Use arrow keys to choose a day.'}>
+            {cells.map(({date,inMonth})=>{
+              const key=dateKey(date),events=eventsFor(date),active=key===selected;
               const today = key === todayKey;
-              const groups = [
-                { type: 'class', tone: CLASS_TONE },
-                { type: 'task', tone: 'bg-emerald-400' },
-                { type: 'assignment', tone: 'bg-amber-400' },
-                { type: 'goal', tone: 'bg-violet-400' },
-                { type: 'bill', tone: 'bg-orange-400' },
-                { type: 'expected', tone: 'bg-lime-300' },
-                { type: 'tentative', tone: 'bg-sky-300' },
-              ].filter((group) => events.some((item) => item.type === group.type));
-
-              return (
-                <div key={key} className="relative min-w-0" onMouseEnter={() => setHovered(key)} onMouseLeave={() => setHovered(null)}>
-                  <button
-                    type="button"
-                    aria-pressed={active}
-                    aria-label={date.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) + ', ' + events.length + ' scheduled items'}
-                    aria-describedby={hovered === key && events.length ? 'calendar-preview-' + key : undefined}
-                    onClick={() => { setSelected(key); setHovered(null); }}
-                    className={cn(
-                      'calendar-day flex min-h-16 w-full flex-col items-center justify-center rounded-xl border px-1 py-2 text-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300 sm:min-h-20',
-                      active ? 'border-[var(--theme-primary)] bg-white/10' : 'border-white/[0.07] bg-black/10 hover:bg-white/[0.04]',
-                      !inMonth && 'opacity-75',
-                    )}
-                  >
-                    <span className={cn('grid h-7 w-7 place-items-center text-xs', today ? 'rounded-full bg-[var(--theme-primary)] font-bold text-white' : 'text-white/85')}>{date.getDate()}</span>
-                    <span className="mt-1 flex min-h-2 items-center justify-center gap-1" aria-hidden="true">
-                      {groups.map((group) => <span key={group.type} className={cn('h-1.5 w-1.5 rounded-full', group.tone)} />)}
-                    </span>
-                  </button>
-                  {hovered === key && events.length > 0 && (
-                    <div id={'calendar-preview-' + key} role="tooltip" className={cn(
-                      'pointer-events-none absolute bottom-[calc(100%+6px)] z-50 hidden w-56 rounded-xl border border-white/20 bg-[#071424]/95 p-3 text-left shadow-2xl backdrop-blur-xl md:block',
-                      date.getDay() === 0 ? 'left-0' : date.getDay() === 6 ? 'right-0' : 'left-1/2 -translate-x-1/2',
-                    )}>
-                      <p className="text-xs font-semibold text-white">{date.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}</p>
-                      <div className="mt-2 space-y-1.5">
-                        {events.slice(0, 4).map((event, index) => (
-                          <p key={event.type + index} className="flex items-start gap-2 text-xs text-white/85">
-                            <span className={cn('mt-1 h-1.5 w-1.5 shrink-0 rounded-full', event.tone)} />
-                            <span className="line-clamp-2">{event.title}</span>
-                          </p>
-                        ))}
-                        {events.length > 4 && <p className="text-xs text-[var(--theme-text-muted)]">+ {events.length - 4} more · Click to see all</p>}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
+              const hasDeadline=events.assignments.some(item=>item.status!=='completed');
+              const hasTask=events.tasks.some(item=>item.calendarStatus!=='completed');
+              return <button key={key} type="button" className={`calendar-day${!inMonth?' is-outside':''}${active?' is-selected':''}${today?' is-today':''}`} aria-pressed={active} aria-current={today?'date':undefined}
+                data-day={key} aria-label={civilLabel(date)+(events.classes.length?`, ${events.classes.length} classes`:'')+(hasDeadline?', deadline due':'')+(hasTask?', task planned':'')}
+                onClick={()=>{setSelected(key);if(!inMonth)setCursor(new Date(date.getFullYear(),date.getMonth(),1));}}
+                onKeyDown={event=>{
+                  const shifts:Record<string,number>={ArrowLeft:-1,ArrowRight:1,ArrowUp:-7,ArrowDown:7};
+                  if(!(event.key in shifts))return;
+                  const next=new Date(date);next.setDate(next.getDate()+shifts[event.key]);const nextKey=dateKey(next);
+                  event.preventDefault();setSelected(nextKey);
+                  const el=event.currentTarget.closest('.calendar-grid')?.querySelector<HTMLButtonElement>(`[data-day="${nextKey}"]`);
+                  if(el)el.focus();else setCursor(new Date(next.getFullYear(),next.getMonth(),1));
+                }}>
+                <span className="arctic-calendar-number">{date.getDate()}</span><span className="calendar-dots" aria-hidden="true">{events.classes.length>0&&<i className="class-dot"/>}{hasDeadline&&<i className="deadline-dot"/>}{hasTask&&<i className="task-dot"/>}</span>
+              </button>;
             })}
           </div>
-        </GlassCard>
-        <GlassCard padding="md" depth="substantial" className="calendar-glass h-fit">
-          <h2 className="text-sm font-semibold text-white">
-            {selectedDate.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}
-          </h2>
-          <p className="mt-1 text-xs text-[var(--theme-text-muted)]">
-            {selectedEvents.length} scheduled item{selectedEvents.length === 1 ? '' : 's'} · Open a category to see everything
-          </p>
-          {selectedEvents.length === 0 ? (
-            <div className="mt-4 rounded-xl border border-white/10 bg-black/10 px-3 py-5 text-center">
-              <p className="text-sm font-medium text-white">Nothing scheduled for this day</p>
-              <p className="mt-1 text-xs leading-relaxed text-[var(--theme-text-muted)]">
-                A clear day with no classes or other scheduled items.
-              </p>
-            </div>
-          ) : (
-            <div className="mt-4 space-y-2">
-              {groupsForSelected.map((category) => (
-                <details key={selected + '-' + category.type} className="calendar-day-details overflow-hidden rounded-xl border border-white/10 bg-black/10">
-                  <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 px-3 py-3 text-sm font-medium text-white hover:bg-white/[0.05] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300 [&::-webkit-details-marker]:hidden">
-                    <span className={cn('h-2 w-2 shrink-0 rounded-full', category.tone)} aria-hidden="true" />
-                    <span className="min-w-0 flex-1">{category.label}</span>
-                    <span className="text-xs text-[var(--theme-text-muted)]">{category.events.length}</span>
-                    <ChevronDown className="calendar-group-chevron h-4 w-4 text-[var(--theme-text-muted)]" aria-hidden="true" />
-                  </summary>
-                  <div className="space-y-2 border-t border-white/10 p-2">
-                    {category.events.map((event, index) => (
-                      <p key={event.type + index} className="calendar-event-glass rounded-lg border border-white/[0.06] p-3 text-sm text-white">
-                        {event.title}
-                      </p>
-                    ))}
-                  </div>
-                </details>
-              ))}
-            </div>
-          )}
-        </GlassCard>
+          <div className="calendar-legend"><span><i className="class-dot"/>Classes</span><span><i className="deadline-dot"/>Deadlines</span><span><i className="task-dot"/>Tasks</span></div>
+        </section>
+        <section className="panel arctic-agenda-panel" aria-label="Selected day's agenda">
+          <header className="agenda-date-header"><span className="proto-eyebrow">{weekdayLong[selectedDate.getDay()]}</span><h2 className="agenda-date">{civilLabel(selectedDate)}</h2><p className="sub">{selected===todayKey?'Today, in time order.':'Your plan for this day.'}</p></header>
+          <div className="agenda-counts"><span><strong>{q.classes.length}</strong> {q.classes.length===1?'class':'classes'}</span><span><strong>{assignmentMonth===monthKey?q.assignments.length:'—'}</strong> {q.assignments.length===1?'deadline':'deadlines'}</span><span><strong>{q.tasks.length}</strong> {q.tasks.length===1?'task':'tasks'}</span></div>
+          {selectedClasses.length>0&&<section className="agenda-section"><h3 className="proto-eyebrow">Classes · {selectedClasses.length}</h3>{selectedClasses.map(({entry,course},i)=>{
+            const start=clock(entry.start_time),end=clock(entry.end_time);
+            const overlaps=Boolean(start&&end&&selectedClasses.some(({entry:other},j)=>j!==i&&clock(other.start_time)&&clock(other.end_time)&&clock(other.start_time)<end&&start<clock(other.end_time)));
+            return <article key={entry.id} className="agenda-class"><div className="agenda-time"><strong>{shortClock(entry.start_time)}</strong><span>{shortClock(entry.end_time)}</span></div><div className="agenda-copy"><h3>{course?.code??'Class'}</h3><p>{course?.title||'Class'}</p>{entry.venue&&<span className="meta"><MapPin size={12}/>{entry.venue}</span>}</div>{overlaps&&<span className="agenda-overlap">Overlap</span>}</article>;
+          })}</section>}
+          {q.assignments.length>0&&<section className="agenda-section"><h3 className="proto-eyebrow">Deadlines · {q.assignments.length}</h3>{q.assignments.map(item=><article key={item.id} className={`agenda-item${item.status==='completed'?' is-done':''}`}><button type="button" className={`agenda-check${item.status==='completed'?' is-done':''}`} disabled={readOnly||Boolean(busy)||!item.revision||item.status==='completed'} aria-label={item.status==='completed'?item.title+' submitted':'Submit '+item.title} aria-pressed={item.status==='completed'} onClick={()=>void submitAssignment(item)}>{item.status==='completed'?<Check size={14}/>:<ClipboardList size={15}/>}</button><div><strong>{item.title}</strong><span className="meta">{item.course_code||item.category||'General'} · {item.status==='completed'?'Submitted':'Due this day'}</span></div></article>)}</section>}
+          {q.tasks.length>0&&<section className="agenda-section"><h3 className="proto-eyebrow">Tasks · {q.tasks.length}</h3>{q.tasks.map(task=><article key={task.id} className={`agenda-item${task.calendarStatus==='completed'?' is-done':''}`}><button type="button" className={`agenda-check${task.calendarStatus==='completed'?' is-done':''}`} disabled={readOnly||Boolean(busy)||selected!==todayKey||!task.daily_revision||['skipped','missed'].includes(task.calendarStatus)} aria-label={(task.calendarStatus==='completed'?'Reopen ':'Complete ')+task.title} aria-pressed={task.calendarStatus==='completed'} onClick={()=>void toggleTask(task)}>{task.calendarStatus==='completed'&&<Check size={14}/>}</button><div><strong>{task.title}</strong><span className="meta">{task.calendarStatus==='completed'?'Complete':task.calendarStatus==='skipped'?'Skipped':task.calendarStatus==='missed'?'Missed':'Planned for this day'}</span></div></article>)}</section>}
+          {assignmentMonth!==monthKey&&<p className="sub mt-4" role="status">Checking firm deadlines…</p>}
+          {assignmentMonth===monthKey&&!q.classes.length&&!q.assignments.length&&!q.tasks.length&&<div className="calendar-empty"><h3>A little open space.</h3><p className="sub">Nothing is scheduled for this day.</p></div>}
+        </section>
       </div>
-      <CoursesPanel />
+      <div className="calendar-footnote"><CalendarDays size={18} aria-hidden="true"/><p>Classes repeat weekly. Tasks and assignments without a firm date stay on the Watchlist.</p><Link className="arctic-quiet-button" href="/assignments?view=watchlist">View Watchlist <ChevronRight size={15}/></Link></div>
     </div>
   );
 }

@@ -5,6 +5,7 @@ import {
   applyScoredDump, scoreProposal, stateFromRow, stateToRow, type DumpTruth,
 } from '@/lib/dump-shadow';
 import type { DumpItemType } from '@/lib/dump-sorter';
+import { resolveLocalDeadline } from '@/lib/assignments';
 
 // Confirm/correct one dump proposal. Created records reuse the dump item's
 // UUID as their id, so confirming twice (or a network retry) can never
@@ -19,7 +20,7 @@ const schema = z
     title: z.string().trim().min(1).max(255).optional(),
     amount: z.number().positive().max(100_000_000).optional(),
     courseCode: z.string().trim().min(1).max(20).optional(),
-    eventDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    eventDate: z.string().date().optional(),
     dateCertainty: z.enum(['confirmed', 'tentative', 'unknown']).optional(),
     category: z.string().trim().min(1).max(80).optional(),
     frequency: z.enum(['one_off', 'daily', 'weekly', 'monthly', 'quarterly', 'yearly', 'irregular']).optional(),
@@ -59,7 +60,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     .maybeSingle();
   if (itemError) return NextResponse.json({ error: 'Dump brain storage is not set up yet.' }, { status: 503, ...noStore });
   if (!item) return NextResponse.json({ error: 'Item not found.' }, { status: 404 });
-  if (item.status === 'confirmed' || item.status === 'dismissed') {
+  const recordingFirmDate = item.status === 'confirmed' &&
+    item.created_record_type === 'dump_item_watchlist' && item.final_type === 'assignment' &&
+    parsed.data.action === 'confirm' && parsed.data.dateCertainty === 'confirmed' &&
+    Boolean(parsed.data.eventDate) && (!parsed.data.correctedType || parsed.data.correctedType === 'assignment');
+  if (!recordingFirmDate && (item.status === 'confirmed' || item.status === 'dismissed')) {
     return NextResponse.json({ item, replayed: true }, noStore);
   }
 
@@ -75,10 +80,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
 
   // Always-ask cards must be answered explicitly; no default filing.
-  if (item.extracted?.question && !parsed.data.correctedType) {
+  if (item.extracted?.question && !parsed.data.correctedType && !recordingFirmDate) {
     return NextResponse.json({ error: item.extracted.question }, { status: 400 });
   }
-  const finalType = parsed.data.correctedType ?? item.proposed_type;
+  const finalType = recordingFirmDate ? 'assignment' : parsed.data.correctedType ?? item.proposed_type;
   const title = parsed.data.title ?? item.title;
   const amount = parsed.data.amount ?? (item.amount != null ? Number(item.amount) : null);
   // Corrected fields win for filing too, not only for the training record.
@@ -201,24 +206,30 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     createdRecordId = item.id;
     if (checkinConfig) note = `Filed as a ${checkinConfig.frequency} goal — check-in set to ${checkinConfig.frequency}.`;
     else if (frequency) note = `Filed as a goal — ${frequency} repeat kept on the goal.`;
-  } else if (finalType === 'assignment' && item.event_date) {
+  } else if (finalType === 'assignment' && item.date_certainty === 'confirmed' && item.event_date) {
     const { data: profile } = await supabase
       .from('profiles')
       .select('scheduling_timezone,timezone')
       .eq('user_id', user.id)
       .maybeSingle();
     const timezone = profile?.scheduling_timezone || profile?.timezone || 'UTC';
+    let deadline: string;
+    try {
+      deadline = resolveLocalDeadline(`${item.event_date}T12:00`, timezone);
+    } catch {
+      return NextResponse.json({ error: 'Choose a valid day in your scheduling timezone.' }, { status: 400, ...noStore });
+    }
     const { error } = await supabase.rpc('assignment_mutate', {
       p_action: 'create',
       p_id: item.id,
       p_revision: null,
       p_fields: {
         title,
-        description: item.date_certainty === 'confirmed' ? null : 'Date is tentative — confirm when the school announces it.',
-        deadline: `${item.event_date}T12:00:00Z`,
+        description: null,
+        deadline,
         priority: 'medium',
         category: item.course_code ?? null,
-        reminder_config: { enabled: item.date_certainty === 'confirmed', channels: ['push'], offsetMinutes: [1440, 120] },
+        reminder_config: { enabled: true, channels: ['push'], offsetMinutes: [1440, 120] },
         timezone,
       },
     });
@@ -390,8 +401,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       }
     }
   } else {
-    // Dateless assignment: watchlist-visible via GET /api/dumps watchlist;
-    // no deadline is invented.
+    // Keep approximate dates as interpretation metadata, outside the calendar.
     createdRecordType = 'dump_item_watchlist';
     createdRecordId = item.id;
     note = 'No date announced yet — on your watchlist, no deadline invented.';
@@ -453,7 +463,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   // problems never fail a confirm the user already completed.
   let modelDecision: { action: string; reason: string; live: string } | null = null;
   const shadow = item.extracted?.shadow;
-  if (shadow?.proposal && shadow.liveVersion && shadow.shadowVersion) {
+  if (!recordingFirmDate && shadow?.proposal && shadow.liveVersion && shadow.shadowVersion) {
     try {
       const truth: DumpTruth = {
         type: finalType as DumpItemType,

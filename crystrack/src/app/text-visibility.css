@@ -7,19 +7,19 @@
 
 :root {
   --theme-text: #ffffff;
-  --theme-text-muted: #e6eef6;
+  --theme-text-muted: #A9E4F7;
 }
 
 /* Stronger readability veil over the scene photo. */
 .environment-background__readability {
   background:
-    linear-gradient(180deg, rgba(3, 8, 15, 0.34) 0%, rgba(3, 8, 15, 0.2) 24%, rgba(3, 8, 15, 0.36) 100%),
-    radial-gradient(circle at 50% 18%, transparent 0, transparent 26%, rgba(2, 6, 12, 0.2) 100%) !important;
+    linear-gradient(180deg, rgba(11,42,61,0.34) 0%, rgba(11,42,61,0.2) 24%, rgba(11,42,61,0.36) 100%),
+    radial-gradient(circle at 50% 18%, transparent 0, transparent 26%, rgba(11,42,61,0.2) 100%) !important;
 }
 .environment-background--night .environment-background__readability {
   background:
-    linear-gradient(180deg, rgba(2, 5, 12, 0.3), rgba(2, 5, 12, 0.16) 34%, rgba(2, 5, 12, 0.4)),
-    radial-gradient(circle at 50% 35%, transparent, rgba(0, 3, 10, 0.22) 70%) !important;
+    linear-gradient(180deg, rgba(11,42,61,0.3), rgba(11,42,61,0.16) 34%, rgba(11,42,61,0.4)),
+    radial-gradient(circle at 50% 35%, transparent, rgba(11,42,61,0.22) 70%) !important;
 }
 
 /* Glass surfaces: enough dark tint that white text never washes out
@@ -28,7 +28,7 @@
 .glass-card,
 [class*="glass-panel"],
 [class*="glass-surface"] {
-  background-color: rgba(5, 16, 28, 0.82) !important;
+  background-color: rgba(11,42,61,0.82) !important;
   color: #ffffff;
 }
 
@@ -38,10 +38,10 @@
 .text-white\/70, .text-white\/75 {
   color: rgba(255, 255, 255, 0.92) !important;
 }
-.text-slate-300, .text-slate-400, .text-slate-500,
-.text-gray-300, .text-gray-400, .text-gray-500,
-.text-zinc-400, .text-neutral-400 {
-  color: #e2eaf2 !important;
+.text-\[\#A9E4F7\], .text-\[\#4DB6D6\], .text-\[\#1E7EA0\],
+.text-\[\#A9E4F7\], .text-\[\#4DB6D6\], .text-\[\#1E7EA0\],
+.text-\[\#4DB6D6\], .text-\[\#4DB6D6\] {
+  color: #E6F8FF !important;
 }
 .placeholder\:text-white\/30::placeholder,
 .placeholder\:text-white\/40::placeholder,
@@ -99,24 +99,24 @@ button:disabled, [aria-disabled="true"] {
 
 /* Buttons sitting directly on the scene keep a dark readable base. */
 .glass-button, .glass-button-primary {
-  background-color: rgba(5, 18, 32, 0.88) !important;
+  background-color: rgba(11,42,61,0.88) !important;
   color: #ffffff !important;
 }
 .glass-button:hover, .glass-button-primary:hover {
-  background-color: rgba(10, 32, 54, 0.94) !important;
+  background-color: rgba(11,42,61,0.94) !important;
 }
 
 /* Scenic headers: no fade-to-transparent where right-side actions sit. */
 .scenic-readable-copy, .scenic-readable-strip, .routine-readable-section {
-  background: linear-gradient(90deg, rgba(4, 14, 26, 0.82), rgba(4, 14, 26, 0.78)) !important;
+  background: linear-gradient(90deg, rgba(11,42,61,0.82), rgba(11,42,61,0.78)) !important;
   border-radius: 18px;
 }
 /* Placeholders and slate text floors. */
-.placeholder\:text-slate-500::placeholder, .placeholder\:text-slate-600::placeholder {
-  color: #dbe7f1 !important; opacity: 1;
+.placeholder\:text-\[\#1E7EA0\]::placeholder, .placeholder\:text-\[\#104E6F\]::placeholder {
+  color: #E6F8FF !important; opacity: 1;
 }
-.text-slate-500, .text-slate-600 { color: #d3dfea !important; }
+.text-\[\#1E7EA0\], .text-\[\#104E6F\] { color: #E6F8FF !important; }
 /* Inputs are dark wells, not lightening layers. */
-input, textarea, select { background-color: rgba(2, 10, 20, 0.55); }
+input, textarea, select { background-color: rgba(11,42,61,0.55); }
 /* Bright primary/accent fills get dark text. */
-.bg-\[var\(--theme-primary\)\], .bg-\[var\(--theme-accent\)\] { color: #08131f !important; }
+.bg-\[var\(--theme-primary\)\], .bg-\[var\(--theme-accent\)\] { color: #0B2A3D !important; }

@@ -81,7 +81,7 @@ export function TelegramConnectPanel() {
           <span
             className={
               connected
-                ? 'inline-flex items-center gap-1 rounded-full border border-emerald-400/25 bg-emerald-400/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-200'
+                ? 'inline-flex items-center gap-1 rounded-full border border-[#4DB6D6]/25 bg-[#4DB6D6]/15 px-2 py-0.5 text-[11px] font-semibold text-[#A9E4F7]'
                 : 'rounded-full border border-white/15 bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-white/80'
             }
           >
@@ -111,7 +111,7 @@ export function TelegramConnectPanel() {
             type="button"
             disabled={busy}
             onClick={() => void disconnect()}
-            className="inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-semibold text-red-300 hover:bg-red-500/10 disabled:opacity-50"
+            className="inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-semibold text-[#A9E4F7] hover:bg-[#1E7EA0]/10 disabled:opacity-50"
           >
             Disconnect
           </button>

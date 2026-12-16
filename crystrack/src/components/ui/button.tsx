@@ -19,9 +19,9 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
           size === 'md' && 'h-10 px-4 text-sm',
           size === 'lg' && 'h-12 px-6 text-base',
           variant === 'default' && 'bg-white/10 text-white hover:bg-white/15 border border-white/10',
-          variant === 'primary' && 'bg-blue-500/20 text-blue-100 hover:bg-blue-500/30 border border-blue-500/30 shadow-lg shadow-blue-500/10',
-          variant === 'ghost' && 'text-slate-400 hover:text-white hover:bg-white/5',
-          variant === 'outline' && 'border border-white/20 text-white hover:bg-white/5',
+          variant === 'primary' && 'glass-button-primary',
+          variant === 'ghost' && 'text-[#4DB6D6] hover:text-white hover:bg-white/5',
+          variant === 'outline' && 'glass-button text-white',
           className
         )}
         {...props}

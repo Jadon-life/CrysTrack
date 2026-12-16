@@ -1,11 +1,14 @@
 'use client';
 
+/** Prototype copy: Pinea-style floating pill rail on mobile.
+ *  Same eight doors and routes; More opens the full door sheet. */
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { mobileNavItems, navItemIsActive } from './nav-items';
+import { AnimatePresence, motion } from 'framer-motion';
+import { mobileNavItems, navItemIsActive, NavIcon } from './nav-items';
 import { cn } from '@/lib/utils';
-import { Menu, X, Diamond } from 'lucide-react';
+import { Diamond, DotsThree, X } from '@phosphor-icons/react';
 
 export function MobileNav() {
   const pathname = usePathname();
@@ -14,39 +17,53 @@ export function MobileNav() {
 
   return (
     <>
-      <nav className="fixed bottom-0 left-0 right-0 z-50 border-t border-white/10 px-2 py-2 bg-[#090d1b]/95 backdrop-blur-md">
-        <div className="flex items-center justify-around max-w-md mx-auto">
-          {tabs.map((item) => {
-            const isActive = navItemIsActive(pathname, item);
-            return (
-              <Link key={item.href} href={item.href} className={cn('flex flex-col items-center gap-1 px-3 py-1 rounded-lg transition-colors', isActive ? 'text-blue-400' : 'text-slate-500')}>
-                {item.icon}<span className="text-xs font-medium">{item.label}</span>
-              </Link>
-            );
-          })}
-          <button type="button" aria-label="Open more navigation" onClick={() => setMenuOpen(true)} className={cn('flex flex-col items-center gap-1 px-3 py-1 rounded-lg transition-colors', menuOpen || pathname === '/settings' ? 'text-blue-400' : 'text-slate-500')}>
-            <Menu className="w-5 h-5" /><span className="text-xs font-medium">More</span>
-          </button>
-        </div>
+      <nav className="proto-mobile-nav" aria-label="Primary">
+        {tabs.map((item) => {
+          const isActive = navItemIsActive(pathname, item);
+          return (
+            <Link key={item.href} href={item.href} className={cn(isActive && 'is-active')} aria-current={isActive ? 'page' : undefined}>
+              <NavIcon item={item} active={isActive} /><span>{item.label}</span>
+            </Link>
+          );
+        })}
+        <button type="button" aria-label="Open more navigation" onClick={() => setMenuOpen(true)}>
+          <DotsThree size={24} weight="bold" aria-hidden="true" /><span>More</span>
+        </button>
       </nav>
 
-      {menuOpen && (
-        <div className="fixed inset-0 z-[60] flex flex-col bg-[#080c19]/98 backdrop-blur-md">
-          <div className="flex items-center justify-between p-4 border-b border-white/10">
-            <div className="flex items-center gap-3"><Diamond className="w-6 h-6 text-blue-400" /><span className="text-lg font-bold text-white">CrysTrack</span></div>
-            <button type="button" aria-label="Close more navigation" onClick={() => setMenuOpen(false)} className="p-2 text-slate-400 hover:text-white"><X className="w-6 h-6" /></button>
-          </div>
-          <nav className="flex-1 p-4 overflow-y-auto">
-            <p className="px-2 mb-2 text-xs uppercase tracking-[0.16em] text-slate-600">Main</p>
-            <div className="space-y-1">
-              {mobileNavItems.map((item) => {
-                const isActive = navItemIsActive(pathname, item);
-                return <Link key={item.href} href={item.href} onClick={() => setMenuOpen(false)} className={cn('flex items-center gap-4 px-4 py-3 rounded-xl text-sm font-medium transition-colors', isActive ? 'bg-blue-500/10 text-white' : 'text-slate-400 hover:text-white hover:bg-white/[0.035]')}><span className={isActive ? 'text-blue-400' : ''}>{item.icon}</span><span>{item.label}</span></Link>;
-              })}
-            </div>
-          </nav>
-        </div>
-      )}
+      <AnimatePresence>
+        {menuOpen && (
+          <motion.div
+            className="fixed inset-0 z-[90] flex items-end justify-center bg-black/60 lg:hidden"
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            onClick={() => setMenuOpen(false)}
+          >
+            <motion.div
+              className="proto-sheet"
+              initial={{ y: 60, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 60, opacity: 0 }}
+              transition={{ type: 'spring', stiffness: 320, damping: 32 }}
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2 text-white font-bold"><Diamond size={24} weight="duotone" className="text-[var(--arctic-200)]" aria-hidden="true" /> CrysTrack</div>
+                <button type="button" aria-label="Close more navigation" onClick={() => setMenuOpen(false)} className="p-2 text-[#A9E4F7] hover:text-white"><X size={24} weight="bold" aria-hidden="true" /></button>
+              </div>
+              <nav className="mt-4 grid grid-cols-2 gap-2" aria-label="All sections">
+                {mobileNavItems.map((item) => {
+                  const isActive = navItemIsActive(pathname, item);
+                  return (
+                    <Link key={item.href} href={item.href} onClick={() => setMenuOpen(false)}
+                      className={cn('flex min-h-14 items-center gap-3 rounded-2xl border px-4 text-sm font-bold transition-colors',
+                        isActive ? 'border-[rgba(77,182,214,.55)] bg-[rgba(77,182,214,.14)] text-white' : 'border-white/10 bg-white/[0.04] text-[#A9E4F7]')}>
+                      <NavIcon item={item} active={isActive} /><span>{item.label}</span>
+                    </Link>
+                  );
+                })}
+              </nav>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </>
   );
 }

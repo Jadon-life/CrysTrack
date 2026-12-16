@@ -135,15 +135,16 @@ test('bills reduce safe-to-spend in summarizeWealth too', () => {
   assert.equal(s.safeToSpend, 70);
 });
 
-test('calendar feed + page carry bills, expected and tentative', () => {
+test('Financial/tentative feed remains available; approved Calendar shows only firm study and task plans', () => {
   const feed = fs.readFileSync('src/app/api/calendar/feed/route.ts', 'utf8');
   for (const needle of ['wealth_bill_occurrences', 'wealth_expected_flows', "date_certainty', 'tentative'", 'available']) {
     assert.ok(feed.includes(needle), `feed missing ${needle}`);
   }
   const page = fs.readFileSync('src/app/calendar/page.tsx', 'utf8');
-  for (const needle of ['/api/calendar/feed', 'Bills due', 'Expected money', 'Tentative (not confirmed)', 'CoursesPanel']) {
+  for (const needle of ['/api/courses','classesForWeekday(weekday,timetable,courses)','calendar-dots','agenda-counts']) {
     assert.ok(page.includes(needle), `calendar missing ${needle}`);
   }
+  assert.doesNotMatch(page,/Tentative \(not confirmed\)|Bills due|Expected money/);
 });
 
 test('migration 0028: courses, timetable, pointers, dump types, RLS, file only', () => {

@@ -12,6 +12,8 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const type = searchParams.get('type');
   const status = searchParams.get('status');
+  const search = searchParams.get('search')?.trim() || '';
+  if (search.length > 120) return NextResponse.json({ error: 'Search is too long' }, { status: 400 });
   // The dashboard still uses the original array response from /api/history.
   // The History page opts into bounded paging using the ?page=N parameter.
   const paged = searchParams.has('page');
@@ -23,17 +25,19 @@ export async function GET(request: Request) {
 
   let query = supabase
     .from('activity_events')
-    .select('*')
+    .select('*', paged ? { count: 'exact' } : undefined)
     .eq('user_id', user.id)
     .order('created_at', { ascending: false })
     .order('id', { ascending: false });
 
-  if (type) query = query.eq('entity_type', type);
+  if (type === 'study') query = query.in('entity_type', ['assignment', 'attendance']);
+  else if (type) query = query.eq('entity_type', type);
   if (status) query = query.eq('metadata_json->>status', status);
+  if (search) query = query.ilike('metadata_json->>title', '%' + search.replace(/[\\%_*]/g, '\\$&') + '%');
 
   // Pull one extra record to determine if another page really exists.
   const offset = page * PAGE_SIZE;
-  const { data, error } = paged
+  const { data, error, count } = paged
     ? await query.range(offset, offset + PAGE_SIZE)
     : await query.limit(100);
 
@@ -47,5 +51,6 @@ export async function GET(request: Request) {
     items: rows.slice(0, PAGE_SIZE),
     hasMore: rows.length > PAGE_SIZE,
     nextPage: page + 1,
+    total: count,
   });
 }

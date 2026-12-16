@@ -25,18 +25,18 @@ export function CalmDisclosure({
       data-testid={testId}
       onToggle={(event) => setExpanded(event.currentTarget.open)}
       className={cn(
-        'group min-w-0 rounded-2xl border border-white/15 bg-slate-950/70 text-white',
+        'group min-w-0 rounded-2xl border border-white/15 bg-[#0B2A3D]/70 text-white',
         className,
       )}
     >
       <summary
         aria-expanded={expanded}
-        className="flex min-h-14 cursor-pointer list-none items-center gap-3 rounded-2xl px-4 py-3 text-white hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-200 [&::-webkit-details-marker]:hidden"
+        className="flex min-h-14 cursor-pointer list-none items-center gap-3 rounded-2xl px-4 py-3 text-white hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7] [&::-webkit-details-marker]:hidden"
       >
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-semibold">{title}</span>
           {description && (
-            <span className="mt-1 block text-xs leading-relaxed text-slate-200">{description}</span>
+            <span className="mt-1 block text-xs leading-relaxed text-[#A9E4F7]">{description}</span>
           )}
         </span>
         <ChevronDown

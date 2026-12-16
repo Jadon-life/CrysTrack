@@ -38,17 +38,25 @@ test('Today classes highlight a current class before the next class', () => {
   assert.deepEqual(classes.map(({ status }) => status), ['done', 'current', 'current', 'later']);
 });
 
-test('Today page lazily renders classes after dump using the saved timezone', () => {
+test('Arctic Today: header dump command, class pins, then Life overview (saved timezone)', () => {
   const page = fs.readFileSync('src/app/page.tsx', 'utf8');
   const card = fs.readFileSync('src/components/dashboard/today-classes.tsx', 'utf8');
+  const shell = fs.readFileSync('src/components/layout/arctic-shell.tsx', 'utf8');
+  // Dump moved to the shell header command (prompt v2); Today itself is
+  // greeting/date, class pins over the forest stage, Life overview, lower
+  // panels. No redundant Next Class card or AI dashboard.
+  assert.match(shell, /<DumpBox variant="command" compactOpen=\{compactDump\}/);
+  assert.doesNotMatch(page, /<DumpBox/);
   assert.match(page, /dynamic\(\(\) => import\('@\/components\/dashboard\/today-classes'\)/);
-  assert.ok(page.indexOf('<DumpBox />') < page.indexOf('<TodayClasses'));
-  assert.ok(page.indexOf('<TodayClasses') < page.indexOf('<DomainInsightCard'));
+  assert.ok(page.indexOf('<TodayClasses') < page.indexOf('aria-label="Life overview"'));
+  assert.ok(page.indexOf('aria-label="Life overview"') < page.lastIndexOf('className="today-lower"'));
+  assert.doesNotMatch(page, /<DomainInsightCard/);
   assert.match(page, /dayContext\?\.timezone \|\| environment\.timezone/);
   assert.match(card, /fetcher\('\/api\/courses'\)/);
-  assert.match(card, /dayInTimezone\(timezone, now\)\.weekday/);
+  assert.match(card, /const day = dayInTimezone\(timezone, now\)/);
+  assert.match(card, /const weekday = day\.weekday/);
   assert.match(card, /detailedClassesForWeekday\(weekday, timetable, courses/);
-  assert.match(card, /No classes today/);
+  assert.match(card, /No classes today\. Tap a class\. Make it yours\./);
   assert.match(card, /course\?\.code/);
   assert.match(card, /course\?\.title/);
   assert.match(card, /entry\.venue/);

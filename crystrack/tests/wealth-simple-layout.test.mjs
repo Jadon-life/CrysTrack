@@ -9,14 +9,17 @@ const at = (needle) => {
   return index;
 };
 
-test('Wealth opens with Money available, Safe to spend and Saved', () => {
-  assert.ok(at("label: 'Money available'") < at("label: 'Safe to spend'"));
-  assert.ok(at("label: 'Safe to spend'") < at("label: 'Saved'"));
-  assert.match(page, /label: 'Money available', value: summary\?\.availableBalance/);
-  assert.match(page, /label: 'Safe to spend', value: summary\?\.safeToSpend/);
-  assert.match(page, /label: 'Saved', value: summary\?\.savedBalance/);
-  // Headline numbers render before any detail section.
-  assert.ok(at('aria-label="Your money"') < at('>Recent</h2>'));
+test('Wealth opens with Available balance, Safe to spend and Saved separately', () => {
+  // Match the approved HTML and verify the actual amount attached to each label.
+  const panel = page.slice(at('aria-label="Available balance"'), at('>Money moved</h2>'));
+  const available = panel.indexOf('>Available balance</p>');
+  const safe = panel.indexOf('>Safe to spend</span>');
+  const saved = panel.indexOf('>Saved separately</span>');
+  assert.ok(available >= 0 && available < safe && safe < saved);
+  assert.match(panel.slice(available, safe), /<MoneyAmount amount=\{summary\.availableBalance\b/);
+  assert.match(panel.slice(safe, saved), /money\(summary\.safeToSpend\b/);
+  assert.match(panel.slice(saved), /money\(summary\.savedBalance\b/);
+  assert.ok(at('aria-label="Available balance"') < at('>The weekly record</h2>'));
 });
 
 test('quick actions preset the existing entry writer', () => {
@@ -28,17 +31,14 @@ test('quick actions preset the existing entry writer', () => {
   assert.match(page, /fetcher\('\/api\/wealth'/);
 });
 
-test('clean sections come before advanced tools under More', () => {
-  const more = at('title="More"');
-  for (const section of ['>Recent</h2>', '>Savings goals</h2>', '>Bills coming</h2>', '>Debts</h2>']) {
-    assert.ok(at(section) < more, `${section} should be visible before More`);
-  }
-  for (const advanced of ['title="Budgets"', 'title="CSV tools"', 'title="Expected money"', 'title="Spending insights & forecast"', 'title="Balance details"']) {
-    assert.ok(at(advanced) > more, `${advanced} should live under More`);
-  }
-  assert.match(page, /<MonthlyBudgets currency=\{currency\} rate=\{rate\} ledgerRevision=\{ledgerRevision\} \/>/);
-  assert.match(page, /<CsvTools onChange=\{load\} \/>/);
-  assert.match(page, /<RecurringBills currency=\{currency\} rate=\{rate\} ledgerRevision=\{ledgerRevision\} onChange=\{load\} \/>/);
+test('Wealth has only the approved four main panels, with contextual access to obligations',()=>{
+ const commitments=at('<Dialog.Root open={commitmentsOpen}');
+ for(const section of ['>The weekly record</h2>','>Savings goals</h2>'])assert.ok(at(section)<commitments);
+ for(const section of ['>Bills coming</h2>','>Debts</h2>','title="Expected money"'])assert.ok(at(section)>commitments);
+ assert.doesNotMatch(page,/<MonthlyBudgets|<CsvTools|title="More"|Spending insights & forecast/);
+ assert.match(page,/<RecurringBills currency=\{currency\} rate=\{rate\} ledgerRevision=\{ledgerRevision\} onChange=\{load\} \/>/);
+ assert.match(page,/patch\('\/api\/wealth\/debts'/);
+ assert.match(page,/patch\('\/api\/wealth\/expected'/);
 });
 
 test('no tab view hides the overview any more', () => {

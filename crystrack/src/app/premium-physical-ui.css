@@ -15,12 +15,12 @@
       138deg,
       rgba(255, 255, 255, 0.115) 0%,
       rgba(255, 255, 255, 0.038) 24%,
-      rgba(3, 13, 24, 0.18) 58%,
-      rgba(2, 9, 18, 0.29) 100%
+      rgba(11,42,61,0.18) 58%,
+      rgba(11,42,61,0.29) 100%
     ),
     color-mix(in srgb, var(--theme-glass-tint) 72%, transparent);
-  -webkit-backdrop-filter: blur(23px) saturate(154%) contrast(103%);
-  backdrop-filter: blur(23px) saturate(154%) contrast(103%);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   box-shadow:
     0 22px 62px rgba(0, 0, 0, 0.24),
     0 4px 18px rgba(0, 0, 0, 0.12),
@@ -41,7 +41,7 @@
       circle at var(--glass-pointer-x) var(--glass-pointer-y),
       rgba(255, 255, 255, 0.23) 0%,
       rgba(255, 255, 255, 0.095) 12%,
-      rgba(139, 210, 255, 0.045) 22%,
+      rgba(169,228,247,0.045) 22%,
       transparent 38%
     ),
     linear-gradient(
@@ -87,18 +87,18 @@
 
 .crys-glass-card--substantial {
   border-radius: clamp(24px, 1.55vw, 31px);
-  border-color: color-mix(in srgb, var(--theme-border) 72%, rgba(242, 250, 255, 0.48));
+  border-color: color-mix(in srgb, var(--theme-border) 72%, rgba(230,248,255,0.48));
   background:
     linear-gradient(
       140deg,
       rgba(255, 255, 255, 0.15) 0%,
       rgba(255, 255, 255, 0.055) 21%,
-      rgba(4, 18, 31, 0.25) 55%,
-      rgba(2, 10, 20, 0.38) 100%
+      rgba(11,42,61,0.25) 55%,
+      rgba(11,42,61,0.38) 100%
     ),
     color-mix(in srgb, var(--theme-glass-tint) 82%, transparent);
-  -webkit-backdrop-filter: blur(29px) saturate(162%) contrast(104%);
-  backdrop-filter: blur(29px) saturate(162%) contrast(104%);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   box-shadow:
     0 30px 88px rgba(0, 0, 0, 0.3),
     0 8px 28px rgba(0, 0, 0, 0.15),
@@ -121,7 +121,7 @@
 
 .crys-glass-card.crys-glass-card--hover:hover {
   transform: none;
-  border-color: color-mix(in srgb, var(--theme-primary) 30%, rgba(238, 249, 255, 0.38));
+  border-color: color-mix(in srgb, var(--theme-primary) 30%, rgba(230,248,255,0.38));
   box-shadow:
     0 25px 70px rgba(0, 0, 0, 0.27),
     0 0 28px color-mix(in srgb, var(--theme-glow) 42%, transparent),
@@ -169,8 +169,8 @@
 
 .calendar-day {
   border-radius: 16px;
-  -webkit-backdrop-filter: blur(8px) saturate(128%);
-  backdrop-filter: blur(8px) saturate(128%);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.065),
     0 5px 15px rgba(0, 0, 0, 0.07);
@@ -195,8 +195,8 @@
 .calendar-event-glass {
   border-radius: 15px;
   background: linear-gradient(145deg, rgba(255, 255, 255, 0.06), rgba(0, 0, 0, 0.105));
-  -webkit-backdrop-filter: blur(10px) saturate(126%);
-  backdrop-filter: blur(10px) saturate(126%);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.055);
 }
 
@@ -221,8 +221,8 @@
   background:
     linear-gradient(135deg, rgba(255,255,255,.075), transparent 28%, rgba(0,0,0,.08)),
     color-mix(in srgb, var(--theme-surface-strong) 86%, transparent);
-  -webkit-backdrop-filter: blur(25px) saturate(154%);
-  backdrop-filter: blur(25px) saturate(154%);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   box-shadow:
     0 18px 54px rgba(0, 0, 0, 0.25),
     inset 0 1.25px 0 rgba(255, 255, 255, 0.19),
@@ -306,8 +306,8 @@
 @media (max-width: 640px) {
   .crys-glass-card {
     border-radius: 20px;
-    -webkit-backdrop-filter: blur(18px) saturate(145%);
-    backdrop-filter: blur(18px) saturate(145%);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 
   .crys-glass-card--substantial,

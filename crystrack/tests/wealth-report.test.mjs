@@ -150,6 +150,25 @@ test('flow-kind movements preserve balances, transfers, savings clamp and debt s
   assert.equal(r.safeToSpend, '88.00');
   assert.equal(report(snap([b('savings_release', '5.00')]), uid).summary.savedBalance, '0.00');
 });
+test('available balance excludes savings exactly once; safe to spend also reserves commitments', () => {
+  const buckets = [b('income', '50000.00'), b('saving', '10000.00')];
+  const commitments = { expectedFlows: [flow('expense', '5000.00')] };
+  const s = report(snap(buckets, commitments), uid).summary;
+  assert.equal(s.availableBalance, '40000.00');
+  assert.equal(s.savedBalance, '10000.00');
+  assert.equal(s.safeToSpend, '35000.00');
+  assert.equal(s.monthExpenses, '0.00');
+  assert.equal(s.netPosition, '50000.00');
+
+  // Releasing savings restores spendable funds, without inventing income.
+  const released = report(snap([...buckets, b('savings_release', '2000.00')], commitments), uid).summary;
+  assert.equal(released.availableBalance, '42000.00');
+  assert.equal(released.savedBalance, '8000.00');
+  assert.equal(released.safeToSpend, '37000.00');
+  assert.equal(released.monthIncome, '50000.00');
+  assert.equal(released.monthExpenses, '0.00');
+  assert.equal(released.netPosition, '50000.00');
+});
 test('fixed valid small scenario matches legacy actual/forecast meanings without copying float authority', () => {
   const entries = [
     { type: 'income', flow_kind: 'income', amount: 1000, date: '2026-10-03T12:00Z' },

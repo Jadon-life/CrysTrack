@@ -34,6 +34,9 @@ test('only replay-safe mutations with server-deduped keys can queue', () => {
     { flowKind: 'saving', amount: 500, requestId: uuid(8) }).kind, 'finance-entry');
   assert.equal(o.classifyMutation('POST', '/api/dumps',
     { text: 'paid 2k printing', idempotencyKey: uuid(9) }).kind, 'dump');
+  assert.deepEqual(o.classifyMutation('POST', '/api/attendance',
+    { day: '2026-12-14', timetableId: uuid(4), requestId: uuid(9), attended: true, revision: 0 }),
+    { kind: 'class-attendance', coalesceKey: null });
   // No idempotency key, wrong method, or unknown endpoint: online-only,
   // so a replay can never double-count.
   for (const [method, url, body] of [
@@ -44,6 +47,7 @@ test('only replay-safe mutations with server-deduped keys can queue', () => {
     ['POST', outcomeUrl, { ...outcomeBody, desiredStatus: 'missed' }],
     ['PATCH', '/api/wealth/debts', { debtId: uuid(1), amount: 5 }],
     ['POST', '/api/goals', { title: 'x' }],
+    ['POST', '/api/attendance', { day: '2026-12-14', timetableId: uuid(4), attended: false, revision: 0 }],
     ['DELETE', `/api/tasks/${uuid(3)}`, {}],
     ['POST', '/api/finance/entries', null],
   ]) assert.equal(o.classifyMutation(method, url, body), null, `${method} ${url}`);

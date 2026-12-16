@@ -33,16 +33,16 @@ test('health endpoint is public, cheap and reports subsystem checks', () => {
   assert.doesNotMatch(route, /getUser|SERVICE_ROLE/);
   const page = fs.readFileSync('public/diagnostics.html', 'utf8');
   assert.match(page, /\/api\/health/);
-  assert.match(page, /green/);
+  assert.match(page, /arctic \(good\)/);
   // Standalone: no app bundle needed for the diagnostics page to load.
   assert.doesNotMatch(page, /_next\/static/);
 });
 
-test('decorative background is deferred and never high priority', () => {
+test('decorative Three.js background is lazy and never blocks first paint', () => {
   const bg = fs.readFileSync('src/components/layout/environment-background.tsx', 'utf8');
-  assert.match(bg, /fetchPriority="low"/);
-  assert.match(bg, /requestIdleCallback/);
-  assert.match(bg, /showPhoto && <img/);
+  assert.match(bg, /dynamic\(/);
+  assert.match(bg, /ssr: false/);
+  assert.doesNotMatch(bg, /fetchPriority="high"/);
   const config = fs.readFileSync('next.config.js', 'utf8');
   assert.match(config, /\/backgrounds\/\(\.\*\)/);
   assert.match(config, /immutable/);

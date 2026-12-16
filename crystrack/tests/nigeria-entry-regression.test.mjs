@@ -2,11 +2,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 const read=(p)=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
-test('Today paints within hard cap and lazy-loads upgrade cards',()=>{
+test('Today paints within hard cap and lazy-loads class timeline',()=>{
   const page=read('src/app/page.tsx');
   assert.match(page,/setTimeout\(\(\) => \{ if \(active\) setLoading\(false\); \}, 4000\)/);
-  assert.match(page,/dynamic\(\(\) => import\('@\/components\/dump\/dump-box'\)/);
-  assert.match(page,/dynamic\(\(\) => import\('@\/components\/ai\/domain-insight-card'\)/);
+  assert.match(page,/dynamic\(\(\) => import\('@\/components\/dashboard\/today-classes'\)/);
   assert.doesNotMatch(page,/await fetcher\('\/api\/profile'\)\.catch/);
 });
 test('auth session and API calls are time-capped',()=>{

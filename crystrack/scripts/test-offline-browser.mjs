@@ -1,84 +1,107 @@
-// Synthetic browser-only test of the PWA offline fall-back. No credentials, hosted URLs or private records.
-import {createServer} from 'node:http';
-import {readFileSync} from 'node:fs';
-import {fileURLToPath} from 'node:url';
-import path from 'node:path';
+/** Loopback-only browser checks for the active shell and legacy vault storage. */
 import assert from 'node:assert/strict';
-import {chromium} from 'playwright';
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { chromium } from 'playwright';
 
-const dirname=path.dirname(fileURLToPath(import.meta.url));
-const root=path.resolve(dirname,'../public');
-const routes=new Map([
-  ['/sw.js',['text/javascript','sw.js']],
-  ['/offline.html',['text/html','offline.html']],
-  ['/offline-workspace.js',['text/javascript','offline-workspace.js']],
+const publicFile = name => readFileSync(new URL('../public/' + name, import.meta.url));
+const routes = new Map([
+  ['/sw.js', ['text/javascript', publicFile('sw.js')]],
+  ['/offline.html', ['text/html', publicFile('offline.html')]],
+  ['/offline-workspace.js', ['text/javascript', publicFile('offline-workspace.js')]],
+  ['/cached-page', ['text/html', '<h1>Previously opened page</h1>']],
+  ['/sign-in-test', ['text/html', '<h1>Online sign-in</h1>']],
+  ['/api/private', ['application/json', '{"marker":"SYNTHETIC_PRIVATE_RESPONSE"}']],
 ]);
-const server=createServer((req,res)=>{
-  if(req.url==='/'){
-    res.writeHead(200,{'Content-Type':'text/html','Cache-Control':'no-store'});
-    res.end('<!doctype html><html><title>Synthetic entry</title><body>Public test entrance</body></html>');
+const server = createServer((request, response) => {
+  const route = routes.get(request.url);
+  if (!route) {
+    response.writeHead(404).end('Not found');
     return;
   }
-  const route=routes.get(req.url);
-  if(!route){res.writeHead(404);res.end('Not found');return;}
-  res.writeHead(200,{'Content-Type':route[0],'Cache-Control':'no-store'});
-  res.end(readFileSync(path.join(root,route[1])));
+  response.writeHead(200, { 'Content-Type': route[0], 'Cache-Control': 'no-store' }).end(route[1]);
 });
-await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
-const origin='http://127.0.0.1:'+server.address().port;
+await new Promise((resolve, reject) => {
+  server.once('error', reject);
+  server.listen(0, '127.0.0.1', resolve);
+});
+const origin = 'http://127.0.0.1:' + server.address().port;
 let browser;
-try{
-  browser=await chromium.launch({headless:true,args:['--no-sandbox']});
-  const context=await browser.newContext({serviceWorkers:'allow'});
-  const page=await context.newPage();
-  const errors=[];page.on('pageerror',error=>errors.push(String(error)));
-  await page.goto(origin+'/');
-  await page.evaluate(async()=>{
-    await navigator.serviceWorker.register('/sw.js',{scope:'/'});
+try {
+  const executablePath = process.env.CRYSTRACK_CHROMIUM_PATH;
+  browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
+  const context = await browser.newContext({ serviceWorkers: 'allow' });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(String(error)));
+  await page.goto(origin + '/cached-page');
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' });
     await navigator.serviceWorker.ready;
   });
-  await page.waitForFunction(()=>Boolean(navigator.serviceWorker.controller),null,{timeout:12000});
-  await page.waitForFunction(async()=>{
-    const c=await caches.open('crystrack-public-offline-v2');
-    return Boolean(await c.match('/offline.html')) && Boolean(await c.match('/offline-workspace.js'));
-  });
-  await page.goto(origin+'/offline.html');
-  await page.waitForFunction(()=>!!window.CrysTrackOfflineVault);
-  await page.evaluate(async()=>{
-    const saved={
-      version:1,owner:'11111111-1111-4111-8111-111111111111',day:'2026-11-12',timezone:'Africa/Lagos',
-      savedAt:new Date().toISOString(),tasks:[{id:'22222222-2222-4222-8222-222222222222',title:'SYNTHETIC_OFFLINE_TASK',scheduled_today:true,today_status:'pending',daily_revision:1}],
-      goals:[{id:'33333333-3333-4333-8333-333333333333',title:'SYNTHETIC_OFFLINE_GOAL',progress_value:30}],
-      assignments:[{id:'44444444-4444-4444-8444-444444444444',title:'SYNTHETIC_OFFLINE_ASSIGNMENT',deadline:'2026-12-01T12:00:00Z'}],
-      wealth:{summary:{availableBalance:'30000.00',savedBalance:'1200.00',monthIncome:'45000.00',monthExpenses:'12000.00',safeToSpend:'10000.00'}},
-      source:null,pending:[],journal:[]
-    };
-    await window.CrysTrackOfflineVault.saveSnapshot(saved,'correct horse battery staple');
-  });
-  // Both public files must be available after the network is completely disconnected.
+  await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+  await page.reload();
+  await page.getByRole('heading', { name: 'Previously opened page' }).waitFor();
+  assert.equal(await page.evaluate(async () => (await fetch('/api/private')).status), 200);
+  await page.waitForFunction(async () => Boolean(await caches.match('/cached-page')));
+
   await context.setOffline(true);
-  await page.goto(origin+'/',{waitUntil:'domcontentloaded'});
-  await page.locator('#offline-passphrase').fill('correct horse battery staple');
-  await page.getByRole('button',{name:'Unlock saved workspace'}).click();
-  await page.getByText('SYNTHETIC_OFFLINE_TASK').waitFor();
-  await page.getByRole('button',{name:'Goals',exact:true}).click();
-  await page.getByText('SYNTHETIC_OFFLINE_GOAL').waitFor();
-  await page.getByRole('button',{name:'Assignments',exact:true}).click();
-  await page.getByText('SYNTHETIC_OFFLINE_ASSIGNMENT').waitFor();
-  await page.getByRole('button',{name:'Wealth',exact:true}).click();
-  await page.getByText('₦30000.00').waitFor();
-  await page.getByRole('button',{name:'Notes',exact:true}).click();
-  await page.locator('textarea').fill('Synthetic offline journal entry');
-  await page.getByRole('button',{name:'Save note on device'}).click();
-  await page.getByText('Synthetic offline journal entry').waitFor();
-  const cached=await page.evaluate(async()=>{
-    const c=await caches.open('crystrack-public-offline-v2');
-    return (await c.keys()).map(r=>new URL(r.url).pathname).sort();
+  await page.reload();
+  await page.getByRole('heading', { name: 'Previously opened page' }).waitFor();
+  assert.equal(await page.evaluate(async () => fetch('/api/private').then(() => false, () => true)), true);
+  await page.goto(origin + '/never-visited');
+  await page.getByRole('link', { name: 'Try again' }).waitFor();
+  assert.equal(await page.locator('input[type="password"]').count(), 0);
+  assert.deepEqual(await page.evaluate(async () => {
+    const cachesAndKeys = await Promise.all((await caches.keys()).map(async name => (await (await caches.open(name)).keys())));
+    return cachesAndKeys.flat().map(request => new URL(request.url).pathname).sort();
+  }), ['/cached-page', '/offline.html']);
+  await context.setOffline(false);
+  await page.goto(origin + '/sign-in-test');
+  await page.getByRole('heading', { name: 'Online sign-in' }).waitFor();
+  console.log('PASS: a cached page reloads offline, an uncached page offers recovery, private API results stay network-only, and sign-in opens on reconnect.');
+
+  // The legacy vault is loaded only when Settings needs it. Test its stored
+  // records independently of the network-first public recovery page.
+  await page.addScriptTag({ url: origin + '/offline-workspace.js' });
+  const vault = await page.evaluate(async () => {
+    const api = window.CrysTrackOfflineVault;
+    const owner = '11111111-1111-4111-8111-111111111111';
+    const passphrase = 'synthetic offline vault passphrase';
+    const snapshot = {
+      version: 1, owner, timezone: 'Africa/Lagos', day: '2026-11-12', savedAt: new Date().toISOString(),
+      tasks: [{ title: 'SYNTHETIC_OFFLINE_TASK' }], goals: [{ title: 'SYNTHETIC_OFFLINE_GOAL' }],
+      assignments: [{ title: 'SYNTHETIC_OFFLINE_ASSIGNMENT' }],
+      wealth: { summary: { availableBalance: '30000.00' } }, source: null, pending: [], journal: [],
+    };
+    await api.saveSnapshot(snapshot, passphrase);
+    const readEnvelope = () => new Promise((resolve, reject) => {
+      const open = indexedDB.open('crystrack-secure-workspace-v1', 1);
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        const read = db.transaction('state').objectStore('state').get('vault');
+        read.onsuccess = () => { db.close(); resolve(read.result); };
+        read.onerror = () => { db.close(); reject(read.error); };
+      };
+    });
+    const envelope = await readEnvelope();
+    const wrongPass = await api.saveSnapshot(snapshot, 'wrong synthetic passphrase').then(() => false, () => true);
+    const otherOwner = await api.saveSnapshot({ ...snapshot, owner: 'unrelated-account' }, passphrase).then(() => false, () => true);
+    const decode = value => Uint8Array.from(atob(value), char => char.charCodeAt(0));
+    const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(passphrase), 'PBKDF2', false, ['deriveKey']);
+    const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: decode(envelope.salt), iterations: 250000, hash: 'SHA-256' },
+      material, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    const decrypted = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: decode(envelope.iv) }, key, decode(envelope.ciphertext))));
+    const unchanged = JSON.stringify(await readEnvelope()) === JSON.stringify(envelope);
+    await api.removeLocalWorkspace();
+    return { authenticated: JSON.stringify(snapshot) === JSON.stringify(decrypted), plaintextOnDisk: JSON.stringify(envelope).includes('SYNTHETIC_OFFLINE_'),
+      wrongPass, otherOwner, unchanged, removed: !(await api.hasLocalRecord()) };
   });
-  assert.deepEqual(cached,['/offline-workspace.js','/offline.html']);
-  assert.deepEqual(errors,[]);
-  console.log('PASS: offline app entry, unlock, tasks/goals/assignments/Wealth, encrypted notes, public-only CacheStorage.');
-}finally{
-  if(browser)await browser.close();
-  await new Promise(resolve=>server.close(resolve));
+  assert.deepEqual(vault, { authenticated: true, plaintextOnDisk: false, wrongPass: true, otherOwner: true, unchanged: true, removed: true });
+  assert.deepEqual(errors, []);
+  console.log('PASS: Chromium IndexedDB and WebCrypto preserve the encrypted legacy snapshot; wrong credentials and foreign accounts leave it unchanged.');
+} finally {
+  if (browser) await browser.close();
+  await new Promise(resolve => server.close(resolve));
 }

@@ -10,7 +10,17 @@ import { Button } from '@/components/ui/button';
 import { Diamond, Mail, Lock, Eye, EyeOff, Loader2 } from 'lucide-react';
 
 export default function AuthPage() {
-  if (isRestrictedPreview()) return <GlassCard padding="lg"><h1 className="text-2xl font-bold">Explore CrysTrack</h1><p className="my-4 text-sm">Synthetic read-only demo. No sign-in, signup or personal data is connected.</p><Link className="text-blue-300 underline" href="/">Enter the demo</Link></GlassCard>;
+  if (isRestrictedPreview()) return (
+    <div className="proto-hero p-8 text-center">
+      <div className="proto-hero__stream" aria-hidden="true" />
+      <div className="relative">
+        <span className="proto-pin">UI Prototype copy</span>
+        <h1 className="proto-hero-title mt-5" style={{ fontSize: 'clamp(2.4rem,9vw,3.6rem)' }}>Explore <span className="proto-serif">CrysTrack.</span></h1>
+        <p className="mx-auto my-4 max-w-sm text-sm leading-relaxed text-[var(--theme-text-muted)]">Synthetic read-only demo. No sign-in, signup or personal data is connected.</p>
+        <Link className="glass-button-primary inline-flex min-h-12 items-center px-7" href="/">Enter the demo</Link>
+      </div>
+    </div>
+  );
   return <LiveAuthPage />;
 }
 function LiveAuthPage() {
@@ -98,37 +108,37 @@ function LiveAuthPage() {
   return (
     <div className="w-full">
       <div className="flex justify-center mb-8">
-        <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-blue-500 to-violet-600 flex items-center justify-center shadow-xl shadow-blue-500/20">
-          <Diamond className="w-8 h-8 text-white" />
+        <div className="flex h-16 w-16 items-center justify-center rounded-3xl border border-[rgba(169,228,247,.55)] bg-gradient-to-br from-[rgba(169,228,247,.3)] to-[rgba(77,182,214,.15)] shadow-[0_18px_44px_rgba(77,182,214,.35)]">
+          <Diamond className="w-8 h-8 text-[var(--arctic-200)]" />
         </div>
       </div>
 
       <GlassCard padding="lg" className="w-full">
         <div className="text-center mb-6">
-          <h1 className="text-2xl font-bold text-white">
+          <h1 className="text-3xl font-extrabold tracking-tight text-white">
             {forgotPassword ? 'Reset your password' : isSignUp ? 'Create Account' : 'Welcome Back'}
           </h1>
-          <p className="text-sm text-slate-400 mt-1">
+          <p className="text-sm text-[#4DB6D6] mt-1">
             {forgotPassword ? 'We will email a recovery link if the address is registered.' : isSignUp ? 'Start tracking your progress' : 'Sign in to continue'}
           </p>
         </div>
 
         {error && (
-          <div role="alert" className="mb-4 p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-red-400 text-sm">
+          <div role="alert" className="mb-4 p-3 rounded-lg bg-[#1E7EA0]/10 border border-[#1E7EA0]/20 text-[#4DB6D6] text-sm">
             {error}
           </div>
         )}
         {message && (
-          <div role="status" className="mb-4 p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-sm">
+          <div role="status" className="mb-4 p-3 rounded-lg bg-[#1E7EA0]/10 border border-[#1E7EA0]/20 text-[#4DB6D6] text-sm">
             {message}
           </div>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label htmlFor="crys-auth-email" className="block text-sm font-medium text-slate-300 mb-1.5">Email</label>
+            <label htmlFor="crys-auth-email" className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Email</label>
             <div className="relative">
-              <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
+              <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#1E7EA0]" />
               <input
                 id="crys-auth-email"
                 type="email"
@@ -137,16 +147,16 @@ function LiveAuthPage() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
-                className="w-full bg-white/5 border border-white/10 rounded-lg pl-10 pr-4 py-2.5 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-blue-500/50 transition-colors"
+                className="w-full bg-white/5 border border-white/10 rounded-lg pl-10 pr-4 py-2.5 text-sm text-white placeholder:text-[#104E6F] focus:outline-none focus:border-[#1E7EA0]/50 transition-colors"
                 required
               />
             </div>
           </div>
 
           {!forgotPassword && <div>
-            <label htmlFor="crys-auth-password" className="block text-sm font-medium text-slate-300 mb-1.5">Password</label>
+            <label htmlFor="crys-auth-password" className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Password</label>
             <div className="relative">
-              <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
+              <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#1E7EA0]" />
               <input
                 id="crys-auth-password"
                 type={showPassword ? 'text' : 'password'}
@@ -154,7 +164,7 @@ function LiveAuthPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full bg-white/5 border border-white/10 rounded-lg pl-10 pr-10 py-2.5 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-blue-500/50 transition-colors"
+                className="w-full bg-white/5 border border-white/10 rounded-lg pl-10 pr-10 py-2.5 text-sm text-white placeholder:text-[#104E6F] focus:outline-none focus:border-[#1E7EA0]/50 transition-colors"
                 required
                 minLength={6}
               />
@@ -162,7 +172,7 @@ function LiveAuthPage() {
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#1E7EA0] hover:text-[#A9E4F7]"
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
@@ -189,7 +199,7 @@ function LiveAuthPage() {
           )}
           <button type="button"
             onClick={() => { if (forgotPassword) setForgotPassword(false); else setIsSignUp(!isSignUp); setError(''); setMessage(''); }}
-            className="text-sm text-blue-400 hover:text-blue-300 transition-colors"
+            className="text-sm text-[#4DB6D6] hover:text-[#A9E4F7] transition-colors"
           >
             {forgotPassword ? 'Back to sign in' : isSignUp ? 'Already have an account? Sign in' : "Don't have an account? Sign up"}
           </button>

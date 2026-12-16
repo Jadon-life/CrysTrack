@@ -143,7 +143,7 @@
 
   function notice(message,problem=false) {
     state.textContent = message;
-    state.style.color = problem ? '#ffc5c5' : '#b7efdd';
+    state.style.color = problem ? '#E6F8FF' : '#A9E4F7';
   }
   function element(tag,text,cls) {
     const e = document.createElement(tag);

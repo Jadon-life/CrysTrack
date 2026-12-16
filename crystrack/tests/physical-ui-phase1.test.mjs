@@ -19,17 +19,23 @@ test('GlassCard provides substantial depth and pointer/tap liquid response', asy
   assert.match(glass, /--glass-pointer-x/);
 });
 
-test('calendar opts into the deeper glass sheet without changing its data model', async () => {
+test('Calendar uses the approved Arctic glass panels, dots and flat agenda', async () => {
   const calendar = await read('src/app/calendar/page.tsx');
-  assert.match(calendar, /depth="substantial"/);
-  assert.match(calendar, /calendar-glass--grid/);
-  assert.match(calendar, /calendar-day/);
-  assert.match(calendar, /calendar-event-glass/);
+  const css = await read('src/app/arctic-v2.css');
+  assert.match(calendar, /className="panel arctic-calendar-panel"/);
+  assert.match(calendar, /className="panel arctic-agenda-panel"/);
+  assert.match(calendar, /className="calendar-dots"/);
+  assert.match(calendar, /className="agenda-class"/);
+  assert.doesNotMatch(calendar, /<details|proto-density/);
+  assert.match(css, /\.panel\{background:var\(--surface\)/);
+  assert.match(css, /\.arctic-calendar \.calendar-dots/);
+  assert.match(calendar, /calendarDeadlineDay\(value, timezone\)/);
+  assert.match(calendar, /expectedRevision:task\.daily_revision/);
 });
 
 test('navigation collapses before tablet widths become crowded', async () => {
   const nav = await read('src/components/navigation/top-navigation.tsx');
-  assert.match(nav, /hidden lg:flex items-center gap-1/);
+  assert.match(nav, /pinea-rail hidden lg:flex/); // Pinea icon rail collapses below lg
   assert.match(nav, /topnav-icon-button lg:hidden/);
   assert.match(nav, /z-\[90\].*lg:hidden/);
 });

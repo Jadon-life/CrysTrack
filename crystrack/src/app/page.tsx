@@ -3,66 +3,74 @@
 import React, { useEffect, useMemo, useState, useRef } from 'react';
 import Link from 'next/link';
 import {
-  AlertTriangle,
-  ArrowRight,
-  Bell,
-  CalendarClock,
   Check,
-  CheckCircle2,
-  CircleDollarSign,
   Loader2,
-  MessageSquareText,
-  Plus,
   RotateCcw,
-  SkipForward,
-  Target,
+  ChevronRight,
+  Leaf,
 } from 'lucide-react';
-import { GlassCard } from '@/components/shared/glass-card';
-import { MiniCalendar } from '@/components/dashboard/mini-calendar';
-import { TodayStreak } from '@/components/dashboard/today-streak';
-import { CalmDisclosure } from '@/components/shared/calm-disclosure';
 import { useAuth } from '@/components/layout/auth-provider';
 import { useTheme } from '@/components/layout/theme-provider';
 import { fetcher, isQueued, post } from '@/lib/api';
-import { reportSchema } from '@/lib/wealth-report';
+import { reportSchema, type WealthReport } from '@/lib/wealth-report';
+import { decimal, kobo } from '@/lib/budget-money';
+import { useWealthCurrency } from '@/lib/wealth-currency';
+import { isRestrictedPreview } from '@/lib/preview/mode';
 import { nextDailyBoundary } from '@/lib/today-streak';
 import { MoneyAmount } from '@/components/wealth/money-amount';
 import dynamic from 'next/dynamic';
 // Lazy: new upgrade cards must not weigh down first paint on slow networks.
-const DumpBox = dynamic(() => import('@/components/dump/dump-box').then(m => m.DumpBox), { ssr: false });
-const DomainInsightCard = dynamic(() => import('@/components/ai/domain-insight-card').then(m => m.DomainInsightCard), { ssr: false });
-const TodayClasses = dynamic(() => import('@/components/dashboard/today-classes').then(m => m.TodayClasses), { ssr: false });
+const ArcticTour = dynamic(() => import('@/components/dashboard/arctic-tour').then(m => m.ArcticTour), { ssr: false });
+const TodayClasses = dynamic(() => import('@/components/dashboard/today-classes').then(m => m.TodayClasses), { ssr: false, loading: () => <section className="panorama" aria-label="Today's classes" data-class-state="loading"><div className="pin-stage"><p className="stage-note" role="status">Loading today’s classes…</p></div></section> });
 import {
   dayInTimezone,
   dueSoonAssignments,
-  groupTodayTasks,
   nextTodayTaskStatus,
   summarizeToday,
   type TodayMutation,
 } from '@/lib/today-progress';
 
-function greetingForLocalTime(localTime: string) {
-  const hour = Number(
-    localTime.slice(11, 13),
-  );
+function recentBalance(report: WealthReport) {
+  const { today, timezone, ledgerCount } = report.reporting;
+  const date = new Date(today + 'T12:00:00Z');
+  const days = Array.from({ length: 7 }, (_, index) =>
+    new Date(date.getTime() - (6 - index) * 864e5).toISOString().slice(0, 10));
+  const entries = report.entries.map(entry => ({
+    day: dayInTimezone(timezone, new Date(entry.date)).dateKey,
+    amount: kobo(entry.amount),
+    kind: entry.flow_kind ?? entry.type,
+  }));
+  const oldestDay = entries.at(-1)?.day;
+  if (!report.week && ledgerCount > entries.length && (!oldestDay || oldestDay >= days[0])) return null;
 
-  if (!Number.isFinite(hour)) {
-    return 'Hello';
+  let closing = kobo(report.summary.availableBalance);
+  let spent = BigInt(0);
+  const movement = new Map<string, bigint>();
+  if (report.week) {
+    for (const entry of report.week.days) {
+      spent += kobo(entry.expense);
+      movement.set(entry.day, kobo(entry.movement));
+    }
+  } else {
+    for (const entry of entries) {
+      if (entry.day < days[0]) continue;
+      const delta = ['income', 'borrow', 'receivable_repayment', 'savings_release'].includes(entry.kind) ? entry.amount
+        : ['expense', 'saving', 'lend', 'liability_repayment'].includes(entry.kind) ? -entry.amount : BigInt(0);
+      if (entry.kind === 'expense') spent += entry.amount;
+      movement.set(entry.day, (movement.get(entry.day) ?? BigInt(0)) + delta);
+    }
   }
-
-  if (hour >= 5 && hour < 12) {
-    return 'Good morning';
-  }
-
-  if (hour >= 12 && hour < 17) {
-    return 'Good afternoon';
-  }
-
-  if (hour >= 17 && hour < 21) {
-    return 'Good evening';
-  }
-
-  return 'Good night';
+  const balances = days.toReversed().map(day => {
+    const endOfDay = closing;
+    closing -= movement.get(day) ?? BigInt(0);
+    return endOfDay;
+  }).reverse();
+  const low = balances.reduce((a, b) => a < b ? a : b);
+  const high = balances.reduce((a, b) => a > b ? a : b);
+  const points = balances.map((value, i) =>
+    `${i * 14 + 1},${high === low ? 13 : 24 - Number((value - low) * BigInt(2000) / (high - low)) / 100}`
+  ).join(' ');
+  return { spent: decimal(spent), points };
 }
 
 function checkInDue(goal: any, dateKey: string, weekday: number, timezone: string) {
@@ -78,21 +86,6 @@ function checkInDue(goal: any, dateKey: string, weekday: number, timezone: strin
     const date = new Date(item.created_at);
     return !Number.isNaN(date.getTime()) && dayInTimezone(timezone, date).dateKey === dateKey;
   });
-}
-
-function goalPercent(goal: any) {
-  if (goal.progress_mode !== 'percentage' && !goal.measurable) return null;
-
-  const start = goal.starting_value == null ? 0 : Number(goal.starting_value);
-  const current = Number(goal.progress_value ?? start);
-  const target = Number(goal.target_value);
-
-  if (!Number.isFinite(target) || target === start) return null;
-
-  return Math.max(
-    0,
-    Math.min(100, Math.round(((current - start) / (target - start)) * 100)),
-  );
 }
 
 export default function DashboardPage() {
@@ -111,6 +104,7 @@ export default function DashboardPage() {
   const [taskLoadFailed, setTaskLoadFailed] = useState(false);
   const [goals, setGoals] = useState<any[]>([]);
   const [assignments, setAssignments] = useState<any[]>([]);
+  const [watchlist, setWatchlist] = useState<number | null>(null);
   const [wealth, setWealth] = useState<any>({
     summary: null,
     entries: [],
@@ -127,12 +121,25 @@ export default function DashboardPage() {
     const t=reportZone?setTimeout(trigger,nextDailyBoundary(reportZone)):null;
     return()=>{active=false;window.removeEventListener('focus',trigger);document.removeEventListener('visibilitychange',trigger);if(t)clearTimeout(t);};
   },[user?.id,reportZone,reportDay]);
-  const [history, setHistory] = useState<any[]>([]);
-  const [reminders, setReminders] = useState<any[]>([]);
   const [dayContext, setDayContext] = useState<{ dateKey: string; weekday: number; timezone: string } | null>(null);
   const [taskError, setTaskError] = useState('');
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
   const [undoAction, setUndoAction] = useState<{ taskId: string; title: string; action: TodayMutation; dateKey: string } | null>(null);
+  const { currency, setCurrency, rate, loadingRate } = useWealthCurrency();
+  const [weekSelection, setWeekSelection] = useState<string | null>(null);
+  const [tourWeek, setTourWeek] = useState(false);
+  useEffect(() => {
+    const highlight = (event: Event) => {
+      if (event instanceof CustomEvent) setTourWeek(event.detail === 'week');
+    };
+    window.addEventListener('crystrack-arctic-tour', highlight);
+    return () => window.removeEventListener('crystrack-arctic-tour', highlight);
+  }, []);
+  const [classCtx, setClassCtx] = useState<any>(null);
+  const [weekClasses, setWeekClasses] = useState<number[]>([]);
+  useEffect(() => { let on = true; fetcher('/api/courses').then((d: any) => { if (!on) return; const counts = [0,0,0,0,0,0,0]; for (const t of d?.timetable || []) if (counts[t.weekday] !== undefined) counts[t.weekday]++; setWeekClasses(counts); }).catch(() => {}); return () => { on = false; }; }, []);
+  const [tourOpen, setTourOpen] = useState(false);
+  useEffect(() => { if (new URLSearchParams(location.search).get('tour') === '1') queueMicrotask(() => setTourOpen(true)); }, []);
 
   useEffect(() => {
     let active = true;
@@ -155,8 +162,7 @@ export default function DashboardPage() {
         goalData,
         assignmentData,
         wealthData,
-        historyData,
-        reminderData,
+        dumps,
       ] = await Promise.all([
         fetcher(`/api/tasks?date=${date}&weekday=${weekday}`).catch(() => null),
         fetcher('/api/goals').catch(() => []),
@@ -168,8 +174,7 @@ export default function DashboardPage() {
           debts: [],
           expectedFlows: [],
         })),
-        fetcher('/api/history').catch(() => []),
-        fetcher('/api/reminders?limit=6').catch(() => []),
+        fetcher('/api/dumps').catch(() => null),
       ]);
 
       if (!active) return;
@@ -179,8 +184,7 @@ export default function DashboardPage() {
       setGoals(Array.isArray(goalData) ? goalData : []);
       setAssignments(Array.isArray(assignmentData) ? assignmentData : []);
       if(wealthSequence===wealthRead.current)setWealth(wealthData);
-      setHistory(Array.isArray(historyData) ? historyData : []);
-      setReminders(Array.isArray(reminderData) ? reminderData : []);
+      setWatchlist(Array.isArray(dumps?.watchlist) ? dumps.watchlist.length : null);
       setLoading(false);
     };
 
@@ -260,17 +264,12 @@ export default function DashboardPage() {
     if (task) void changeTask(task, undoAction.action, true, undoAction.dateKey);
   };
 
-  const displayName =
-    user?.user_metadata?.full_name ||
-    user?.user_metadata?.name ||
-    user?.email?.split('@')[0] ||
-    'there';
-
-  const todayTasks = useMemo(
-    () => tasks.filter((task) => task.scheduled_today),
-    [tasks],
-  );
-  const todayGroups = useMemo(() => groupTodayTasks(todayTasks), [todayTasks]);
+  // The approved next-move card includes the upcoming task as well as today's work.
+  // Only the authoritative current occurrence can be completed from this card.
+  const todayTasks = useMemo(() => [...tasks].sort((a,b) =>
+    Number(a.today_status==='completed')-Number(b.today_status==='completed') ||
+    Number(!a.scheduled_today)-Number(!b.scheduled_today)
+  ), [tasks]);
   const progress = summarizeToday(tasks);
   const completedTasks = progress.completed;
   const dueGoals = dayContext
@@ -287,485 +286,159 @@ export default function DashboardPage() {
   const wealthSummary = wealth.summary;
   const totalSavings = wealthSummary?.savedBalance;
 
-  const summary = [
-    {
-      href: '/tasks',
-      label: 'Tasks today',
-      value: taskLoadFailed ? '—' : `${completedTasks}/${todayTasks.length}`,
-      note: taskLoadFailed ? 'No saved copy yet' : todayTasks.length
-        ? `${Math.round((completedTasks / todayTasks.length) * 100)}% complete`
-        : 'Nothing scheduled',
-      icon: CheckCircle2,
-      tone: 'text-emerald-300',
-    },
-    {
-      href: '/goals',
-      label: 'Goal check-ins',
-      value: String(dueGoals.length),
-      note: dueGoals.length ? 'need attention today' : 'all caught up',
-      icon: Target,
-      tone: 'text-violet-300',
-    },
-    {
-      href: '/assignments',
-      label: 'Assignments',
-      value: String(assignments.length),
-      note: urgentAssignments
-        ? `${urgentAssignments} urgent today`
-        : 'no immediate deadline',
-      icon: CalendarClock,
-      tone: 'text-amber-300',
-    },
-    {
-      href: '/finance',
-      label: 'Savings logged',
-      value: totalSavings===undefined ? '—' : <MoneyAmount amount={totalSavings} inspect={false} />,
-      note: 'from recorded saving entries',
-      icon: CircleDollarSign,
-      tone: 'text-sky-300',
-    },
-  ];
+  const weekStart = dayContext ? (() => { const d = new Date(`${dayContext.dateKey}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - ((dayContext.weekday + 6) % 7)); return d; })() : null;
+  const loadDays = Array.from({ length: 7 }, (_, i) => {
+    const day = weekStart ? new Date(weekStart.getTime() + i * 864e5) : new Date();
+    const key = day.toISOString().slice(0, 10);
+    const weekday = (i + 1) % 7;
+    const count = (weekClasses[weekday] || 0)
+      + tasks.filter((t: any) => (t.task_schedules || []).some((sc: any) => sc.weekday === weekday)).length
+      + assignments.filter((item) => item.deadline && dayInTimezone(dayContext?.timezone || 'UTC', new Date(item.deadline)).dateKey === key).length;
+    return { key, label: ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][i], count, today: dayContext?.dateKey === key };
+  });
+  const weekMax = Math.max(1, ...loadDays.map(d=>d.count));
 
   if (loading) {
     return (
-      <div className="min-h-[55vh] flex items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-[var(--theme-primary)]" />
+      <div className="today-grid" aria-busy="true" aria-label="Loading today">
+        <div className="today-head"><p className="greeting">Today, as it is.</p>
+          <div className="mt-3 h-16 w-72 max-w-full rounded-2xl" style={{background:'var(--surface-2)'}} /></div>
+        <div className="panorama" />
+        <section className="overview-panel overview-skeleton" aria-hidden="true" />
+        <div className="today-lower" aria-hidden="true"><section className="panel" /><section className="panel" /><section className="panel" /></div>
+        <span className="sr-only" role="status">Loading today…</span>
       </div>
     );
   }
 
+  const dateObj = dayContext ? new Date(`${dayContext.dateKey}T12:00:00Z`) : null;
+  const dateLabel = dateObj ? dateObj.toLocaleDateString('en-GB', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }).replace(/^(\w{3}) (\d+) (\w{3})$/, '$1, $3 $2') : '';
+  const weekLabel = weekStart ? `${weekStart.toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'})} – ${new Date(weekStart.getTime()+6*864e5).toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'})} · this week` : 'This week';
+  const recent = wealthSummary ? recentBalance(wealth) : null;
+  const activeAssignments = assignments.filter(item => item.status !== 'completed' && item.status !== 'archived');
+  const overdueCount = activeAssignments.filter(item => item.computed_status === 'overdue').length;
+  const openTasks = progress.remaining;
+  const dueThisWeek = activeAssignments.filter(item => {
+    if (!item.deadline) return false;
+    const date = dayInTimezone(dayContext?.timezone || 'UTC', new Date(item.deadline)).dateKey;
+    return loadDays.some(day => day.key === date);
+  }).length;
+  const submitted = assignments.filter(item => item.completed_at &&
+    dayInTimezone(dayContext?.timezone || 'UTC', new Date(item.completed_at)).dateKey === dayContext?.dateKey).length;
+  const commitments = progress.total + (classCtx?.classes.length || 0) + dueThisWeek + submitted;
+  const commitmentsDone = completedTasks + (classCtx?.attendedCount || 0) + submitted;
+  const momentumPct = commitments ? Math.round((commitmentsDone / commitments) * 100) : 0;
+  const activeWeekDay = tourWeek ? loadDays[4]
+    : loadDays.find(day => day.key === weekSelection) ?? loadDays.find(day => day.today) ?? loadDays[0];
   return (
-    <div className="space-y-5 pb-6">
-      <section className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 px-1 scenic-readable-copy">
-        <div>
-          <p className="text-sm text-white/75">{greetingForLocalTime(environment.localTime)}, {displayName}</p>
-          <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight text-white mt-1">
-            Today
-          </h1>
-          <p className="text-sm text-[var(--theme-text-muted)] mt-2">
-            One task at a time. Make room for what matters.
-          </p>
+    <div className="pb-6">
+      <div className="today-grid">
+        <div className="today-head">
+          <p className="greeting">Today, as it is.</p>
+          <h1>{dateLabel}{dateObj && <span>{dateObj.getUTCFullYear()}</span>}</h1>
+          <div className="day-context">
+            <span>{classCtx ? `${classCtx.classes.length} class${classCtx.classes.length === 1 ? '' : 'es'}` : 'Classes loading'}</span><i className="context-dot" aria-hidden="true" />
+            <span>{openTasks} open task{openTasks === 1 ? '' : 's'}</span><i className="context-dot" aria-hidden="true" />
+            {urgentAssignments ? <Link href="/assignments">{urgentAssignments} assignment{urgentAssignments === 1 ? '' : 's'} due</Link> : <span>A little space to focus</span>}
+          </div>
+          <div className="mini-actions">
+            <button type="button" className="arctic-btn" onClick={() => setTourOpen(true)}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"><path d="m9 5 11 7-11 7Z" /></svg> Play tour</button>
+            <span className="live-label"><i aria-hidden="true" />Your day, at your pace</span>
+          </div>
+          {tourOpen && <ArcticTour onStop={() => setTourOpen(false)} />}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {(environment.city || environment.temperatureC != null) && <span className="rounded-full border border-[var(--theme-border)] bg-black/20 px-3 py-1.5 text-xs text-[var(--theme-text-muted)]">
-            {environment.city || 'Local'} ·{' '}
-            {environment.temperatureC == null
-              ? '--'
-              : `${Math.round(environment.temperatureC)}°C`}
-          </span>}
-          <Link
-            href="/plan"
-            className="glass-button-primary inline-flex items-center gap-2"
-          >
-            <Plus className="w-4 h-4" />
-            Quick add
-          </Link>
-        </div>
-      </section>
+        <TodayClasses key={user?.id} timezone={dayContext?.timezone || environment.timezone || 'UTC'} onContext={setClassCtx} />
 
-      {urgentAssignments > 0 && <a href="#today-deadlines" className="flex min-h-10 items-center gap-2 rounded-xl bg-slate-950/80 px-4 py-3 text-sm text-amber-100 underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200"><AlertTriangle aria-hidden="true" className="h-4 w-4 shrink-0" />{urgentAssignments} assignment{urgentAssignments===1?'':'s'} need attention · View deadlines</a>}
-
-      <DumpBox />
-      <TodayClasses timezone={dayContext?.timezone || environment.timezone || 'UTC'} />
-      <DomainInsightCard domain="overview" />
-
-      <section className="grid grid-cols-1 items-start xl:grid-cols-12 gap-4">
-        <GlassCard padding="md" className="min-w-0 xl:col-span-5">
-          <div className="flex items-center justify-between gap-3 mb-4">
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-white">Today&apos;s tasks</p>
-              <p className="text-xs text-[var(--theme-text-muted)] mt-1" aria-live="polite">
-                {taskLoadFailed ? 'Offline — no saved copy yet' : progress.total === 0
-                  ? 'Nothing scheduled today'
-                  : `${progress.completed} of ${progress.total} done · ${progress.remaining} left`}
-                {progress.skipped > 0 ? ` · ${progress.skipped} skipped` : ''}
-              </p>
-            </div>
-            <div className="relative h-[72px] w-[72px] shrink-0" role="img" aria-label={taskLoadFailed ? 'Task progress unavailable offline' : `${progress.percent}% of scheduled tasks completed`}>
-              <svg viewBox="0 0 80 80" className="h-full w-full -rotate-90" aria-hidden="true">
-                <circle cx="40" cy="40" r="31" pathLength="100" fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth="7" />
-                <circle cx="40" cy="40" r="31" pathLength="100" fill="none" stroke="var(--theme-primary)" strokeWidth="7" strokeLinecap="round" strokeDasharray={`${progress.percent} 100`} />
-              </svg>
-              <span className="absolute inset-0 grid place-items-center text-sm font-semibold text-white">{taskLoadFailed ? '—' : `${progress.percent}%`}</span>
+        <section className="overview-panel" aria-label="Life overview">
+          <div className="overview-heading"><h2>Life overview</h2><p>{weekLabel}</p></div>
+          {!wealthSummary ? <p role="status" className="mt-4 text-sm" style={{color:'var(--muted)'}}>You’re offline and there’s no saved Wealth copy yet. Balances will appear when the connection returns.</p> : <>
+          <div className="kpi-primary">
+            <span className="kpi-label">Spendable balance</span>
+            <p className="balance-value"><MoneyAmount amount={wealthSummary.safeToSpend} currency={currency} rate={rate?.usdNgn} inspect={false} /></p>
+            <div className="kpi-trend">
+              <div><span className="kpi-caption">Last 7 days</span>
+              <p className="kpi-detail">{recent ? <><MoneyAmount amount={recent.spent} currency={currency} rate={rate?.usdNgn} inspect={false} /> spent</> : 'Full week unavailable'}</p></div>
+              {recent && <svg width="86" height="26" viewBox="0 0 86 26" role="img" aria-label="Daily available balance over the last seven days"><polyline fill="none" stroke="var(--accent)" strokeWidth="1.5" points={recent.points} /></svg>}
             </div>
           </div>
+          <div className="kpi-secondary">
+            <div className="kpi-copy"><p className="kpi-label">Tasks completed</p><p className="kpi-detail">{openTasks} remaining</p></div>
+            <p className="stat-value">{completedTasks}<small>/ {progress.total}</small></p>
+            <div className="progress" style={{gridColumn:'1 / -1'}} role="progressbar" aria-valuenow={progress.percent} aria-valuemin={0} aria-valuemax={100} aria-label="Task completion"><i style={{width:`${progress.percent}%`}} /></div>
+          </div>
+          <div className="kpi-secondary">
+            <div className="kpi-copy"><p className="kpi-label">Assignments due</p><p className="kpi-detail">{overdueCount} overdue · {watchlist === null ? 'Watchlist unavailable' : `${watchlist} on Watchlist`}</p></div>
+            <div className="stat-value assignment-count">{dueThisWeek}<small>this week</small></div>
+          </div>
+          <div className="kpi-secondary">
+            <div className="kpi-copy"><p className="kpi-label">Set aside</p><p className="kpi-detail">{(wealth.targets || []).length} savings goal{(wealth.targets || []).length === 1 ? '' : 's'}</p></div>
+            <strong className="stat-value balance-value">{totalSavings === undefined ? '—' : <MoneyAmount amount={totalSavings} currency={currency} rate={rate?.usdNgn} inspect={false} />}</strong>
+          </div>
+          </>}
+          <div className="overview-foot">
+            <span>{currency === 'NGN' ? 'Just this moment. No pressure.' : rate ? isRestrictedPreview() ? 'Synthetic USD rate' : rate.stale ? 'Cached USD reference rate' : 'USD reference rate' : loadingRate ? 'Loading USD reference rate…' : 'USD conversion unavailable'}</span>
+            <button type="button" onClick={() => setCurrency(currency === 'NGN' ? 'USD' : 'NGN')} aria-label="Toggle currency view">₦ / $</button>
+          </div>
+        </section>
 
-          {!taskLoadFailed && progress.allDone && (
-            <div className="mb-3 flex items-center gap-2 rounded-xl border border-emerald-400/25 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-100" role="status">
-              <CheckCircle2 className="h-4 w-4 shrink-0" /> All done today
-            </div>
-          )}
-          {taskLoadFailed && <p role="alert" className="mb-3 rounded-xl bg-slate-950/85 px-3 py-3 text-sm text-amber-100">You’re offline and there’s no saved copy of today yet. Your routines will appear here as soon as the connection returns — nothing is lost.</p>}
-          {taskError && (
-            <p className="mb-3 rounded-xl border border-red-400/25 bg-red-500/10 px-3 py-2 text-sm text-red-200" role="alert">{taskError}</p>
-          )}
-          {undoAction && (
-            <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-[var(--theme-border)] bg-white/[0.06] px-3 py-2" role="status">
-              <p className="min-w-0 truncate text-xs text-white">
-                {undoAction.action === 'skip' ? 'Skip saved' : 'Task updated'}: {undoAction.title}
-              </p>
-              <button type="button" disabled={busyTaskId !== null} onClick={undoLastTaskAction} className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-lg px-3 text-xs font-semibold text-[var(--theme-primary)] hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300 disabled:opacity-50">
-                <RotateCcw className="h-3.5 w-3.5" /> Undo
-              </button>
-            </div>
-          )}
-
-          <div className="max-h-[28rem] space-y-4 overflow-y-auto pr-1">
-            {taskLoadFailed ? null : todayTasks.length === 0 ? (
-              <div className="rounded-xl border border-white/10 bg-black/10 px-4 py-5 text-center">
-                <p className="text-sm font-medium text-white">Nothing scheduled today</p>
-                <p className="mt-1 text-xs leading-relaxed text-[var(--theme-text-muted)]">
-                  Your next routines will appear here on their scheduled days.
-                </p>
-              </div>
-            ) : todayGroups.map((group) => (
-              <div key={group.key} className="space-y-1.5">
-                <p className="px-2 text-xs font-semibold uppercase tracking-wide text-[var(--theme-text-muted)]">{group.label}</p>
-                {group.tasks.map((task) => (
-                  <div key={task.id} className="flex items-center gap-2 rounded-xl px-1.5 py-1.5 hover:bg-white/[0.04]">
-                    <button
-                      type="button"
-                      aria-label={task.today_status === 'completed' ? `Mark ${task.title} incomplete` : `Complete ${task.title}`}
-                      aria-pressed={task.today_status === 'completed'}
-                      disabled={busyTaskId !== null || task.today_status === 'skipped' || task.today_status === 'missed'}
-                      onClick={() => void changeTask(task, 'toggle')}
-                      className={`grid h-10 w-10 shrink-0 place-items-center rounded-full border focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300 disabled:opacity-50 ${
-                        task.today_status === 'completed'
-                          ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
-                          : 'border-white/20 text-white/50 hover:border-[var(--theme-primary)]'
-                      }`}
-                    >
-                      {busyTaskId === task.id ? <Loader2 className="h-4 w-4 animate-spin" /> : task.today_status === 'completed' ? <Check className="h-4 w-4" /> : <span className="h-2 w-2 rounded-full bg-current" />}
-                    </button>
-                    <div className="min-w-0 flex-1">
-                      <p className={`text-sm font-medium break-words ${task.today_status === 'completed' ? 'text-white/55 line-through' : 'text-white'}`}>{task.title}</p>
-                      <p className="text-xs text-[var(--theme-text-muted)]">
-                        {task.preferred_time || 'Any time'}
-                        {task.today_status === 'skipped' ? ' · Skipped' : ''}
-                        {task.category ? ` · ${task.category}` : ''}
-                      </p>
-                    </div>
-                    {task.today_status !== 'completed' && task.today_status !== 'missed' && (
-                      <button
-                        type="button"
-                        disabled={busyTaskId !== null}
-                        onClick={() => void changeTask(task, 'skip')}
-                        className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-medium text-[var(--theme-text-muted)] hover:bg-white/10 hover:text-amber-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300 disabled:opacity-50"
-                        aria-label={task.today_status === 'skipped' ? `Undo skip for ${task.title}` : `Skip ${task.title} today`}
-                      >
-                        <SkipForward className="h-3.5 w-3.5" />
-                        {task.today_status === 'skipped' ? 'Unskip' : 'Skip'}
-                      </button>
-                    )}
+        <div className="today-lower">
+          <section className="panel next-tasks" aria-label="Your next move">
+            <div className="flex items-start justify-between"><div><h2>Your next move</h2><p className="sub">Small things, a little lighter.</p></div><Link href="/tasks" aria-label="Open Tasks" className="arctic-quiet-icon"><ChevronRight size={17}/></Link></div>
+            <div className="mt-2">
+              {todayTasks.slice(0, 3).map((task: any) => (
+                <div key={task.id} className="next-row">
+                  <button type="button" aria-label={task.today_status === 'completed' ? `Mark ${task.title} incomplete` : `Complete ${task.title}`} aria-pressed={task.today_status === 'completed'}
+                    disabled={busyTaskId !== null || !task.scheduled_today || task.today_status === 'skipped' || task.today_status === 'missed'}
+                    onClick={() => void changeTask(task, 'toggle')} className={`next-check${task.today_status === 'completed' ? ' done' : ''}`}>
+                    {busyTaskId === task.id ? <Loader2 className="h-4 w-4 animate-spin" /> : task.today_status === 'completed' ? <Check className="h-4 w-4" /> : null}
+                  </button>
+                  <div className="min-w-0">
+                    <p className={`truncate text-sm ${task.today_status === 'completed' ? 'line-through opacity-60' : ''}`}>{task.title}</p>
+                    <p className="text-xs" style={{color:'var(--muted)'}}>{task.today_status === 'completed' ? 'Complete' : task.today_status === 'skipped' ? 'Skipped today' : task.due_label || (task.scheduled_today ? 'Today' : 'Upcoming')}</p>
                   </div>
-                ))}
-              </div>
-            ))}
-          </div>
-          <div className="pt-3 mt-3 border-t border-white/10">
-            <Link href="/tasks" className="inline-flex min-h-10 items-center gap-1 text-xs font-semibold text-[var(--theme-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300">
-              Tasks & Week grid <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
-          </div>
-        </GlassCard>
-
-        <div className="min-w-0 space-y-4 xl:col-span-3 xl:col-start-10 xl:row-start-1">
-          <GlassCard padding="md">
-            <div className="flex items-center justify-between mb-3">
-              <h2 id="today-deadlines" tabIndex={-1} className="scroll-mt-24 text-sm font-semibold text-white">Assignments & reminders</h2>
-              <Link
-                href="/assignments"
-                className="text-xs text-[var(--theme-primary)]"
-              >
-                View all
-              </Link>
-            </div>
-
-            <div className="space-y-2">
-              {upcomingAssignments.map((assignment) => (
-                <div
-                  key={assignment.id}
-                  className="rounded-xl border border-white/10 bg-black/10 p-3"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="text-xs font-medium text-white line-clamp-1">
-                      {assignment.title}
-                    </p>
-                    {assignment.computed_status === 'overdue' && (
-                      <AlertTriangle className="w-3.5 h-3.5 text-red-300 shrink-0" />
-                    )}
-                  </div>
-                  <p className="text-xs text-[var(--theme-text-muted)] mt-1">
-                    {new Date(assignment.deadline).toLocaleString([], {
-                      timeZone: assignment.scheduling_timezone,
-                      weekday: 'short',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
-                  </p>
                 </div>
               ))}
-
-              {upcomingAssignments.length === 0 && (
-                <div className="rounded-xl border border-white/10 bg-black/10 px-3 py-4">
-                  <p className="text-sm font-medium text-white">Nothing due soon</p>
-                  <p className="mt-1 text-xs leading-relaxed text-[var(--theme-text-muted)]">
-                    Assignments approaching their deadlines will appear here.
-                  </p>
-                </div>
-              )}
+              {taskLoadFailed ? <p role="alert" className="py-4 text-sm">Today&apos;s tasks could not be loaded.</p> : todayTasks.length === 0 && <p className="py-4 text-sm" style={{color:'var(--muted)'}}>Nothing scheduled today. Add a task when you are ready.</p>}
             </div>
+            <p className="focus-caption"><Leaf size={12} aria-hidden="true"/> One thing at a time is enough.</p>
+            {undoAction && <button type="button" onClick={undoLastTaskAction} className="arctic-btn mt-3"><RotateCcw className="h-4 w-4" /> Undo {undoAction.title}</button>}
+            {taskError && <p role="alert" className="mt-2 text-xs">{taskError}</p>}
+          </section>
 
-            {reminders.length > 0 && (
-              <div className="mt-3 pt-3 border-t border-white/10">
-                <div className="flex items-center gap-2 text-xs text-[var(--theme-text-muted)]">
-                  <Bell className="w-3.5 h-3.5 text-[var(--theme-primary)]" />
-                  {reminders.length} reminder event
-                  {reminders.length === 1 ? '' : 's'} visible
-                </div>
+          <section className="panel rhythm-panel" aria-label="Your momentum">
+            <h2>Your momentum</h2>
+            <p className="sub">Tasks, assignments &amp; today&apos;s classes</p>
+            <div className="gauge-wrap" role="img" aria-label={`${momentumPct}% of commitments done`}>
+              <svg className="gauge-svg" viewBox="0 0 240 166" aria-hidden="true">
+                <g className="gauge-ticks">{Array.from({length:25},(_,i)=>{
+                  const a=(140+i*(260/24))*Math.PI/180,cx=120,cy=115,r1=86,r2=i%4?90:94;
+                  return <line key={i} x1={cx+r1*Math.cos(a)} y1={cy+r1*Math.sin(a)} x2={cx+r2*Math.cos(a)} y2={cy+r2*Math.sin(a)}/>;
+                })}</g>
+                <path className="gauge-track" d="M62.5 163.2 A75 75 0 1 1 177.5 163.2"/>
+                {momentumPct>0&&<path className="gauge-fill" d="M62.5 163.2 A75 75 0 1 1 177.5 163.2" pathLength="100" strokeDasharray="100" strokeDashoffset={100-momentumPct}/>}
+              </svg>
+              <div className="gauge-number"><strong>{momentumPct}<small>%</small></strong><span>{commitmentsDone} of {commitments} commitments done</span></div>
+            </div>
+            <div className="gauge-caption"><span className={`arctic-quiet-status${momentumPct>=60?' is-good':''}`}><i aria-hidden="true"/>{momentumPct>=60?'On track':'One step at a time'}</span></div>
+          </section>
+
+          <section className="panel week-panel" aria-label="This week">
+            <div className="flex items-start justify-between"><div><h2>This week</h2><p className="sub">Classes, tasks &amp; due dates</p></div><Link href="/calendar" aria-label="Open Calendar" className="arctic-quiet-icon"><ChevronRight size={17}/></Link></div>
+            <div className="bar-chart" data-kind="count" aria-label="Items by day">
+              <div className="chart-grid" aria-hidden="true"><span>{weekMax}</span><span>{Math.round(weekMax/2)}</span><span>0</span></div>
+              <div className="chart-bars" role="group" aria-label="Choose a day to see commitments">
+                {loadDays.map(d=><button key={d.key} type="button" className={`bar-column${activeWeekDay===d?' selected':''}`} aria-label={`${d.label}: ${d.count} items`} aria-pressed={activeWeekDay===d} onClick={()=>setWeekSelection(d.key)}>
+                  <span className="bar-tooltip">{d.label} · {d.count} items</span>
+                  <span className="bar-track"><i style={{height:`${d.count>0?Math.max(3,d.count/weekMax*100):0}%`}}/></span>
+                  <span className="bar-label">{d.label}</span>
+                </button>)}
               </div>
-            )}
-          </GlassCard>
-          <CalmDisclosure title="Calendar preview" description="Assignment dates · separate from the task Week grid">
-          <GlassCard padding="md">
-            <MiniCalendar
-              eventDates={assignments
-                .map((item) => item.deadline)
-                .filter(Boolean)}
-            />
-          </GlassCard>
-          </CalmDisclosure>
-          <CalmDisclosure title="Daily reminder">
-          <GlassCard padding="md">
-            <p className="text-sm font-semibold text-white">Daily reminder</p>
-            <div className="mt-4 flex gap-3">
-              <MessageSquareText className="w-4 h-4 text-[var(--theme-primary)] shrink-0" />
-              <p className="text-xs leading-relaxed text-white/80">
-                Small progress is still progress. CrysTrack records what you actually
-                execute, not whether you followed a perfect clock.
-              </p>
             </div>
-          </GlassCard>
-          </CalmDisclosure>
+          </section>
         </div>
-        <div className="min-w-0 space-y-4 xl:col-span-4 xl:col-start-6 xl:row-start-1">
-          <TodayStreak />
-          <CalmDisclosure title="Goal check-ins" description={`${goals.length} goals · check-ins and progress`}>
-          <GlassCard padding="md">
-            <div className="flex items-center justify-between mb-3">
-              <p className="text-sm font-semibold text-white">Your goals</p>
-              <Link href="/goals" className="text-xs text-[var(--theme-primary)]">
-                View all
-              </Link>
-            </div>
+      </div>
 
-            <div className="space-y-3">
-              {goals.length === 0 ? (
-                <div className="rounded-xl border border-white/10 bg-black/10 px-3 py-4">
-                  <p className="text-sm font-medium text-white">No active goals yet</p>
-                  <p className="mt-1 text-xs leading-relaxed text-[var(--theme-text-muted)]">
-                    Start with one outcome that matters to you.
-                  </p>
-                  <Link href="/goals" className="mt-3 inline-flex min-h-9 items-center gap-1.5 text-xs font-semibold text-[var(--theme-primary)] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300">
-                    Explore goals <ArrowRight className="w-3.5 h-3.5" />
-                  </Link>
-                </div>
-              ) : (
-                goals.slice(0, 3).map((goal) => {
-                  const percent = goalPercent(goal);
-                  const latest = (goal.goal_checkins || []).find(
-                    (item: any) => item.ai_analysis,
-                  )?.ai_analysis;
-
-                  return (
-                    <div
-                      key={goal.id}
-                      className="rounded-xl border border-white/10 bg-black/10 p-3"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="text-xs font-semibold text-white truncate">
-                            {goal.title}
-                          </p>
-                          <p className="text-xs text-[var(--theme-text-muted)] mt-1">
-                            {dayContext && checkInDue(goal, dayContext.dateKey, dayContext.weekday, dayContext.timezone)
-                              ? 'Check-in due today'
-                              : 'Check-in up to date'}
-                          </p>
-                        </div>
-
-                        {percent != null && (
-                          <span className="text-xs font-semibold text-[var(--theme-primary)]">
-                            {percent}%
-                          </span>
-                        )}
-                      </div>
-
-                      {percent != null && (
-                        <div className="h-1.5 bg-white/10 rounded-full overflow-hidden mt-2">
-                          <div
-                            className="h-full bg-[var(--theme-primary)]"
-                            style={{ width: `${percent}%` }}
-                          />
-                        </div>
-                      )}
-
-                      {latest && (
-                        <p className="text-xs text-white/65 mt-2 line-clamp-2">
-                          AI: {latest.summary}
-                        </p>
-                      )}
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </GlassCard>
-
-          </CalmDisclosure>
-          <GlassCard padding="md">
-            <div className="flex items-center justify-between mb-3">
-              <div>
-                <p className="text-sm font-semibold text-white">Wealth Overview</p>
-                <p className="text-xs text-[var(--theme-text-muted)] mt-0.5">
-                  Actual Naira ledger
-                </p>
-              </div>
-              <Link href="/finance" className="text-xs text-[var(--theme-primary)]">
-                Wealth
-              </Link>
-            </div>
-
-            {!wealthSummary ? <p role="status" className="text-sm text-[var(--theme-text-muted)]">You’re offline and there’s no saved Wealth copy yet. Balances will appear when the connection returns.</p> : <>
-              <div className="rounded-xl border border-white/10 bg-black/10 p-3">
-                <p className="text-xs text-[var(--theme-text-muted)]">Available</p>
-                <p className="wealth-number text-sm font-semibold text-emerald-300 mt-1">
-                  <MoneyAmount amount={wealthSummary.availableBalance || 0} />
-                </p>
-              </div>
-            <CalmDisclosure title="Wealth details" description="Safe to spend, net position and spending patterns">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-
-              <div className="rounded-xl border border-white/10 bg-black/10 p-3">
-                <p className="text-xs text-[var(--theme-text-muted)]">Safe to spend</p>
-                <p className="wealth-number text-sm font-semibold text-amber-300 mt-1">
-                  <MoneyAmount amount={wealthSummary.safeToSpend || 0} />
-                </p>
-
-              </div>
-
-              <div className="rounded-xl border border-white/10 bg-black/10 p-3">
-                <p className="text-xs text-[var(--theme-text-muted)]">Net position</p>
-                <p className="wealth-number text-sm font-semibold text-sky-300 mt-1">
-                  <MoneyAmount amount={wealthSummary.netPosition || 0} />
-                </p>
-              </div>
-            </div>
-
-            <div className="mt-3 rounded-xl border border-white/10 bg-black/10 p-3">
-              <div className="flex items-center justify-between">
-                <p className="text-xs text-white/85">Spending pattern</p>
-                <p className="text-xs text-[var(--theme-text-muted)] capitalize">
-                  {wealthSummary.spendingVelocity || 'learning'}
-                </p>
-              </div>
-
-              {(wealthSummary.categoryPatterns || []).length === 0 ? (
-                <p className="text-xs text-[var(--theme-text-muted)] mt-2">
-                  Add expenses to begin learning your pattern.
-                </p>
-              ) : (
-                <div className="space-y-2 mt-2">
-                  {(wealthSummary.categoryPatterns || [])
-                    .slice(0, 3)
-                    .map((item: any) => (
-                      <div key={item.category}>
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="text-[var(--theme-text-muted)]">
-                            {item.category}
-                          </span>
-                          <span className="text-white">
-                            {Math.round(item.sharePct)}%
-                          </span>
-                        </div>
-                        <div className="h-1.5 bg-white/10 rounded-full overflow-hidden mt-1">
-                          <div
-                            className="h-full bg-[var(--theme-primary)] rounded-full"
-                            style={{ width: `${Math.min(100, item.sharePct)}%` }}
-                          />
-                        </div>
-                      </div>
-                    ))}
-                </div>
-              )}
-            </div>
-
-            </CalmDisclosure>
-            </>}
-          </GlassCard>
-        </div>
-
-      </section>
-
-      <CalmDisclosure title="Day overview" description="Task, goal, assignment and savings summaries">
-      <section className="grid grid-cols-2 xl:grid-cols-4 gap-3">
-        {summary.map(({ label, value, note, icon: Icon, tone, href }) => (
-          <GlassCard key={label} padding="md">
-            <div className="flex items-center justify-between">
-              <div className={tone}>
-                <Icon className="w-5 h-5" />
-              </div>
-              <Link href={href} aria-label={`Open ${label}`} className="inline-flex h-10 w-10 items-center justify-center rounded-full text-[var(--theme-primary)] hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300">
-                <ArrowRight className="h-4 w-4" />
-              </Link>
-            </div>
-            <p className="text-xs text-[var(--theme-text-muted)] mt-1">{label}</p>
-            <p className="text-2xl font-semibold text-white mt-1 truncate">{value}</p>
-            <p className="text-xs leading-relaxed text-[var(--theme-text-muted)] mt-1">{note}</p>
-          </GlassCard>
-        ))}
-      </section>
-
-      </CalmDisclosure>
-      <CalmDisclosure title="Recent activity" description="Your recorded activity and full history">
-      <GlassCard padding="md">
-        <div className="flex items-center justify-between mb-3">
-          <p className="text-sm font-semibold text-white">Recent activity</p>
-          <Link href="/history" className="text-xs text-[var(--theme-primary)]">
-            Full history
-          </Link>
-        </div>
-
-        <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-2">
-          {history.length === 0 ? (
-            <p className="text-sm leading-relaxed text-[var(--theme-text-muted)]">
-              Completed routines, goal check-ins and other activity will appear here.
-            </p>
-          ) : (
-            history.slice(0, 6).map((item: any) => (
-              <div
-                key={item.id}
-                className="rounded-xl border border-white/10 bg-black/10 px-3 py-2.5"
-              >
-                <p className="text-xs text-white truncate">
-                  {item.metadata_json?.title ||
-                    item.type?.replaceAll('_', ' ') ||
-                    'Activity'}
-                </p>
-                <p className="text-xs text-[var(--theme-text-muted)] mt-1">
-                  {new Date(item.created_at).toLocaleString([], {
-                    weekday: 'short',
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
-                </p>
-              </div>
-            ))
-          )}
-        </div>
-      </GlassCard>
-      </CalmDisclosure>
     </div>
   );
 }

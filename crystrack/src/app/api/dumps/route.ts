@@ -74,7 +74,7 @@ export async function GET(request: Request) {
       noStore,
     );
   }
-  // Watchlist: confirmed dateless assignments stay visible, no invented date.
+  // Confirmed assignments without a firm date stay on the Watchlist.
   const { data: watchlist } = await supabase
     .from('dump_items').select('*').eq('user_id', user.id)
     .eq('status', 'confirmed').eq('created_record_type', 'dump_item_watchlist')

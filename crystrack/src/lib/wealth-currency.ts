@@ -40,8 +40,8 @@ export function useWealthCurrency() {
       // service or persist a demo rate to the browser's ordinary user cache.
       queueMicrotask(() => {
         setRate({
-          usdNgn: 1600,
-          ngnUsd: 1 / 1600,
+          usdNgn: 1550,
+          ngnUsd: 1 / 1550,
           provider: 'Synthetic demonstration — not a live exchange rate',
           updatedAt: null,
           nextUpdateAt: null,
