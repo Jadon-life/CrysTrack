@@ -141,7 +141,9 @@ export function splitDump(text: string): string[] {
   // (e.g. i.e. etc. Dr. approx.), initials (A. Bello), domains/files
   // (unilag.edu.ng, notes.pdf). Protect, split, restore.
   const DOT = '\u0001';
+  const COMMA = '\u0003';
   const protectedText = text
+    .replace(/(?<=\d),(?=\d{3}(?:\D|$))/g, COMMA)
     .replace(/(\d)\.(\d)/g, `$1${DOT}$2`)
     .replace(/\b(?:[a-z]\.){2,}/gi, (m) => m.replace(/\./g, DOT))
     .replace(
@@ -150,12 +152,12 @@ export function splitDump(text: string): string[] {
     )
     .replace(/\b([A-Z])\.(?=\s+[A-Z])/g, `$1${DOT}`)
     .replace(
-      /([\w-])\.(com|ng|org|net|edu|gov|io|pdf|docx?|xlsx?|pptx?|jpe?g|png|html?)\b/gi,
-      `$1${DOT}$2`,
+      /\b(?:[\w-]+\.)+(?:com|ng|org|net|edu|gov|io|uk|pdf|docx?|xlsx?|pptx?|jpe?g|png|html?)\b/gi,
+      (m) => m.replace(/\./g, DOT),
     );
   const parts = protectedText
-    .split(/\n|;|,(?!\d)|\.+(?=\s|$)/)
-    .map((s) => s.split(DOT).join('.').trim())
+    .split(/[\n;,]+|\.+/)
+    .map((s) => s.split(DOT).join('.').split(COMMA).join(',').trim())
     .filter((s) => s.length > 1)
     .flatMap(part => {
       // A conjunction alone is not a new item ("bread and butter", "read
