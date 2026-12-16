@@ -18,14 +18,14 @@ html.ct-intro-active{overflow:hidden}html.ct-intro-active .brand-mark{visibility
 .arctic-avatar{display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:var(--accent);color:var(--accent-ink);font-weight:600;font-size:14px;overflow:hidden}
 .arctic-profile small{color:var(--muted);display:block;font-size:11px}.arctic-profile strong{font-size:14px;font-weight:550;display:block}
 .arctic-rail{position:absolute;z-index:35;left:25px;top:174px;display:flex;flex-direction:column;gap:2px;width:60px;padding:7px;border:1px solid var(--line);border-radius:30px;background:var(--surface);box-shadow:inset 0 1px 0 var(--inner),var(--shadow);backdrop-filter:blur(28px);transition:width .45s var(--ease),border-radius .4s var(--ease);overflow:hidden}
-.arctic-rail:is(:hover,:focus-within,.is-touring){width:178px;border-radius:24px}
+.arctic-rail:is(:hover,:has(a:focus-visible),.is-touring){width:178px;border-radius:24px}
 .arctic-rail a{position:relative;display:flex;align-items:center;width:100%;height:44px;gap:12px;border-radius:15px;color:var(--muted);padding:0 12px;white-space:nowrap;transition:background .2s,color .2s,transform .3s var(--ease);font-size:14px}
 .arctic-rail a span{opacity:0;transform:translateX(-6px);transition:opacity .2s,transform .35s var(--ease)}
-.arctic-rail:is(:hover,:focus-within,.is-touring) a span{opacity:1;transform:none}
+.arctic-rail:is(:hover,:has(a:focus-visible),.is-touring) a span{opacity:1;transform:none}
 .arctic-rail a:hover{background:var(--surface-3);color:var(--text)}
 .arctic-rail a.is-active{background:transparent;color:var(--accent-ink)}
 .arctic-rail-selection{position:absolute;top:7px;left:7px;right:7px;height:44px;border-radius:22px;background:var(--accent);pointer-events:none;transition:transform .42s var(--ease),border-radius .35s var(--ease)}
-.arctic-rail:is(:hover,:focus-within,.is-touring) .arctic-rail-selection{border-radius:15px}
+.arctic-rail:is(:hover,:has(a:focus-visible),.is-touring) .arctic-rail-selection{border-radius:15px}
 @media(min-width:1450px){.arctic-rail{top:192px}}
 @media(min-width:761px) and (max-width:1100px){.arctic-rail{left:21px}}
 .arctic-main{max-width:1760px;margin:auto;padding:30px 30px 40px 116px;position:relative;z-index:10}
