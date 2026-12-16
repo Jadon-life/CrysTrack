@@ -381,7 +381,7 @@ export default function CalendarPage() {
       </details>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[89] bg-black/60" />
-        <Dialog.Content className="class-sheet" aria-modal="true" aria-describedby={undefined}>
+        <Dialog.Content className="class-sheet calendar-detail-sheet" aria-modal="true" aria-describedby={undefined}>
               <div className="relative">
                 <div className="flex items-start justify-between gap-3">
                   <span className="proto-pin is-live">{selectedEvents.length} scheduled item{selectedEvents.length === 1 ? '' : 's'}</span>
