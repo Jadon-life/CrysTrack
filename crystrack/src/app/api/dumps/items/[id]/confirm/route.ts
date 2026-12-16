@@ -1,6 +1,10 @@
 import { createClient } from '@/lib/supabase/server';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import {
+  applyScoredDump, scoreProposal, stateFromRow, stateToRow, type DumpTruth,
+} from '@/lib/dump-shadow';
+import type { DumpItemType } from '@/lib/dump-sorter';
 
 // Confirm/correct one dump proposal. Created records reuse the dump item's
 // UUID as their id, so confirming twice (or a network retry) can never
@@ -14,6 +18,16 @@ const schema = z
     counterparty: z.string().trim().min(1).max(255).optional(),
     title: z.string().trim().min(1).max(255).optional(),
     amount: z.number().positive().max(100_000_000).optional(),
+    courseCode: z.string().trim().min(1).max(20).optional(),
+    eventDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    dateCertainty: z.enum(['confirmed', 'tentative', 'unknown']).optional(),
+    category: z.string().trim().min(1).max(80).optional(),
+    frequency: z.enum(['one_off', 'daily', 'weekly', 'monthly', 'quarterly', 'yearly', 'irregular']).optional(),
+    weekday: z.number().int().min(0).max(6).optional(),
+    debtKind: z.enum(['liability', 'receivable']).optional(),
+    direction: z.enum(['income', 'expense']).optional(),
+    wealthCategory: z.string().trim().min(1).max(80).optional(),
+    venue: z.string().trim().min(1).max(120).optional(),
   })
   .strict();
 
@@ -60,9 +74,40 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return NextResponse.json({ item: updated }, noStore);
   }
 
+  // Always-ask cards must be answered explicitly; no default filing.
+  if (item.extracted?.question && !parsed.data.correctedType) {
+    return NextResponse.json({ error: item.extracted.question }, { status: 400 });
+  }
   const finalType = parsed.data.correctedType ?? item.proposed_type;
   const title = parsed.data.title ?? item.title;
   const amount = parsed.data.amount ?? (item.amount != null ? Number(item.amount) : null);
+  // Corrected fields win for filing too, not only for the training record.
+  const proposedSnapshot = {
+    rawSegment: item.raw_segment, type: item.proposed_type, title: item.title,
+    amount: item.amount != null ? Number(item.amount) : null, currency: item.currency ?? null,
+    courseCode: item.course_code ?? null, eventDate: item.event_date ?? null,
+    dateCertainty: item.date_certainty, confidence: Number(item.confidence),
+    category: item.extracted?.category ?? null, frequency: item.extracted?.frequency ?? null,
+    weekday: item.extracted?.weekday ?? null, counterparty: item.extracted?.counterparty ?? null,
+    debtKind: item.extracted?.debtKind ?? null, direction: item.extracted?.direction ?? null,
+    wealthCategory: item.extracted?.wealthCategory ?? null, venue: item.extracted?.venue ?? null,
+    durationHours: item.extracted?.durationHours ?? null, reasons: item.reasons ?? [],
+    question: item.extracted?.question ?? null,
+  };
+  item.course_code = parsed.data.courseCode ?? item.course_code;
+  item.event_date = parsed.data.eventDate ?? item.event_date;
+  item.date_certainty = parsed.data.dateCertainty ?? item.date_certainty;
+  item.extracted = {
+    ...(item.extracted ?? {}),
+    ...(parsed.data.category ? { category: parsed.data.category } : {}),
+    ...(parsed.data.frequency ? { frequency: parsed.data.frequency } : {}),
+    ...(parsed.data.weekday != null ? { weekday: parsed.data.weekday } : {}),
+    ...(parsed.data.counterparty ? { counterparty: parsed.data.counterparty } : {}),
+    ...(parsed.data.debtKind ? { debtKind: parsed.data.debtKind } : {}),
+    ...(parsed.data.direction ? { direction: parsed.data.direction } : {}),
+    ...(parsed.data.wealthCategory ? { wealthCategory: parsed.data.wealthCategory } : {}),
+    ...(parsed.data.venue ? { venue: parsed.data.venue } : {}),
+  };
 
   let createdRecordType: string | null = null;
   let createdRecordId: string | null = null;
@@ -352,16 +397,31 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     note = 'No date announced yet — on your watchlist, no deadline invented.';
   }
 
-  const corrected =
-    finalType !== item.proposed_type || title !== item.title || (amount != null && Number(item.amount ?? 0) !== amount);
-  if (corrected) {
+  const correctedSnapshot = {
+    type: finalType, title, amount, courseCode: item.course_code ?? null,
+    eventDate: item.event_date ?? null, dateCertainty: item.date_certainty,
+    category: item.extracted?.category ?? null, frequency: item.extracted?.frequency ?? null,
+    weekday: item.extracted?.weekday ?? null,
+    counterparty: parsed.data.counterparty ?? item.extracted?.counterparty ?? null,
+    debtKind: item.extracted?.debtKind ?? null, direction: item.extracted?.direction ?? null,
+    wealthCategory: item.extracted?.wealthCategory ?? null, venue: item.extracted?.venue ?? null,
+  };
+  const changedFields = Object.keys(correctedSnapshot).filter(
+    (k) => JSON.stringify((proposedSnapshot as Record<string, unknown>)[k]) !== JSON.stringify((correctedSnapshot as Record<string, unknown>)[k]),
+  );
+  // An answered always-ask question is a training label even when he
+  // picks the provisional type, so similar-fashion dumps settle next time.
+  if (changedFields.length || item.extracted?.question) {
+    // Append-only training record: original words, prediction, corrected
+    // filing and exactly which fields changed. Feeds personal adaptation
+    // immediately and retraining later. Private to this user (RLS).
     await supabase.from('dump_corrections').insert({
       dump_item_id: item.id,
       user_id: user.id,
       proposed_type: item.proposed_type,
       corrected_type: finalType,
-      proposed: { title: item.title, amount: item.amount, confidence: item.confidence },
-      corrected: { title, amount },
+      proposed: proposedSnapshot,
+      corrected: { ...correctedSnapshot, changedFields },
     });
   }
 
@@ -372,6 +432,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       final_type: finalType,
       title,
       amount,
+      course_code: item.course_code,
+      event_date: item.event_date,
+      date_certainty: item.date_certainty,
+      extracted: item.extracted,
       created_record_type: createdRecordType,
       created_record_id: createdRecordId,
       reviewed_at: new Date().toISOString(),
@@ -381,5 +445,82 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     .select('*')
     .single();
   if (updateError) return NextResponse.json({ error: 'Record created but inbox update failed. Refresh.' }, { status: 503, ...noStore });
-  return NextResponse.json({ item: updated, note }, noStore);
+
+  // Automatic shadow scoring: the user's final filing is ground truth.
+  // Both live and shadow proposals are scored, the running per-user score
+  // updates, and the winner decision runs immediately (auto-promote /
+  // auto-discard per src/lib/dump-shadow.ts). Best-effort: shadow storage
+  // problems never fail a confirm the user already completed.
+  let modelDecision: { action: string; reason: string; live: string } | null = null;
+  const shadow = item.extracted?.shadow;
+  if (shadow?.proposal && shadow.liveVersion && shadow.shadowVersion) {
+    try {
+      const truth: DumpTruth = {
+        type: finalType as DumpItemType,
+        amount,
+        courseCode: item.course_code ?? null,
+        eventDate: item.event_date ?? null,
+        counterparty: parsed.data.counterparty ?? item.extracted?.counterparty ?? null,
+      };
+      const liveScore = scoreProposal(
+        {
+          type: proposedSnapshot.type as DumpItemType, amount: proposedSnapshot.amount,
+          courseCode: proposedSnapshot.courseCode, date: proposedSnapshot.eventDate,
+          counterparty: proposedSnapshot.counterparty,
+        },
+        truth,
+      );
+      const shadowScore = scoreProposal(shadow.proposal, truth);
+      const { error: scoreError } = await supabase.from('dump_shadow_scores').insert({
+        dump_item_id: item.id,
+        user_id: user.id,
+        live_version: shadow.liveVersion,
+        shadow_version: shadow.shadowVersion,
+        live_proposal: proposedSnapshot,
+        shadow_proposal: shadow.proposal,
+        truth,
+        live_type_correct: liveScore.typeCorrect,
+        shadow_type_correct: shadowScore.typeCorrect,
+        live_fully_correct: liveScore.fullyCorrect,
+        shadow_fully_correct: shadowScore.fullyCorrect,
+      });
+      // Unique dump_item_id: a replayed confirm cannot double-score.
+      if (!scoreError) {
+        const { data: stateRow } = await supabase
+          .from('dump_model_state').select('*').eq('user_id', user.id).maybeSingle();
+        const state = stateFromRow(stateRow ?? null, user.id);
+        if (state.status === 'shadowing'
+          && state.liveVersion === shadow.liveVersion
+          && state.shadowVersion === shadow.shadowVersion) {
+          const result = applyScoredDump(state, { userId: user.id, live: liveScore, shadow: shadowScore });
+          await supabase.from('dump_model_state')
+            .upsert(stateToRow(result.state), { onConflict: 'user_id' });
+          if (result.decision.action !== 'continue') {
+            modelDecision = {
+              action: result.decision.action,
+              reason: result.decision.reason,
+              live: result.state.liveVersion,
+            };
+          }
+        }
+      }
+    } catch { /* shadow scoring never blocks the user's confirm */ }
+  }
+  // Felt adaptation: plain feedback the moment a correction lands. The
+  // personal layer applies on the NEXT similar-fashion dump immediately —
+  // it does not wait for shadow promotion of the base model.
+  const TYPE_LABELS: Record<string, string> = {
+    task: 'Task', assignment: 'Assignment', expense: 'Expense', income: 'Income',
+    goal: 'Goal', note: 'Note', bill: 'Bill', budget: 'Budget',
+    expected: 'Expected money', debt: 'Debt',
+  };
+  const learned = changedFields.includes('type') || item.extracted?.question
+    ? `Learned — similar dumps will come back as ${TYPE_LABELS[finalType] ?? finalType}.`
+    : changedFields.length
+      ? `Learned — similar dumps will use your corrected ${changedFields.join(', ')}.`
+      : null;
+  const publicItem = updated?.extracted && 'shadow' in updated.extracted
+    ? { ...updated, extracted: { ...updated.extracted, shadow: undefined } }
+    : updated;
+  return NextResponse.json({ item: publicItem, note, learned, modelDecision }, noStore);
 }

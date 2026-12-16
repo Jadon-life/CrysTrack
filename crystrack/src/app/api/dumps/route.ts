@@ -1,12 +1,21 @@
 import { createClient } from '@/lib/supabase/server';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { sortDump } from '@/lib/dump-sorter';
+import { sortDump, type DumpCorrection } from '@/lib/dump-sorter';
+import { modelWeights, stateFromRow, stateToRow } from '@/lib/dump-shadow';
 
 // Dump brain v1. Requires migration 0026_dump_brain.sql to be applied through
 // the approved hosted-migration gate; until then this returns a clear 503
 // instead of pretending the dump was saved.
 const noStore = { headers: { 'Cache-Control': 'private, no-store' } };
+
+// The shadow proposal is never shown to the user.
+function stripShadow<T extends { extracted?: Record<string, unknown> | null }>(item: T): T {
+  if (!item?.extracted || !('shadow' in item.extracted)) return item;
+  const extracted = { ...item.extracted };
+  delete extracted.shadow;
+  return { ...item, extracted };
+}
 
 const createSchema = z
   .object({
@@ -51,7 +60,7 @@ export async function GET(request: Request) {
     const byDump = new Map<string, unknown[]>();
     for (const item of historyItems ?? []) {
       const list = byDump.get(item.dump_id) ?? [];
-      list.push(item);
+      list.push(stripShadow(item));
       byDump.set(item.dump_id, list);
     }
     const counts = { waiting: 0, confirmed: 0, dismissed: 0 };
@@ -70,7 +79,7 @@ export async function GET(request: Request) {
     .from('dump_items').select('*').eq('user_id', user.id)
     .eq('status', 'confirmed').eq('created_record_type', 'dump_item_watchlist')
     .order('created_at', { ascending: false }).limit(50);
-  return NextResponse.json({ items: data ?? [], watchlist: watchlist ?? [] }, noStore);
+  return NextResponse.json({ items: (data ?? []).map(stripShadow), watchlist: (watchlist ?? []).map(stripShadow) }, noStore);
 }
 
 export async function POST(request: Request) {
@@ -105,11 +114,50 @@ export async function POST(request: Request) {
         .select('*')
         .eq('dump_id', existing.id)
         .order('position');
-      return NextResponse.json({ dump: existing, items: items ?? [], replayed: true }, noStore);
+      return NextResponse.json({ dump: existing, items: (items ?? []).map(stripShadow), replayed: true }, noStore);
     }
   }
 
-  const proposals = sortDump(text);
+  // Personal correction memory: past corrected cards adapt similar-fashion
+  // dumps immediately. Private to this user; failure here never blocks sorting.
+  let corrections: DumpCorrection[] = [];
+  const { data: correctionRows } = await supabase
+    .from('dump_corrections')
+    .select('proposed_type,corrected_type,proposed,corrected,created_at')
+    .eq('user_id', user.id)
+    .order('created_at', { ascending: false })
+    .limit(200);
+  if (correctionRows) {
+    corrections = correctionRows
+      .filter((r) => typeof r.proposed?.rawSegment === 'string')
+      .map((r) => ({
+        rawSegment: r.proposed.rawSegment as string,
+        proposedType: r.proposed_type,
+        correctedType: r.corrected_type,
+        proposed: r.proposed,
+        corrected: r.corrected,
+        createdAt: r.created_at,
+      }));
+  }
+  // Automatic shadow comparison (Emmanuel, 2026-12-16): the live model's
+  // proposal is shown; the shadow candidate sorts the same dump quietly
+  // and is scored later against the user's confirm/correction. Shadow
+  // failures never block dumping. State is strictly per user_id.
+  let shadowState = stateFromRow(null, user.id);
+  try {
+    const { data: stateRow } = await supabase
+      .from('dump_model_state').select('*').eq('user_id', user.id).maybeSingle();
+    shadowState = stateFromRow(stateRow ?? null, user.id);
+    if (!stateRow) {
+      await supabase.from('dump_model_state').upsert(stateToRow(shadowState), { onConflict: 'user_id' });
+    }
+  } catch { /* shadow storage not set up yet — live sorting continues */ }
+  const now = new Date();
+  const liveWeights = modelWeights(shadowState.liveVersion) ?? undefined;
+  const proposals = sortDump(text, now, corrections, { model: liveWeights });
+  const shadowProposals = shadowState.status === 'shadowing' && shadowState.shadowVersion
+    ? sortDump(text, now, corrections, { model: modelWeights(shadowState.shadowVersion) ?? undefined })
+    : null;
   const { data: dump, error: dumpError } = await supabase
     .from('dumps')
     .insert({ user_id: user.id, raw_text: text, source, idempotency_key: idempotencyKey ?? null })
@@ -117,7 +165,9 @@ export async function POST(request: Request) {
     .single();
   if (dumpError || !dump) return unavailable();
 
-  const rows = proposals.map((p, position) => ({
+  const rows = proposals.map((p, position) => {
+    const sp = shadowProposals?.[position] ?? null;
+    return {
     dump_id: dump.id,
     user_id: user.id,
     position,
@@ -134,11 +184,28 @@ export async function POST(request: Request) {
     extracted: {
       needsReview: p.needsReview, confidenceLabel: p.confidenceLabel, amountApproximate: p.amountApproximate,
       category: p.category, frequency: p.frequency, weekday: p.weekday, counterparty: p.counterparty, debtKind: p.debtKind,
-      direction: p.direction, wealthCategory: p.wealthCategory,
+      direction: p.direction, wealthCategory: p.wealthCategory, venue: p.venue, durationHours: p.durationHours,
+      question: p.question,
+      // Hidden shadow proposal: scored on confirm, stripped from responses.
+      shadow: sp ? {
+        liveVersion: shadowState.liveVersion, shadowVersion: shadowState.shadowVersion,
+        proposal: {
+          type: sp.type, title: sp.title, amount: sp.amount, currency: sp.currency,
+          courseCode: sp.courseCode, date: sp.date, dateCertainty: sp.dateCertainty,
+          confidence: sp.confidence, category: sp.category, frequency: sp.frequency,
+          weekday: sp.weekday, counterparty: sp.counterparty, debtKind: sp.debtKind,
+          direction: sp.direction, wealthCategory: sp.wealthCategory, venue: sp.venue,
+          durationHours: sp.durationHours,
+        },
+      } : null,
     },
     status: p.needsReview ? 'needs_review' : 'proposed',
-  }));
+    };
+  });
   const { data: items, error: itemsError } = await supabase.from('dump_items').insert(rows).select('*');
   if (itemsError) return unavailable();
-  return NextResponse.json({ dump, items: items ?? [] }, { status: 201, ...noStore });
+  return NextResponse.json(
+    { dump, items: (items ?? []).map(stripShadow), model: { live: shadowState.liveVersion, shadow: shadowState.shadowVersion, status: shadowState.status } },
+    { status: 201, ...noStore },
+  );
 }
