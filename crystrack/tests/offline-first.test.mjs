@@ -253,3 +253,9 @@ test('worker never intercepts API, non-GET, cross-origin, or caches auth pages',
   assert.doesNotMatch(sw, /addEventListener\('push'/);
   assert.doesNotMatch(sw, /registration\.unregister/);
 });
+
+test('dump review is online-only; cancellation is never a queued write', () => {
+  assert.equal(o.isCacheableRead('/api/dumps'), false);
+  assert.equal(o.isCacheableRead('/api/dumps?view=history'), false);
+  assert.equal(o.classifyMutation('POST', '/api/dumps/cancel', {itemIds:['00000000-0000-4000-8000-000000000001']}), null);
+});
