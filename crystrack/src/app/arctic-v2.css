@@ -15,7 +15,7 @@ html.ct-intro-active{overflow:hidden}html.ct-intro-active .brand-mark{visibility
 .arctic-brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:23px;letter-spacing:-.04em;width:max-content;color:var(--scene-text);min-height:44px}
 .brand-mark{display:grid;place-items:center;width:40px;height:40px}.brand-mark img{width:100%;height:100%;object-fit:contain;opacity:.96}
 .arctic-profile{justify-self:end;height:54px;display:flex;align-items:center;gap:11px;border-radius:40px;border:1px solid var(--line);background:var(--surface);padding:5px 16px 5px 7px;box-shadow:inset 0 1px 0 var(--inner);backdrop-filter:blur(20px);color:var(--text)}
-.arctic-avatar{display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:var(--accent);color:var(--accent-ink);font-weight:600;font-size:14px;overflow:hidden}
+.arctic-avatar{display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:var(--selection);color:var(--selection-ink);font-weight:600;font-size:14px;overflow:hidden}
 .arctic-profile small{color:var(--muted);display:block;font-size:11px}.arctic-profile strong{font-size:14px;font-weight:550;display:block}
 .arctic-rail{position:absolute;z-index:35;left:25px;top:174px;display:flex;flex-direction:column;gap:2px;width:60px;padding:7px;border:1px solid var(--line);border-radius:30px;background:var(--surface);box-shadow:inset 0 1px 0 var(--inner),var(--shadow);backdrop-filter:blur(28px);transition:width .45s var(--ease),border-radius .4s var(--ease);overflow:hidden}
 .arctic-rail:is(:hover,:has(a:focus-visible),.is-touring){width:178px;border-radius:24px}
@@ -97,8 +97,8 @@ h1{letter-spacing:-.035em}
  .arctic-dock a,.arctic-dock button{flex:1 1 0;min-width:44px;display:flex;flex-direction:column;align-items:center;gap:2px;padding:7px 2px;border-radius:21px;color:var(--muted);font-size:9px;background:none;border:0;min-height:49px;justify-content:center}
  .arctic-dock .is-active{color:var(--text)}
  .arctic-dock-selection{position:absolute;top:6px;left:6px;width:calc((100% - 12px)/5);height:49px;border-radius:21px;background:var(--surface-3);transition:transform .4s var(--ease);z-index:-1;pointer-events:none}
- .arctic-dock .arctic-dock-dump{position:relative;color:var(--accent-ink)}
- .arctic-dock-dump:before{content:"";position:absolute;width:45px;height:45px;border-radius:50%;background:var(--accent);z-index:-1}
+ .arctic-dock .arctic-dock-dump{position:relative;color:var(--selection-ink)}
+ .arctic-dock-dump:before{content:"";position:absolute;width:45px;height:45px;border-radius:50%;background:var(--selection);z-index:-1}
  .arctic-dock-dump:active{transform:scale(.96)}
  .pin-detail{display:none}
 }
@@ -218,7 +218,7 @@ option{background:#14232c;color:var(--text)}
 @media(max-width:760px){
   .page-head{padding:8px 0 16px}.page-head h1{font-size:43px;line-height:1.13;margin:12px 0 14px}
   .panel{padding:18px;border-radius:19px}
-  .dump-command .dump-read{width:46px;padding:0;justify-content:center;border-radius:50%;background:var(--accent);color:var(--accent-ink)}
+  .dump-command .dump-read{width:46px;padding:0;justify-content:center;border-radius:50%;background:var(--selection);color:var(--selection-ink)}
   .dump-command .dump-read span{display:none}
 }
 .skip-link{position:fixed;left:16px;top:-60px;z-index:200;background:var(--accent);color:var(--accent-ink);padding:10px 16px;border-radius:12px;font-size:13px;font-weight:600;transition:top .2s}
