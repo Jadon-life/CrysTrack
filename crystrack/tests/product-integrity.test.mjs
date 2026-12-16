@@ -76,7 +76,9 @@ test('authenticated app shell fully retires the 3D background', () => {
   const layout = read('src/components/layout/app-layout.tsx');
   const uses = layout.match(/<ThreeBackground \/>/g) || [];
   assert.equal(uses.length, 0, 'ThreeBackground should be fully retired from the app shell');
-  assert.equal(layout.includes('<EnvironmentBackground />'), true);
+  assert.equal(layout.includes('function AuthEnvironment'), true);
+  assert.equal(layout.includes('/arctic/forest.webp'), true);
+  assert.equal(layout.includes('<EnvironmentBackground />'), false);
 });
 
 test('database repair supplies required integrity primitives', () => {
