@@ -9,10 +9,12 @@ test('CSS cascade: text visibility over glass, prototype next, Arctic v2 last', 
   const layout = read('src/app/layout.tsx');
   const imports = [...layout.matchAll(/import '\.\/([\w-]+)\.css';/g)].map((m) => m[1]);
   assert.ok(imports.indexOf('text-visibility') > imports.indexOf('premium-glass-refinement'));
-  assert.deepEqual(imports.slice(-4), ['text-visibility', 'prototype-redesign', 'arctic-v2', 'dump-review']);
-  // Arctic is the global design authority; the final file is a scoped modal fix.
+  assert.deepEqual(imports.slice(-5), ['text-visibility', 'prototype-redesign', 'arctic-v2', 'dump-review', 'auth-arctic']);
+  // Arctic remains the global design authority; the final files are scoped overlays.
   const review = read('src/app/dump-review.css');
   assert.match(review, /\.dump-review-dialog\s*\{/);
+  const auth = read('src/app/auth-arctic.css');
+  assert.match(auth, /\.auth-environment/);
 });
 
 test('visibility layer floors contrast, size and wrapping', () => {
