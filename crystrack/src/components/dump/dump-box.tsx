@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import * as Dialog from '@radix-ui/react-dialog';
 import {
   CalendarClock,
   Check,
@@ -162,7 +163,13 @@ function confidenceLabel(item: Item): string {
 }
 const isNotSure = (item: Item) => confidenceLabel(item).startsWith('Not sure');
 
-export function DumpBox({ variant = 'hero' }: { variant?: 'hero' | 'command' } = {}) {
+interface DumpBoxProps {
+  variant?: 'hero' | 'command';
+  compactOpen?: boolean;
+  onCompactOpenChange?: (open: boolean) => void;
+}
+
+export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenChange }: DumpBoxProps = {}) {
   const command = variant === 'command';
   const [text, setText] = useState('');
   const [items, setItems] = useState<Item[]>([]);
@@ -177,6 +184,7 @@ export function DumpBox({ variant = 'hero' }: { variant?: 'hero' | 'command' } =
   const [history, setHistory] = useState<Array<{ id: string; raw_text: string; created_at: string; items: Item[] }> | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   const learnedRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -215,12 +223,14 @@ export function DumpBox({ variant = 'hero' }: { variant?: 'hero' | 'command' } =
       if (isQueued(data)) {
         // Captured offline: sorting happens when it syncs, nothing is lost.
         setText('');
+        onCompactOpenChange?.(false);
         setMessage('Saved on this device. It will be sorted automatically when the connection returns.');
         return;
       }
       const fresh: Item[] = data.items ?? [];
       setItems((prev) => [...fresh, ...prev]);
       setText('');
+      onCompactOpenChange?.(false);
       if (fresh.length > 0) setSheetOpen(true);
       setMessage('Sorted. Check the cards before anything is saved.');
     } catch (error) {
@@ -300,6 +310,30 @@ export function DumpBox({ variant = 'hero' }: { variant?: 'hero' | 'command' } =
 
   return (
     <section className={command ? 'dump-command-wrap' : 'proto-hero min-w-0 p-6 sm:p-7'} aria-label="Dump it here">
+      {command && <Dialog.Root open={compactOpen} onOpenChange={onCompactOpenChange}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-[89] bg-black/60" />
+          <Dialog.Content className="class-sheet" onOpenAutoFocus={event => {
+            event.preventDefault();
+            composerRef.current?.focus();
+          }} onCloseAutoFocus={event => {
+            event.preventDefault();
+            if (!sheetOpen) document.getElementById('arctic-dump-trigger')?.focus();
+          }}>
+            <div className="flex items-center justify-between gap-3">
+              <Dialog.Title className="text-xl font-semibold">Dump it here.</Dialog.Title>
+              <Dialog.Close className="grid h-11 w-11 place-items-center" aria-label="Close composer"><X size={20} /></Dialog.Close>
+            </div>
+            <Dialog.Description className="text-sm text-[var(--muted)]">A task, a money moment, a thought.</Dialog.Description>
+            <form className="mt-4 space-y-4" onSubmit={event => { event.preventDefault(); void submit(); }}>
+              <textarea ref={composerRef} aria-label="Dump it here." className="w-full resize-y rounded-xl border border-white/15 bg-black/30 p-3" rows={4}
+                value={text} maxLength={2000} onChange={event => setText(event.target.value)} />
+              <p className="text-xs text-[var(--muted)]" aria-live="polite">{message || 'Review and confirm before anything saves.'}</p>
+              <button type="submit" className="arctic-btn" disabled={busy || !text.trim()}>Check my reading</button>
+            </form>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>}
       {!command && <div className="proto-hero__stream" aria-hidden="true" />}
       <div className="relative">
       {!command && <>

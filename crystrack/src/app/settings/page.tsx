@@ -17,6 +17,7 @@ import { useAuth } from '@/components/layout/auth-provider';
 import { useTheme } from '@/components/layout/theme-provider';
 import { enablePushNotifications, getPushSetupStatus, type PushSetupStatus } from '@/lib/push';
 import { cn } from '@/lib/utils';
+import { useWealthCurrency } from '@/lib/wealth-currency';
 import { isRestrictedPreview } from '@/lib/preview/mode';
 import { createClient as createSupabaseClient } from '@/lib/supabase/client';
 import {
@@ -54,7 +55,7 @@ export default function SettingsPage() {
   const [status, setStatus] = useState('');
   const [pushSetup, setPushSetup] = useState<PushSetupStatus>('permission-required');
   const [avatarUploading, setAvatarUploading] = useState(false);
-  const [displayCurrency, setDisplayCurrency] = useState<'NGN'|'USD'>('NGN');
+  const { currency: displayCurrency, setCurrency: setDisplayCurrency } = useWealthCurrency();
 
   const load = useCallback(async () => {
     const [prefsResponse, profileResponse] = await Promise.all([
@@ -328,12 +329,13 @@ export default function SettingsPage() {
             <button type="button" aria-pressed={displayCurrency==='USD'} className={displayCurrency==='USD'?'is-active':''} onClick={() => setDisplayCurrency('USD')}>$ USD</button>
           </div>
         </div>
-        <p className="sub mt-4">The dollar preview uses a fixed demo rate of ₦1,550 per $1. Amounts are entered in naira.</p>
+        <p className="sub mt-4">{isRestrictedPreview() ? 'The dollar preview uses a fixed demo rate of ₦1,550 per $1.' : 'The dollar view uses a reference exchange rate when available.'} Amounts are entered in naira.</p>
       </section>
 
       <section className="panel" aria-label="In your own rhythm">
         <h2>In your own rhythm</h2>
-        <p className="sub">Preferences for this demo.</p>
+        <p className="sub">{isRestrictedPreview() ? 'Preferences for this demo.' : 'Manage when and how reminders reach you.'}</p>
+        {isRestrictedPreview() && (
         <div className="mt-4 flex items-center justify-between gap-3 py-3">
           <div><p className="text-[15px] font-medium">Class reminders</p><p className="sub">A quiet nudge before class.</p></div>
           <button type="button" role="switch" aria-checked={!prefs.dnd_enabled} aria-label="Class reminders"
@@ -342,6 +344,7 @@ export default function SettingsPage() {
             <span className="absolute top-1 h-6 w-6 rounded-full bg-white transition-all" style={{left: prefs.dnd_enabled ? 4 : 24}} />
           </button>
         </div>
+        )}
         <div className="flex items-center justify-between gap-3 border-t py-3" style={{borderColor:'var(--line)'}}>
           <div><p className="text-[15px] font-medium">Deadline alerts</p><p className="sub">Before an assignment is due.</p></div>
           <button type="button" className="arctic-btn" onClick={() => setActive('reminders')}>Manage</button>

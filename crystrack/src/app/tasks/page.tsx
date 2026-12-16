@@ -214,7 +214,7 @@ export default function TasksPage() {
 <div className="page-head">
         <span className="proto-eyebrow">One thing at a time</span>
         <h1>Tasks, dated or not.</h1>
-        <p>One thing gets your attention. The rest can wait.</p>
+        <p>Give a task your attention. The rest can wait.</p>
       </div>
 
       {error && <div className="rounded-xl border border-[#1E7EA0]/20 bg-[#1E7EA0]/10 px-4 py-3 text-sm text-[#A9E4F7]">{error}</div>}

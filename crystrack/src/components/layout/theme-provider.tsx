@@ -154,7 +154,9 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   const setPalette = useCallback((value: ThemePalette) => {
     setPaletteState(value);
-    try { localStorage.setItem('crystrack-palette', value); } catch { /* prototype only */ }
+    if (!isRestrictedPreview()) {
+      try { localStorage.setItem('crystrack-palette', value); } catch { /* storage can be blocked */ }
+    }
   }, []);
 
   const setReducedMotion = useCallback((value: boolean) => {
@@ -166,7 +168,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
     queueMicrotask(() => {
       setReducedMotionState(media.matches);
-      try { localStorage.setItem('crystrack-palette', 'arctic'); } catch { /* ignore */ } setPaletteState('arctic'); setPreferenceState('dark');
+      setPaletteState('arctic');
+      setPreferenceState('dark');
     });
     const onChange = (event: MediaQueryListEvent) => setReducedMotionState(event.matches);
     media.addEventListener('change', onChange);

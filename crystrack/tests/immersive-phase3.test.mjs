@@ -20,7 +20,7 @@ test('authenticated layout mounts Arctic shell with the required opening reveal'
   // (prompt section 3) is required and mounted once by the shell.
   assert.doesNotMatch(layout, /ImmersiveCeremony|immersive-ceremony/);
   const shell = read('src/components/layout/arctic-shell.tsx');
-  assert.match(shell, /<ArcticIntro \/>/);
+  assert.match(shell, /<ArcticIntro contentRef=\{contentRef\} markRef=\{markRef\}/);
   const intro = read('src/components/layout/arctic-intro.tsx');
   assert.match(intro, /delay: 0\.28/); // ~280ms hold
   assert.match(intro, /duration: 0\.92, ease: 'power3\.inOut'/); // diagonal move

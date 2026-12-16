@@ -99,7 +99,17 @@ export function demoRead(pathname: string, search = new URLSearchParams()): unkn
     const dates=['2026-12-13','2026-12-14','2026-12-15','2026-12-16','2026-12-17','2026-12-18','2026-12-19'];
     return {context,from:dates[0],to:dates[6],minimum:dates[0],maximum:dates[0],revision:'00000000000000000000000000000000',nextCursor:null,
       days:dates.map(day=>({day,timezone:'Africa/Lagos',mode:day<DEMO_DAY?'past':day===DEMO_DAY?'today':'future',evidence:day<DEMO_DAY?'missing':day===DEMO_DAY?'incomplete':'planned',count:null})),
-      rows:tasks.map(task=>({id:task.id,title:task.title,nameSource:'current',active:true,cells:dates.map((day,i)=>({day,state:i<3?'unverified':day===DEMO_DAY?(task.scheduled_today?task.today_status:'planned'):'planned',title:i<3?null:task.title,revision:day===DEMO_DAY?1:null,editable:day===DEMO_DAY}))}))};
+      rows:tasks.map(task=>({id:task.id,title:task.title,nameSource:'current',active:true,cells:dates.map((day,i)=>{
+        const scheduled = task.task_schedules.some(schedule => schedule.weekday === i);
+        const editable = day === DEMO_DAY && scheduled;
+        return {
+          day,
+          state: day < DEMO_DAY ? 'unverified' : !scheduled ? 'not_scheduled' : editable ? task.today_status : 'planned',
+          title: day < DEMO_DAY ? null : task.title,
+          revision: editable ? task.daily_revision : null,
+          editable,
+        };
+      })}))};
   }
   if (pathname === '/api/tasks') return tasks;
   if (pathname === '/api/goals') return goals;
@@ -116,14 +126,17 @@ export function demoRead(pathname: string, search = new URLSearchParams()): unkn
   if (pathname === '/api/dumps') return {items:demoDumpItems.filter(i=>i.status!=='confirmed'),watchlist:[]};
   if (pathname === '/api/calendar/feed') return {bills:[{id:'demo-bill-1',title:'Example subscription',day:'2026-12-21',amount:2000}],expected:[{id:'demo-exp-1',title:'Example income 10k',direction:'income',amount:10000,expectedOn:'2026-12-21T12:00:00Z',frequency:'one_off'}],tentative:[{id:'demo-tent-1',title:'Example test (DEMO-101)',day:'2026-12-23',type:'assignment'}],available:{bills:true,expected:true,tentative:true}};
   if (pathname === '/api/courses') return demoCourses;
+  if (pathname === '/api/attendance') return {records:[]};
   if (['/api/finance','/api/finance/entries','/api/finance/targets','/api/wealth/debts','/api/wealth/expected','/api/reminders'].includes(pathname)) return [];
   if (pathname === '/api/history') {
     const rows = [{id:'synthetic-history',type:'task_completed',entity_type:'task',entity_id:taskId,
     created_at:DEMO_USER.created_at,metadata_json:{title:'Completed task: Tidy desk',date:DEMO_DAY,status:'completed'}}];
     if (!search.has('page')) return rows;
     const page = Number(search.get('page')) || 0;
-    const items = page === 0 ? rows.filter(row => (!search.get('type') || search.get('type') === row.entity_type) && (!search.get('status') || search.get('status') === row.metadata_json.status)) : [];
-    return {items,hasMore:false,nextPage:page+1};
+    const term = search.get('search')?.trim().toLowerCase() || '';
+    const matching = rows.filter(row => (!search.get('type') || search.get('type') === row.entity_type) && (!search.get('status') || search.get('status') === row.metadata_json.status)
+      && row.metadata_json.title.toLowerCase().includes(term));
+    return {items:page === 0 ? matching : [],hasMore:false,nextPage:page+1,total:matching.length};
   }
   if (pathname === '/api/insights') return [{id:'synthetic-insight',type:'summary',title:'A calm place to explore',
     summary:'These are bundled examples, not personal analytics.',riskLevel:'low',recommendations:['Explore the pages and appearance switch.'],generatedAt:DEMO_USER.created_at}];

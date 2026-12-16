@@ -100,24 +100,54 @@ try {
     await page.screenshot({path:path.join(dir,'failure.png'),fullPage:true});throw error;
   });
   for(const marker of markers) assert.ok(!(await page.content()).includes(marker),'Marker in rendered HTML');
-  if(route==='/') await page.getByText('Explore your calm workspace',{exact:false}).first().waitFor({state:'visible'});
+  if(route==='/') {
+   await page.getByRole('heading',{name:'Life overview',exact:true}).waitFor({state:'visible'});
+   const images=await page.evaluate(async()=>{
+    const sources=['.arctic-scene img','.brand-mark img'];
+    return Promise.all(sources.map(async selector=>{
+     const image=document.querySelector(selector);
+     await image.decode();
+     if(image.naturalWidth===0) throw new Error('Image did not decode');
+     return {path:new URL(image.currentSrc).pathname,filter:getComputedStyle(image).filter};
+    }));
+   });
+   assert.deepEqual(images,[{path:'/arctic/forest.webp',filter:'brightness(0.74) saturate(0.68)'},{path:'/arctic/ct-emblem.webp',filter:'none'}]);
+   for(const file of ['forest.webp','forest-828.webp','ct-emblem.webp']){
+    assert.equal((await page.request.get(origin+'/arctic/'+file)).status(),200);
+   }
+  }
   if(route==='/tasks') { await page.getByRole('button',{name:'Week grid',exact:true}).click(); await page.getByTestId('task-week-grid').getByRole('table').waitFor(); assert.equal(await page.getByTestId('task-week-grid').getByRole('button',{name:/Complete .* today/}).isDisabled(),true); }
-  if(route==='/finance') { await page.getByRole('button',{name:'Budgets',exact:true}).click(); await page.getByTestId('monthly-budgets').getByRole('heading',{name:'Food',exact:true}).waitFor(); assert.equal(await page.getByRole('button',{name:'Set Food budget',exact:true}).isDisabled(),true); await page.getByRole('button',{name:'Bills & subscriptions',exact:true}).click();await page.getByTestId('recurring-bills').getByText('No recurring bills yet.',{exact:false}).waitFor();assert.equal(await page.getByRole('button',{name:'Add bill',exact:true}).isDisabled(),true);await page.getByRole('button',{name:'CSV tools',exact:true}).click();await page.getByTestId('csv-tools').waitFor();assert.equal(await page.getByRole('button',{name:'Import CSV',exact:true}).isDisabled(),true);assert.equal(await page.getByRole('button',{name:'Export CSV',exact:true}).isDisabled(),true);assert.equal((await page.request.get(origin+'/api/wealth/csv/export?from=2026-09-01&to=2026-09-28')).status(),403); }
-  if(route==='/history') await page.getByRole('heading',{name:'History',exact:true}).waitFor();
-  if(route==='/ai') await page.getByText('About this synthetic demo',{exact:false}).first().waitFor();
+  if(route==='/finance') {
+   const more=page.getByTestId('wealth-more');
+   await more.locator(':scope > summary').click();
+   await more.locator('details summary').filter({hasText:'Monthly limits by category'}).click();
+   await page.getByTestId('monthly-budgets').getByRole('heading',{name:'Food',exact:true}).waitFor();
+   assert.equal(await page.getByRole('button',{name:'Set Food budget',exact:true}).isDisabled(),true);
+   await page.locator('summary').filter({hasText:'Manage bills & subscriptions'}).click();
+   await page.getByTestId('recurring-bills').getByText('No recurring bills yet.',{exact:false}).waitFor();
+   assert.equal(await page.getByRole('button',{name:'Add bill',exact:true}).isDisabled(),true);
+   await more.locator('details summary').filter({hasText:'Import a bank statement or export your records'}).click();
+   await page.getByTestId('csv-tools').waitFor();
+   assert.equal(await page.getByRole('button',{name:'Import CSV',exact:true}).isDisabled(),true);
+   assert.equal(await page.getByRole('button',{name:'Export CSV',exact:true}).isDisabled(),true);
+   assert.equal((await page.request.get(origin+'/api/wealth/csv/export?from=2026-09-01&to=2026-09-28')).status(),403);
+  }
+  if(route==='/history') await page.getByRole('heading',{name:'History, as recorded.',exact:true}).waitFor();
+  if(route==='/ai') {
+   await page.waitForURL(origin+'/');
+   await page.getByRole('heading',{name:'Life overview',exact:true}).waitFor();
+  }
   if(route==='/auth'||route==='/auth/reset-password') assert.equal(await page.locator('input[type=password]').count(),0);
   signals.push(await page.evaluate(()=>window.__previewSignals));
  }
  await page.goto(origin+'/settings');
  await page.getByText('Synthetic read-only demo',{exact:false}).first().waitFor();
- // Preserve the approved actual switch; its geometry and production code stay intact.
- const switches=page.getByRole('switch');
- assert.ok(await switches.count(),'Approved appearance switch must be present');
- const before=await switches.first().getAttribute('aria-checked');
- await switches.first().click();
- await page.waitForFunction(previous=>document.querySelector('[role=switch]')?.getAttribute('aria-checked')!==previous,before);
- await switches.first().click();
- await page.waitForFunction(previous=>document.querySelector('[role=switch]')?.getAttribute('aria-checked')===previous,before);
+ const reminderSwitch=page.getByRole('switch',{name:'Class reminders',exact:true});
+ const before=await reminderSwitch.getAttribute('aria-checked');
+ await reminderSwitch.click();
+ await reminderSwitch.and(page.locator(`[aria-checked="${before==='true'?'false':'true'}"]`)).waitFor();
+ await reminderSwitch.click();
+ await reminderSwitch.and(page.locator(`[aria-checked="${before}"]`)).waitFor();
  const upload=page.locator('input[type=file]');
  assert.ok(await upload.count(),'Avatar upload control must be probed');
  await upload.first().setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:Buffer.from('synthetic demo bytes')});
@@ -128,8 +158,8 @@ try {
  await page.getByText('This is a read-only synthetic demo. Changes and integrations are disabled.',{exact:true}).waitFor();
  await page.getByRole('button',{name:'Retry setup',exact:true}).click();
  await page.getByText('Push is disabled in the synthetic demo.',{exact:true}).waitFor();
- await page.getByRole('button',{name:'Location & Weather',exact:true}).click();
- await page.getByRole('button',{name:'Use current location',exact:true}).click();
+ await page.getByRole('button',{name:'Appearance',exact:true}).click();
+ await page.getByText('Arctic Dark is the CrysTrack theme.',{exact:true}).waitFor();
  await page.getByRole('button',{name:'Privacy & Data',exact:true}).click();
  await page.getByTestId('ai-privacy-controls').waitFor();
  assert.equal(await page.getByRole('switch',{name:'Use external AI',exact:true}).isDisabled(),true);
@@ -147,10 +177,12 @@ try {
  }
  assert.deepEqual(browserErrors,[],'Browser runtime errors');
  const artifactDir=path.join(root,'.preview-test');fs.mkdirSync(artifactDir,{recursive:true});
- await page.goto(origin+'/');await page.getByText('Explore your calm workspace',{exact:false}).first().waitFor();
+ await page.goto(origin+'/');await page.getByRole('heading',{name:'Life overview',exact:true}).waitFor();
  await page.screenshot({path:path.join(artifactDir,'synthetic-today.png'),fullPage:true});
  await page.setViewportSize({width:390,height:844});await page.goto(origin+'/tasks');
- await page.getByText('Explore your calm workspace',{exact:false}).first().waitFor();
+ await page.getByText('Synthetic read-only demo',{exact:false}).first().waitFor();
+ const mobileForest=await page.locator('.arctic-scene img').evaluate(async image=>{await image.decode();return new URL(image.currentSrc).pathname;});
+ assert.equal(mobileForest,'/arctic/forest-828.webp');
  await page.screenshot({path:path.join(artifactDir,'synthetic-mobile.png'),fullPage:true});
  await browser.close();browser=undefined;await stop();
  console.log('PASS: Chromium navigation across 13 routes, switch interaction and upload probe made zero external requests, no geolocation/push/session transport, and no runtime errors.');

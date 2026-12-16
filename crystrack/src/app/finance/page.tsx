@@ -40,7 +40,9 @@ import { EXPERIENCE_CONFIG } from '@/config/experience';
 import { fetcher, isQueued, patch, post } from '@/lib/api';
 import { cn, formatDate } from '@/lib/utils';
 import { suggestCategory } from '@/lib/wealth';
-import { reportSchema } from '@/lib/wealth-report';
+import { reportSchema, type WealthReport } from '@/lib/wealth-report';
+import { decimal, kobo } from '@/lib/budget-money';
+import { dayInTimezone } from '@/lib/today-progress';
 import { AiDomainContent } from '@/components/ai/domain-insight-card';
 import { CalmDisclosure } from '@/components/shared/calm-disclosure';
 import { nextDailyBoundary } from '@/lib/today-streak';
@@ -65,6 +67,7 @@ export default function WealthPage() {
   const [data, setData] = useState(emptyData);
   const [ledgerRevision,setLedgerRevision] = useState(0);
   const [showRecent, setShowRecent] = useState(false);
+  const [flowDay, setFlowDay] = useState<string | null>(null);
   const [flowTab, setFlowTab] = useState<'expense'|'income'|'saving'>('expense');
   const readGeneration=useRef(0);
   const [loading, setLoading] = useState(true);
@@ -266,22 +269,31 @@ export default function WealthPage() {
   ];
 
   const anchorDay = data.reporting?.today || new Date().toISOString().slice(0, 10);
+  const ledgerZone = data.reporting?.timezone || 'UTC';
+  const datedEntries = (data.entries as WealthReport['entries']).map(item => ({
+    item, key: dayInTimezone(ledgerZone, new Date(item.date)).dateKey,
+  }));
   const barDays = Array.from({ length: 7 }, (_, i) => {
     const day = new Date(`${anchorDay}T12:00:00Z`); day.setUTCDate(day.getUTCDate() - (6 - i));
     const key = day.toISOString().slice(0, 10);
-    const total = (data.entries || [])
-      .filter((item: any) => String(item.date || '').slice(0, 10) === key && (item.flow_kind || item.type) === flowTab)
-      .reduce((sum: number, item: any) => sum + Math.abs(Number(item.amount || 0)), 0);
-    return { label: i === 6 ? 'Today' : ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][day.getUTCDay()], total, key };
+    const rows = datedEntries.filter(row => row.key === key && (row.item.flow_kind || row.item.type) === flowTab);
+    const total = rows.reduce((sum, row) => sum + kobo(row.item.amount), BigInt(0));
+    return { label: i === 6 ? 'Today' : ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][day.getUTCDay()], total, key, rows };
   });
-  const flowTotal = barDays.reduce((sum, d) => sum + d.total, 0);
+  const flowTotal = barDays.reduce((sum, day) => sum + day.total, BigInt(0));
+  const maxFlow = barDays.reduce((max, day) => day.total > max ? day.total : max, BigInt(1));
+  const selectedFlow = barDays.find(day => day.key === flowDay);
+  const oldestEntry = datedEntries.at(-1)?.key;
+  const fullWeek = !(data.reporting?.ledgerCount > datedEntries.length && (!oldestEntry || oldestEntry >= barDays[0].key));
+  const recordRows = (selectedFlow?.rows ?? barDays.toReversed().flatMap(day => day.rows)).map(({ item }) => item);
+  const flowLabel = { expense: 'Spending', income: 'Income', saving: 'Savings' }[flowTab];
   const flowRange = `${new Date(`${barDays[0].key}T12:00:00Z`).toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'})} – ${new Date(`${anchorDay}T12:00:00Z`).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})}`;
   return (
     <div className="space-y-4 pb-8">
       <div className="page-head">
         <span className="proto-eyebrow">Know where it goes</span>
         <h1>Money, counted.</h1>
-        <p>Balance, spending and savings. Clear enough to make the next decision.</p>
+        <p>Your balance, spending and savings. Clear enough to make the next decision.</p>
       </div>
 
       {summary && (
@@ -312,24 +324,25 @@ export default function WealthPage() {
         <section className="panel" aria-label="Money moved">
           <div className="flex items-start justify-between gap-3">
             <div><h2>Money moved</h2><p className="sub">Last seven days</p><p className="sub">{flowRange}</p></div>
-            <p className="text-2xl font-medium tabular-nums">{money(flowTotal)}</p>
+            <p className="text-2xl font-medium tabular-nums">{fullWeek ? money(decimal(selectedFlow?.total ?? flowTotal)) : '—'}</p>
           </div>
           <div className="filter-pills mt-5" role="group" aria-label="Money moved type">
             {([['expense','Spending'],['income','Income'],['saving','Savings']] as const).map(([key,label]) => (
               <button key={key} type="button" aria-pressed={flowTab===key} className={flowTab===key?'is-active':''} onClick={() => setFlowTab(key)}>{label}</button>
             ))}
           </div>
-          <div className="bar-chart" role="img" aria-label={barDays.map(d => `${d.label} ${money(d.total)}`).join(', ')}>
+          {fullWeek ? <div className="bar-chart" role="group" aria-label="Choose a day to see ledger entries">
             {barDays.map(d => (
-              <div key={d.key} className="col">
-                <div className="bar" style={{height:`${Math.max(4, d.total / Math.max(1, ...barDays.map(x => x.total)) * 104)}px`}} />
-                <span className="lab">{d.label}</span>
-              </div>
+              <button key={d.key} type="button" className="col" aria-pressed={selectedFlow === d}
+                aria-label={`${d.label}, ${decimal(d.total)} Nigerian naira`} onClick={() => setFlowDay(flowDay === d.key ? null : d.key)}>
+                <span className={`bar${selectedFlow === d ? ' today' : ''}`} style={{height:`${Math.max(4, Number(d.total * BigInt(104) / maxFlow))}px`}} />
+                <span className="lab" aria-hidden="true">{d.label}</span>
+              </button>
             ))}
-          </div>
+          </div> : <p className="mt-5 text-sm">The recent ledger is too full to show exact totals for all seven days.</p>}
           <div className="mt-2 flex items-center justify-between text-xs" style={{color:'var(--muted)'}}>
-            <span>Whole week&nbsp; <strong style={{color:'var(--text)'}}>{money(flowTotal)}</strong></span>
-            <span>Tap a bar to inspect</span>
+            <span>Whole week&nbsp; <strong style={{color:'var(--text)'}}>{fullWeek ? money(decimal(flowTotal)) : '—'}</strong></span>
+            {selectedFlow ? <button type="button" className="arctic-btn" onClick={() => setFlowDay(null)}>Show whole week</button> : <span>Tap a bar to inspect</span>}
           </div>
         </section>
       </div>
@@ -346,13 +359,13 @@ export default function WealthPage() {
         <div className="flex items-center justify-between mb-3">
           <div>
             <h2 className="dashboard-panel-title text-base">The weekly record</h2>
-            <p className="text-xs text-[var(--theme-text-muted)] mt-1">Spending · {data.entries.filter((e: any) => (e.flow_kind || e.type) === 'expense').length} entries · full history under More, in CSV tools.</p>
+            <p className="text-xs text-[var(--theme-text-muted)] mt-1">{flowLabel} · {selectedFlow?.label ?? 'Whole week'} · {recordRows.length} {fullWeek ? 'entries' : 'recent entries'}</p>
           </div>
           <button type="button" onClick={() => openEntry('expense')} className="inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-[var(--theme-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]">+ Add</button>
         </div>
 
         <div id="recent-money-rows" className="grid lg:grid-cols-2 gap-x-5">
-          {data.entries.slice(0, showRecent ? data.entries.length : 4).map((item: any) => {
+          {recordRows.slice(0, showRecent ? recordRows.length : 4).map((item: any) => {
             const kind = String(item.flow_kind || item.type || '');
             const positive = ['income', 'borrow', 'receivable_repayment', 'savings_release'].includes(kind);
             const neutral = kind === 'transfer';
@@ -375,8 +388,8 @@ export default function WealthPage() {
             );
           })}
         </div>
-        {!data.entries.length && <p className="text-xs text-[var(--theme-text-muted)] py-6 text-center">Nothing recorded yet. Use Add money or Spent above.</p>}
-        {data.entries.length > 4 && <button type="button" aria-expanded={showRecent} aria-controls="recent-money-rows" onClick={()=>setShowRecent(value=>!value)} className="mt-3 inline-flex min-h-10 items-center rounded-lg px-3 text-sm font-semibold text-[#A9E4F7] hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]">{showRecent ? 'Show fewer transactions' : `Show all ${data.entries.length} recent transactions`}</button>}
+        {!recordRows.length && <p className="text-xs text-[var(--theme-text-muted)] py-6 text-center">No matching entries in the recent ledger.</p>}
+        {recordRows.length > 4 && <button type="button" aria-expanded={showRecent} aria-controls="recent-money-rows" onClick={()=>setShowRecent(value=>!value)} className="mt-3 inline-flex min-h-10 items-center rounded-lg px-3 text-sm font-semibold text-[#A9E4F7] hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]">{showRecent ? 'Show fewer transactions' : `Show all ${recordRows.length} recent transactions`}</button>}
       </GlassCard>
 
       <GlassCard padding="md">

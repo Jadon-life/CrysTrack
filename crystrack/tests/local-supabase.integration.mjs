@@ -17,9 +17,9 @@ const count = (sql) => Number(localSql(sql).split('\n').at(-1));
 const fails = (fn) => assert.throws(fn, /psql|docker/);
 const initialFinance = financeFingerprint();
 
-test('six historical files plus daily, crystal and assignment migrations match local hashes', () => {
+test('every allowlisted local migration matches its checked-in hash', () => {
   const inventory=localSql('SELECT name,hash FROM crystrack_local_control.applied ORDER BY name').split('\n');
-  assert.equal(inventory.length,18);
+  assert.equal(inventory.length,24);
   for(const row of inventory) {
     const [name,hash]=row.split('|');
     assert.equal(hash,createHash('sha256').update(fs.readFileSync('src/db/migrations/'+name)).digest('hex'));

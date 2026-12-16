@@ -3,7 +3,6 @@
 import React, { useEffect, useMemo, useState, useRef } from 'react';
 import Link from 'next/link';
 import {
-  AlertTriangle,
   ArrowRight,
   Bell,
   Check,
@@ -20,12 +19,16 @@ import { CalmDisclosure } from '@/components/shared/calm-disclosure';
 import { useAuth } from '@/components/layout/auth-provider';
 import { useTheme } from '@/components/layout/theme-provider';
 import { fetcher, isQueued, post } from '@/lib/api';
-import { reportSchema } from '@/lib/wealth-report';
+import { reportSchema, type WealthReport } from '@/lib/wealth-report';
+import { decimal, kobo } from '@/lib/budget-money';
+import { useWealthCurrency } from '@/lib/wealth-currency';
+import { isRestrictedPreview } from '@/lib/preview/mode';
 import { nextDailyBoundary } from '@/lib/today-streak';
 import { MoneyAmount } from '@/components/wealth/money-amount';
 import dynamic from 'next/dynamic';
 // Lazy: new upgrade cards must not weigh down first paint on slow networks.
 const DomainInsightCard = dynamic(() => import('@/components/ai/domain-insight-card').then(m => m.DomainInsightCard), { ssr: false });
+const ArcticTour = dynamic(() => import('@/components/dashboard/arctic-tour').then(m => m.ArcticTour), { ssr: false });
 const TodayClasses = dynamic(() => import('@/components/dashboard/today-classes').then(m => m.TodayClasses), { ssr: false });
 import {
   dayInTimezone,
@@ -35,6 +38,43 @@ import {
   summarizeToday,
   type TodayMutation,
 } from '@/lib/today-progress';
+
+function recentBalance(report: WealthReport) {
+  const { today, timezone, ledgerCount } = report.reporting;
+  const date = new Date(today + 'T12:00:00Z');
+  const days = Array.from({ length: 7 }, (_, index) =>
+    new Date(date.getTime() - (6 - index) * 864e5).toISOString().slice(0, 10));
+  const entries = report.entries.map(entry => ({
+    day: dayInTimezone(timezone, new Date(entry.date)).dateKey,
+    amount: kobo(entry.amount),
+    kind: entry.flow_kind ?? entry.type,
+  }));
+  const oldestDay = entries.at(-1)?.day;
+  if (ledgerCount > entries.length && (!oldestDay || oldestDay >= days[0])) return null;
+
+  let closing = kobo(report.summary.availableBalance);
+  let spent = BigInt(0);
+  const movement = new Map<string, bigint>();
+  for (const entry of entries) {
+    if (entry.day < days[0]) continue;
+    const delta = ['income', 'borrow', 'receivable_repayment', 'savings_release'].includes(entry.kind) ? entry.amount
+      : ['expense', 'saving', 'lend', 'liability_repayment'].includes(entry.kind) ? -entry.amount : BigInt(0);
+    if (entry.day > today) { closing -= delta; continue; }
+    if (entry.kind === 'expense') spent += entry.amount;
+    movement.set(entry.day, (movement.get(entry.day) ?? BigInt(0)) + delta);
+  }
+  const balances = days.toReversed().map(day => {
+    const endOfDay = closing;
+    closing -= movement.get(day) ?? BigInt(0);
+    return endOfDay;
+  }).reverse();
+  const low = balances.reduce((a, b) => a < b ? a : b);
+  const high = balances.reduce((a, b) => a > b ? a : b);
+  const points = balances.map((value, i) =>
+    `${i * 14 + 1},${high === low ? 13 : 24 - Number((value - low) * BigInt(2000) / (high - low)) / 100}`
+  ).join(' ');
+  return { spent: decimal(spent), points };
+}
 
 function checkInDue(goal: any, dateKey: string, weekday: number, timezone: string) {
   const config = goal.checkin_config || {};
@@ -82,6 +122,7 @@ export default function DashboardPage() {
   const [taskLoadFailed, setTaskLoadFailed] = useState(false);
   const [goals, setGoals] = useState<any[]>([]);
   const [assignments, setAssignments] = useState<any[]>([]);
+  const [watchlist, setWatchlist] = useState<number | null>(null);
   const [wealth, setWealth] = useState<any>({
     summary: null,
     entries: [],
@@ -104,11 +145,12 @@ export default function DashboardPage() {
   const [taskError, setTaskError] = useState('');
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
   const [undoAction, setUndoAction] = useState<{ taskId: string; title: string; action: TodayMutation; dateKey: string } | null>(null);
-  const [currency, setCurrency] = useState<'NGN'|'USD'>('NGN');
+  const { currency, setCurrency, rate, loadingRate } = useWealthCurrency();
+  const [weekSelection, setWeekSelection] = useState<string | null>(null);
   const [classCtx, setClassCtx] = useState<any>(null);
   const [weekClasses, setWeekClasses] = useState<number[]>([]);
   useEffect(() => { let on = true; fetcher('/api/courses').then((d: any) => { if (!on) return; const counts = [0,0,0,0,0,0,0]; for (const t of d?.timetable || []) if (counts[t.weekday] !== undefined) counts[t.weekday]++; setWeekClasses(counts); }).catch(() => {}); return () => { on = false; }; }, []);
-  const [tourStep, setTourStep] = useState<number | null>(null);
+  const [tourOpen, setTourOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -133,6 +175,7 @@ export default function DashboardPage() {
         wealthData,
         historyData,
         reminderData,
+        dumps,
       ] = await Promise.all([
         fetcher(`/api/tasks?date=${date}&weekday=${weekday}`).catch(() => null),
         fetcher('/api/goals').catch(() => []),
@@ -146,6 +189,7 @@ export default function DashboardPage() {
         })),
         fetcher('/api/history').catch(() => []),
         fetcher('/api/reminders?limit=6').catch(() => []),
+        fetcher('/api/dumps').catch(() => null),
       ]);
 
       if (!active) return;
@@ -157,6 +201,7 @@ export default function DashboardPage() {
       if(wealthSequence===wealthRead.current)setWealth(wealthData);
       setHistory(Array.isArray(historyData) ? historyData : []);
       setReminders(Array.isArray(reminderData) ? reminderData : []);
+      setWatchlist(Array.isArray(dumps?.watchlist) ? dumps.watchlist.length : null);
       setLoading(false);
     };
 
@@ -264,8 +309,8 @@ export default function DashboardPage() {
     const weekday = (i + 1) % 7;
     const count = (weekClasses[weekday] || 0)
       + tasks.filter((t: any) => (t.task_schedules || []).some((sc: any) => sc.weekday === weekday)).length
-      + assignments.filter((item) => String(item.deadline || '').slice(0, 10) === key).length;
-    return { label: ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][i], count, today: dayContext?.dateKey === key };
+      + assignments.filter((item) => item.deadline && dayInTimezone(dayContext?.timezone || 'UTC', new Date(item.deadline)).dateKey === key).length;
+    return { key, label: ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][i], count, today: dayContext?.dateKey === key };
   });
   const nextAssignment = upcomingAssignments[0];
 
@@ -285,21 +330,23 @@ export default function DashboardPage() {
   const dateObj = dayContext ? new Date(`${dayContext.dateKey}T12:00:00Z`) : null;
   const dateLabel = dateObj ? dateObj.toLocaleDateString('en-GB', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }).replace(/^(\w{3}) (\d+) (\w{3})$/, '$1, $3 $2') : '';
   const weekLabel = weekStart ? `${weekStart.toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'})} – ${new Date(weekStart.getTime()+6*864e5).toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'})} · this week` : 'This week';
-  const reportDayKey = wealth.reporting?.today || dayContext?.dateKey || '';
-  const spend7 = (wealth.entries || []).filter((e: any) => (e.flow_kind || e.type) === 'expense' && String(e.date).slice(0,10) <= reportDayKey && String(e.date).slice(0,10) > new Date(new Date(`${reportDayKey}T12:00:00Z`).getTime() - 7*864e5).toISOString().slice(0,10)).sort((x: any, y: any) => String(x.date).localeCompare(String(y.date)));
-  const spent7Total = spend7.reduce((sum: number, e: any) => sum + Math.abs(Number(e.amount) || 0), 0);
-  const spark = spend7.map((e: any) => Math.abs(Number(e.amount) || 0));
-  const sparkMax = Math.max(1, ...spark);
-  const watchCount = assignments.filter((a: any) => !a.deadline).length;
-  const openTasks = tasks.filter((t: any) => t.today_status !== 'completed').length;
-  const dueThisWeek = assignments.filter((a: any) => a.deadline && weekStart && String(a.deadline).slice(0,10) >= weekStart.toISOString().slice(0,10) && String(a.deadline).slice(0,10) <= new Date(weekStart.getTime()+6*864e5).toISOString().slice(0,10)).length;
-  const commitments = tasks.length + (classCtx?.classes.length || 0) + assignments.length;
-  const commitmentsDone = completedTasks + (classCtx?.attendedCount || 0);
+  const recent = wealthSummary ? recentBalance(wealth) : null;
+  const activeAssignments = assignments.filter(item => item.status !== 'completed' && item.status !== 'archived');
+  const overdueCount = activeAssignments.filter(item => item.computed_status === 'overdue').length;
+  const openTasks = progress.remaining;
+  const dueThisWeek = activeAssignments.filter(item => {
+    if (!item.deadline) return false;
+    const date = dayInTimezone(dayContext?.timezone || 'UTC', new Date(item.deadline)).dateKey;
+    return loadDays.some(day => day.key === date);
+  }).length;
+  const submitted = assignments.filter(item => item.completed_at &&
+    dayInTimezone(dayContext?.timezone || 'UTC', new Date(item.completed_at)).dateKey === dayContext?.dateKey).length;
+  const commitments = progress.total + (classCtx?.classes.length || 0) + dueThisWeek + submitted;
+  const commitmentsDone = completedTasks + (classCtx?.attendedCount || 0) + submitted;
   const momentumPct = commitments ? Math.round((commitmentsDone / commitments) * 100) : 0;
-  const tourCaptions = ['Your day, in focus.', 'Tap a class. Make it yours.', 'Dump it here. Check my reading before anything saves.', 'Life overview keeps money, tasks and Watchlist in one place.'];
+  const activeWeekDay = loadDays.find(day => day.key === weekSelection) ?? loadDays.find(day => day.today) ?? loadDays[0];
   return (
     <div className="pb-6">
-      {urgentAssignments > 0 && <a href="#today-deadlines" className="mb-3 flex min-h-10 items-center gap-2 rounded-full border border-white/20 bg-black/30 px-4 py-3 text-sm font-semibold text-white underline underline-offset-4"><AlertTriangle aria-hidden="true" className="h-4 w-4 shrink-0" />{urgentAssignments} assignment{urgentAssignments===1?'':'s'} need attention · View deadlines</a>}
       <div className="today-grid">
         <div className="today-head">
           <p className="greeting">Today, as it is.</p>
@@ -307,27 +354,16 @@ export default function DashboardPage() {
           <div className="day-context">
             <span>{classCtx ? `${classCtx.classes.length} class${classCtx.classes.length === 1 ? '' : 'es'}` : 'Classes loading'}</span><span aria-hidden="true">·</span>
             <span>{openTasks} open task{openTasks === 1 ? '' : 's'}</span><span aria-hidden="true">·</span>
-            <span>A little space to focus</span>
-            {(environment.city || environment.temperatureC != null) && <span>{environment.city || 'Local'} · {environment.temperatureC == null ? '--' : `${Math.round(environment.temperatureC)}°C`}</span>}
+            {urgentAssignments ? <Link href="/assignments">{urgentAssignments} assignment{urgentAssignments === 1 ? '' : 's'} due</Link> : <span>A little space to focus</span>}
           </div>
           <div className="mini-actions">
-            <button type="button" className="arctic-btn" onClick={() => setTourStep(0)}>▷ Play tour</button>
+            <button type="button" className="arctic-btn" onClick={() => setTourOpen(true)}>▷ Play tour</button>
             <span className="self-center text-xs" style={{color:'var(--scene-muted)'}}>• Your day, at your pace</span>
           </div>
-          {tourStep !== null && (
-            <div role="status" className="mt-3 max-w-md rounded-2xl border border-white/15 bg-black/40 p-4 text-sm text-white backdrop-blur">
-              <p>{tourCaptions[tourStep]}</p>
-              <div className="mt-3 flex gap-2">
-                {tourStep < tourCaptions.length - 1
-                  ? <button type="button" className="arctic-btn" onClick={() => setTourStep(tourStep + 1)}>Next</button>
-                  : <button type="button" className="arctic-btn" onClick={() => setTourStep(null)}>Done</button>}
-                <button type="button" className="arctic-btn" onClick={() => setTourStep(null)}>Stop tour</button>
-              </div>
-            </div>
-          )}
+          {tourOpen && <ArcticTour onStop={() => setTourOpen(false)} />}
         </div>
 
-        <TodayClasses timezone={dayContext?.timezone || environment.timezone || 'UTC'} onContext={setClassCtx} />
+        <TodayClasses key={user?.id} timezone={dayContext?.timezone || environment.timezone || 'UTC'} onContext={setClassCtx} />
 
         <section className="overview-panel" aria-label="Life overview">
           <h2>Life overview</h2>
@@ -335,29 +371,29 @@ export default function DashboardPage() {
           {!wealthSummary ? <p role="status" className="mt-4 text-sm" style={{color:'var(--muted)'}}>You’re offline and there’s no saved Wealth copy yet. Balances will appear when the connection returns.</p> : <>
           <div className="kpi-primary">
             <p className="text-xs" style={{color:'var(--muted)'}}>Spendable balance</p>
-            <p className="mt-1 text-4xl font-medium tabular-nums tracking-tight"><MoneyAmount amount={wealthSummary.availableBalance || 0} currency={currency} rate={currency === 'USD' ? 1550 : null} inspect={false} /></p>
+            <p className="mt-1 text-4xl font-medium tabular-nums tracking-tight"><MoneyAmount amount={wealthSummary.safeToSpend} currency={currency} rate={rate?.usdNgn} inspect={false} /></p>
             <div className="mt-3 flex items-end justify-between gap-3">
               <div><p className="text-xs" style={{color:'var(--muted)'}}>Last 7 days</p>
-              <p className="text-xs font-medium"><MoneyAmount amount={spent7Total} currency={currency} rate={currency === 'USD' ? 1550 : null} inspect={false} /> spent</p></div>
-              <svg width="86" height="26" viewBox="0 0 86 26" aria-hidden="true"><polyline fill="none" stroke="var(--accent)" strokeWidth="1.5" points={spark.length ? spark.map((v: number, i: number) => `${(i / Math.max(1, spark.length - 1)) * 84 + 1},${24 - (v / sparkMax) * 20}`).join(' ') : '1,24 85,24'} /></svg>
+              <p className="text-xs font-medium">{recent ? <><MoneyAmount amount={recent.spent} currency={currency} rate={rate?.usdNgn} inspect={false} /> spent</> : 'Full week unavailable'}</p></div>
+              {recent && <svg width="86" height="26" viewBox="0 0 86 26" role="img" aria-label="Daily available balance over the last seven days"><polyline fill="none" stroke="var(--accent)" strokeWidth="1.5" points={recent.points} /></svg>}
             </div>
           </div>
           <div className="kpi-secondary">
             <div><p className="text-sm">Tasks completed</p><p className="text-xs" style={{color:'var(--muted)'}}>{openTasks} remaining</p></div>
-            <p className="text-2xl font-medium tabular-nums">{completedTasks}<span className="text-xs" style={{color:'var(--muted)'}}> /{tasks.length}</span></p>
-            <div className="progress" style={{gridColumn:'1 / -1'}} role="progressbar" aria-valuenow={tasks.length ? Math.round(completedTasks/tasks.length*100) : 0} aria-valuemin={0} aria-valuemax={100} aria-label="Task completion"><i style={{width:`${tasks.length ? completedTasks/tasks.length*100 : 0}%`}} /></div>
+            <p className="text-2xl font-medium tabular-nums">{completedTasks}<span className="text-xs" style={{color:'var(--muted)'}}> /{progress.total}</span></p>
+            <div className="progress" style={{gridColumn:'1 / -1'}} role="progressbar" aria-valuenow={progress.percent} aria-valuemin={0} aria-valuemax={100} aria-label="Task completion"><i style={{width:`${progress.percent}%`}} /></div>
           </div>
           <div className="kpi-secondary">
-            <div><p className="text-sm">Assignments due</p><p className="text-xs" style={{color:'var(--muted)'}}>{watchCount} on Watchlist</p></div>
+            <div><p className="text-sm">Assignments due</p><p className="text-xs" style={{color:'var(--muted)'}}>{overdueCount} overdue · {watchlist === null ? 'Watchlist unavailable' : `${watchlist} on Watchlist`}</p></div>
             <div className="text-right"><p className="text-2xl font-medium tabular-nums">{dueThisWeek}</p><p className="text-xs" style={{color:'var(--muted)'}}>this week</p></div>
           </div>
           <div className="kpi-secondary">
             <div><p className="text-sm">Set aside</p><p className="text-xs" style={{color:'var(--muted)'}}>{(wealth.targets || []).length} savings goal{(wealth.targets || []).length === 1 ? '' : 's'}</p></div>
-            <strong className="text-xl font-medium tabular-nums">{totalSavings === undefined ? '—' : <MoneyAmount amount={totalSavings} currency={currency} rate={currency === 'USD' ? 1550 : null} inspect={false} />}</strong>
+            <strong className="text-xl font-medium tabular-nums">{totalSavings === undefined ? '—' : <MoneyAmount amount={totalSavings} currency={currency} rate={rate?.usdNgn} inspect={false} />}</strong>
           </div>
           </>}
           <div className="overview-foot">
-            <span>{currency === 'USD' ? 'USD at demo rate ₦1,550/$1 · ledger NGN' : 'Just this moment. No pressure.'}</span>
+            <span>{currency === 'NGN' ? 'Just this moment. No pressure.' : rate ? isRestrictedPreview() ? 'Synthetic USD rate' : rate.stale ? 'Cached USD reference rate' : 'USD reference rate' : loadingRate ? 'Loading USD reference rate…' : 'USD conversion unavailable'}</span>
             <button type="button" onClick={() => setCurrency(currency === 'NGN' ? 'USD' : 'NGN')} aria-label="Toggle currency view">₦ / $</button>
           </div>
         </section>
@@ -394,10 +430,11 @@ export default function DashboardPage() {
           <section className="panel" aria-label="Your momentum">
             <h2>Your momentum</h2>
             <p className="sub">Tasks, assignments &amp; today&apos;s classes</p>
-            <div className="relative mx-auto mt-5 h-[150px] w-[150px]" role="img" aria-label={`${momentumPct}% of commitments done`}>
-              <svg viewBox="0 0 120 120" className="h-full w-full -rotate-90" aria-hidden="true">
-                <circle cx="60" cy="60" r="52" fill="none" stroke="rgba(203,227,239,.16)" strokeWidth="5" strokeDasharray="2 5" />
-                <circle cx="60" cy="60" r="52" pathLength="100" fill="none" stroke="var(--accent)" strokeWidth="6" strokeLinecap="round" strokeDasharray={`${momentumPct} 100`} />
+            <div className="relative mx-auto mt-5 aspect-[240/166] max-w-[240px]" role="img" aria-label={`${momentumPct}% of commitments done`}>
+              <svg viewBox="0 0 240 166" className="h-full w-full" aria-hidden="true">
+                <path d="M54.1 170.3 A86 86 0 1 1 185.9 170.3" fill="none" stroke="var(--line)" strokeWidth="6" strokeDasharray="2 14" />
+                <path d="M62.5 163.2 A75 75 0 1 1 177.5 163.2" pathLength="100" fill="none" stroke="var(--surface-3)" strokeWidth="7" strokeLinecap="round" />
+                {momentumPct > 0 && <path d="M62.5 163.2 A75 75 0 1 1 177.5 163.2" pathLength="100" fill="none" stroke="var(--accent)" strokeWidth="7" strokeLinecap="round" strokeDasharray={`${momentumPct} 100`} />}
               </svg>
               <div className="absolute inset-0 grid place-items-center text-center">
                 <div><p className="text-4xl font-medium tabular-nums">{momentumPct}<span className="text-base" style={{color:'var(--muted)'}}>%</span></p>
@@ -410,13 +447,14 @@ export default function DashboardPage() {
 
           <section className="panel" aria-label="This week">
             <div className="flex items-start justify-between"><div><h2>This week</h2><p className="sub">Classes, tasks &amp; due dates</p></div><Link href="/calendar" aria-label="Open Calendar" className="text-lg" style={{color:'var(--muted)'}}>›</Link></div>
-            <div className="bar-chart" role="img" aria-label={loadDays.map(d => `${d.label} ${d.count} items`).join(', ')}>
+            <div className="bar-chart" role="group" aria-label="Choose a day to see commitments">
               {loadDays.map(d => (
-                <div key={d.label} className="col">
-                  {d.today && <span className="rounded-md px-2 py-0.5 text-xs font-medium" style={{background:'var(--accent)',color:'var(--accent-ink)'}}>{d.label} · {d.count} items</span>}
-                  <div className={`bar${d.today ? ' today' : ''}`} style={{height:`${Math.max(6, d.count / Math.max(1, ...loadDays.map(x => x.count)) * 88)}px`}} />
-                  <span className="lab">{d.label}</span>
-                </div>
+                <button key={d.label} type="button" className="col" aria-pressed={activeWeekDay === d}
+                  aria-label={`${d.label}, ${d.count} items`} onClick={() => setWeekSelection(d.key)}>
+                  {activeWeekDay === d && <span className="bar-callout" aria-hidden="true">{d.label} · {d.count}</span>}
+                  <span className={`bar${activeWeekDay === d ? ' today' : ''}`} style={{height:`${Math.max(6, d.count / Math.max(1, ...loadDays.map(x => x.count)) * 88)}px`}} />
+                  <span className="lab" aria-hidden="true">{d.label}</span>
+                </button>
               ))}
             </div>
             <div className="mt-3 space-y-1 text-sm">

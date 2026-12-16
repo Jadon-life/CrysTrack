@@ -15,11 +15,12 @@ test('Calendar cells use density bars and desktop hover previews', () => {
   assert.doesNotMatch(page, /summaries\.map/);
 });
 
-test('selected calendar day has closed, collapsible activity groups', () => {
+test('selected calendar day opens an inline agenda with collapsible activity groups', () => {
   assert.match(page, /groupsForSelected\.map\(\(category\) =>/);
   assert.match(page, /<details key=\{selected \+ '-' \+ category\.type\}/);
   assert.match(page, /<summary /);
-  assert.doesNotMatch(page, /<details[^>]+open(?:\s|>|=)/);
+  assert.match(page, /<details[^>]+ open /);
+  assert.match(page, /onClick=\{\(\) => \{ setSelected\(key\); setHovered\(null\); \}\}/);
   assert.match(css, /\.calendar-day-details\[open\] > summary \.calendar-group-chevron/);
   assert.match(page, /category\.events\.map/);
 });

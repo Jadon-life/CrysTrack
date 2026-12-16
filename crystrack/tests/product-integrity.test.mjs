@@ -27,7 +27,7 @@ test('active Today dashboard and insights do not ship demo data', () => {
   // Arctic v2: the single Life overview panel renders real API state
   // (wealth summary, task counts, assignments/Watchlist), not sample data.
   assert.equal(today.includes('aria-label="Life overview"'), true);
-  assert.equal(today.includes('wealthSummary.availableBalance'), true);
+  assert.equal(today.includes('wealthSummary.safeToSpend'), true);
   assert.equal(today.includes('{completedTasks}'), true);
   assert.equal(today.includes('dueThisWeek'), true);
   assert.equal(today.includes('Watchlist'), true);

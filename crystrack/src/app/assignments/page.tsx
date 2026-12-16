@@ -38,6 +38,10 @@ export default function AssignmentsPage() {
   const [editor, setEditor] = useState<AssignmentRow | 'new' | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [channels, setChannels] = useState<string[]>(['push']);
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const [watchlistOpen, setWatchlistOpen] = useState(false);
+  const [watchlist, setWatchlist] = useState<{ id: string; title: string; course_code?: string }[] | null>(null);
+  const [watchlistError, setWatchlistError] = useState(false);
   const [filters, setFilters] = useState({
     search: '',
     category: '',
@@ -78,6 +82,17 @@ export default function AssignmentsPage() {
       controller.abort();
     };
   }, [filters, refresh]);
+  useEffect(() => {
+    if (!watchlistOpen) return;
+    const controller = new AbortController();
+    void fetcher('/api/dumps', { signal: controller.signal }).then(result => {
+      if (!controller.signal.aborted && Array.isArray(result.watchlist)) {
+        setWatchlist(result.watchlist);
+        setWatchlistError(false);
+      }
+    }).catch(() => { if (!controller.signal.aborted) setWatchlistError(true); });
+    return () => controller.abort();
+  }, [watchlistOpen, refresh]);
   useEffect(() => {
     fetcher('/api/preferences')
       .then((prefs) => {
@@ -145,19 +160,16 @@ export default function AssignmentsPage() {
   const zone = data?.timezone;
   return (
     <div className="space-y-6">
-<div className="proto-hero p-6 sm:p-8">
-        <div className="proto-hero__stream" aria-hidden="true" />
-        <span className="proto-ghost" style={{ right: 8, top: -20, fontSize: 'clamp(4rem,11vw,8rem)' }} aria-hidden="true">DUE</span>
-        <div className="relative flex flex-col items-start justify-between gap-5 sm:flex-row sm:items-end">
-        <div>
-          <h1 className="proto-hero-title mt-4">Assignments, <span className="proto-serif">honest dates.</span></h1>
-          <p className="mt-3 max-w-xl text-sm leading-relaxed text-[var(--theme-text-muted)]">Make room for learning, one deadline at a time.</p>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-x-5">
+        <header className="page-head">
+        <span className="proto-eyebrow">Keep the important dates</span>
+        <h1>Assignments, honest dates.</h1>
+        <p>A firm day goes on the calendar. A rough date stays on your Watchlist.</p>
+      </header>
         <Button variant="primary" disabled={!zone} onClick={() => setEditor('new')}>
           <Plus className="mr-1.5 h-4 w-4" />
           New assignment
         </Button>
-        </div>
       </div>
       {error && (
         <div
@@ -207,7 +219,15 @@ export default function AssignmentsPage() {
         </p>
         <ol className="mt-3 grid grid-cols-4 gap-2 sm:grid-cols-7" aria-label="Seven-day academic deadlines">
           {data?.week.map((day) => (
-            <li key={day.day} className="rounded-lg border border-white/10 bg-black/20 p-2 text-center">
+            <li key={day.day}>
+              <button type="button" aria-pressed={selectedDay === day.day && !watchlistOpen}
+                className="w-full rounded-lg border border-white/10 bg-black/20 p-2 text-center aria-pressed:border-[var(--accent)]"
+                onClick={() => {
+                  const next = selectedDay === day.day && !watchlistOpen ? null : day.day;
+                  setWatchlistOpen(false);
+                  setSelectedDay(next);
+                  setFilters(old => ({ ...old, state: 'active', from: next || '', to: next || '', page: 0 }));
+                }}>
               <span className="block text-xs text-[#A9E4F7]">
                 {new Intl.DateTimeFormat('en-GB', {
                   weekday: 'short',
@@ -216,6 +236,7 @@ export default function AssignmentsPage() {
                 }).format(new Date(day.day + 'T12:00:00Z'))}
               </span>
               <span className="text-lg font-semibold tabular-nums text-[#A9E4F7]">{day.count}</span>
+              </button>
             </li>
           ))}
         </ol>
@@ -223,22 +244,27 @@ export default function AssignmentsPage() {
       <GlassCard padding="md">
         <div className="flex flex-wrap gap-2" aria-label="Assignment views">
           {[
-            ['active', 'Open assignments'],
+            ['active', 'Due'],
             ['overdue', 'Past deadline'],
-            ['completed', 'Finished history'],
+            ['completed', 'Submitted'],
             ['all', 'All assignments'],
           ].map(([state, label]) => (
             <Button
               key={state}
-              variant={filters.state === state ? 'primary' : 'ghost'}
-              aria-pressed={filters.state === state}
-              onClick={() => change('state', state)}
+              variant={filters.state === state && !watchlistOpen ? 'primary' : 'ghost'}
+              aria-pressed={filters.state === state && !watchlistOpen}
+              onClick={() => {
+                setWatchlistOpen(false);
+                setSelectedDay(null);
+                setFilters(old => ({ ...old, state, from: '', to: '', page: 0 }));
+              }}
             >
               {label}
             </Button>
           ))}
+          <Button variant={watchlistOpen ? 'primary' : 'ghost'} aria-pressed={watchlistOpen} onClick={() => setWatchlistOpen(true)}>Watchlist</Button>
         </div>
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {!watchlistOpen && <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label className="text-xs text-[#A9E4F7]">
             Search
             <input
@@ -322,7 +348,8 @@ export default function AssignmentsPage() {
           </label>
           <Button
             variant="ghost"
-            onClick={() =>
+            onClick={() => {
+              setSelectedDay(null);
               setFilters({
                 search: '',
                 category: '',
@@ -332,20 +359,28 @@ export default function AssignmentsPage() {
                 to: '',
                 sort: 'asc',
                 page: 0,
-              })
-            }
+              });
+            }}
           >
             Clear filters
           </Button>
-        </div>
+        </div>}
       </GlassCard>
-      {loading && (
+      {watchlistOpen && <GlassCard padding="md">
+        <h2 className="text-base font-semibold">Watchlist</h2>
+        <p className="sub">No firm date yet.</p>
+        {watchlistError ? <p role="alert">The Watchlist could not be loaded.</p>
+          : watchlist === null ? <p role="status">Loading Watchlist…</p>
+          : watchlist.length ? <ul className="mt-3 space-y-2">{watchlist.map(item => <li key={item.id}>{item.title}{item.course_code ? ' · ' + item.course_code : ''}</li>)}</ul>
+          : <p className="mt-3">Nothing on the Watchlist.</p>}
+      </GlassCard>}
+      {!watchlistOpen && loading && (
         <p role="status" className="flex justify-center gap-2 py-4 text-sm text-white">
           <Loader2 className="h-5 w-5 animate-spin" />
           Updating assignments…
         </p>
       )}
-      <div className="space-y-3" aria-busy={loading}>
+      <div className="space-y-3" aria-busy={loading} hidden={watchlistOpen}>
         {data?.items.map((assignment) => {
           const overdue = assignment.computed_status === 'overdue';
           const finished = assignment.status === 'completed';

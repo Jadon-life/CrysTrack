@@ -45,7 +45,7 @@ test('Arctic Today: header dump command, class pins, then Life overview (saved t
   // Dump moved to the shell header command (prompt v2); Today itself is
   // greeting/date, class pins over the forest stage, Life overview, lower
   // panels, then disclosures. No redundant Next Class card.
-  assert.match(shell, /<DumpBox variant="command" \/>/);
+  assert.match(shell, /<DumpBox variant="command" compactOpen=\{compactDump\}/);
   assert.doesNotMatch(page, /<DumpBox/);
   assert.match(page, /dynamic\(\(\) => import\('@\/components\/dashboard\/today-classes'\)/);
   assert.ok(page.indexOf('<TodayClasses') < page.indexOf('aria-label="Life overview"'));

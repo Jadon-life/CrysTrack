@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Calendar, CheckCircle2, ChevronDown, CircleSlash2, ClipboardList, Filter, Loader2, Target, Wallet, XCircle } from 'lucide-react';
 import { GlassCard } from '@/components/shared/glass-card';
@@ -14,11 +14,12 @@ const entityIcons: Record<string, React.ReactNode> = {
   goal: <Target className="h-4 w-4" />,
   assignment: <ClipboardList className="h-4 w-4" />,
   finance: <Wallet className="h-4 w-4" />,
+  attendance: <Calendar className="h-4 w-4" />,
 };
 
-type Category = 'task' | 'goal' | 'assignment' | 'finance';
-type PageResult = { items: HistoryEvent[]; hasMore: boolean; nextPage: number };
-const categories: Category[] = ['task', 'goal', 'assignment', 'finance'];
+type Category = 'task' | 'goal' | 'assignment' | 'finance' | 'attendance';
+type PageResult = { items: HistoryEvent[]; hasMore: boolean; nextPage: number; total?: number | null };
+const categories: Category[] = ['task', 'goal', 'assignment', 'finance', 'attendance'];
 
 function taskOutcome(item: HistoryEvent) {
   if (item.type === 'task_completed') return { label: 'Completed', icon: <CheckCircle2 className="h-3.5 w-3.5" />, tone: 'text-[#A9E4F7] bg-[#1E7EA0]/10 border-[#1E7EA0]/20' };
@@ -35,13 +36,19 @@ function formatRecordedTime(date: Date, timezone: string): string {
   }
 }
 
-function historyUrl(page: number, filter: Category | null) {
-  return '/api/history?page=' + page + (filter ? '&type=' + encodeURIComponent(filter) : '');
+function historyUrl(page: number, filter: Category | null, search: string) {
+  const query = new URLSearchParams({ page: String(page) });
+  if (filter) query.set('type', filter);
+  if (search) query.set('search', search);
+  return '/api/history?' + query;
 }
 
 export default function HistoryPage() {
   const [history, setHistory] = useState<HistoryEvent[]>([]);
   const [filterType, setFilterType] = useState<Category | null>(null);
+  const [search, setSearch] = useState('');
+  const searchTerm = useDeferredValue(search.trim());
+  const [total, setTotal] = useState<number | null>(null);
   const [timezone, setTimezone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -70,15 +77,17 @@ export default function HistoryPage() {
       setLoading(true);
       setLoadingMore(false);
       setHistory([]);
+      setTotal(null);
       setHasMore(false);
       setNextPage(1);
       setError('');
     });
-    void fetcher(historyUrl(0, filterType))
+    void fetcher(historyUrl(0, filterType, searchTerm))
       .then((result: PageResult) => {
         if (version !== versionRef.current) return;
         if (!Array.isArray(result?.items)) throw new Error('History response was incomplete');
         setHistory(result.items);
+        setTotal(result.total ?? null);
         setHasMore(Boolean(result.hasMore));
         setNextPage(result.nextPage);
       })
@@ -89,7 +98,7 @@ export default function HistoryPage() {
         if (version === versionRef.current) setLoading(false);
       });
     return () => { if (version === versionRef.current) versionRef.current += 1; };
-  }, [filterType]);
+  }, [filterType, searchTerm]);
 
   useEffect(() => {
     let active = true;
@@ -105,7 +114,7 @@ export default function HistoryPage() {
     setLoadingMore(true);
     setError('');
     try {
-      const result: PageResult = await fetcher(historyUrl(nextPage, filterType));
+      const result: PageResult = await fetcher(historyUrl(nextPage, filterType, searchTerm));
       if (version !== versionRef.current) return;
       if (!Array.isArray(result?.items)) throw new Error('History response was incomplete');
       setHistory((current) => {
@@ -113,6 +122,7 @@ export default function HistoryPage() {
         return [...current, ...result.items.filter((item) => !known.has(item.id))];
       });
       setHasMore(Boolean(result.hasMore));
+      setTotal(result.total ?? null);
       setNextPage(result.nextPage);
     } catch (reason) {
       if (version === versionRef.current) setError(reason instanceof Error ? reason.message : 'Could not load older activity.');
@@ -123,13 +133,10 @@ export default function HistoryPage() {
 
   return (
     <div className="space-y-6">
-      <header className="proto-hero p-6 sm:p-8">
-        <div className="proto-hero__stream" aria-hidden="true" />
-        <span className="proto-ghost" style={{ right: 8, top: -20, fontSize: 'clamp(4rem,11vw,8rem)' }} aria-hidden="true">RECORD</span>
-        <div className="relative">
-          <h1 className="proto-hero-title mt-4">History, <span className="proto-serif">as recorded.</span></h1>
-          <p className="mt-3 max-w-xl text-sm leading-relaxed text-[var(--theme-text-muted)]">Open a month, then a day, to see your recorded activities.</p>
-        </div>
+      <header className="page-head">
+        <span className="proto-eyebrow">The little things add up</span>
+        <h1>History, as recorded.</h1>
+        <p>A quiet record of what you confirmed, completed and checked in.</p>
       </header>
       {/* WhatsApp digest lives in History: no ninth door in the nav. */}
       <WhatsAppDigestPanel />
@@ -145,6 +152,11 @@ export default function HistoryPage() {
       )}
 
       <GlassCard padding="sm">
+        <label className="mb-3 block text-sm">
+          Search activity
+          <input type="search" value={search} maxLength={120} onChange={event => setSearch(event.target.value)}
+            className="mt-1 block min-h-11 w-full rounded-xl border border-white/15 px-3" />
+        </label>
         <div className="mb-3 flex items-center gap-2">
           <Filter className="h-4 w-4 text-[var(--theme-text-muted)]" aria-hidden="true" />
           <span className="text-sm font-medium text-white">Filter activity</span>
@@ -171,7 +183,7 @@ export default function HistoryPage() {
         <GlassCard padding="lg" className="py-8 text-center">
           <Calendar className="mx-auto mb-3 h-8 w-8 text-[var(--theme-primary)]" aria-hidden="true" />
           <p className="text-base font-semibold text-white">
-            {filterType ? 'No activity in this category' : 'Your activity history starts here'}
+            {searchTerm ? 'No matching activity' : filterType ? 'No activity in this category' : 'Your activity history starts here'}
           </p>
           <p className="mx-auto mt-1 max-w-md text-sm leading-relaxed text-[var(--theme-text-muted)]">
             {filterType ? 'Choose another category or show all records.' : 'Completed routines, goal check-ins and other recorded progress will appear here.'}
@@ -186,11 +198,11 @@ export default function HistoryPage() {
 
       {!loading && months.length > 0 && (
         <section aria-label="Activity grouped by month and day" className="space-y-3">
-          <p className="px-1 text-xs text-[var(--theme-text-muted)]">
-            {history.length} activit{history.length === 1 ? 'y' : 'ies'} loaded · Open a month, then a day
+          <p role="status" className="px-1 text-xs text-[var(--theme-text-muted)]">
+            {total ?? history.length} activit{(total ?? history.length) === 1 ? 'y' : 'ies'} {total === null ? 'loaded' : 'found'}
           </p>
-          {months.map((month) => (
-            <details key={month.key} className="history-accordion overflow-hidden rounded-[22px] border border-[var(--theme-border)] bg-black/20">
+          {months.map((month, monthIndex) => (
+            <details key={month.key} open={ Boolean(searchTerm) || monthIndex === 0} className="history-accordion overflow-hidden rounded-[22px] border border-[var(--theme-border)] bg-black/20">
               <summary className="flex min-h-16 cursor-pointer list-none items-center gap-3 px-4 py-4 text-white transition-colors hover:bg-white/[0.05] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7] [&::-webkit-details-marker]:hidden">
                 <Calendar className="h-5 w-5 shrink-0 text-[var(--theme-primary)]" aria-hidden="true" />
                 <span className="min-w-0 flex-1">
@@ -202,8 +214,8 @@ export default function HistoryPage() {
                 <ChevronDown className="history-chevron h-4 w-4 shrink-0 text-[var(--theme-text-muted)]" aria-hidden="true" />
               </summary>
               <div className="space-y-2 border-t border-white/10 p-2 sm:p-3">
-                {month.days.map((day) => (
-                  <details key={day.key} className="history-accordion overflow-hidden rounded-xl border border-white/10 bg-black/15">
+                {month.days.map((day, dayIndex) => (
+                  <details key={day.key} open={Boolean(searchTerm) || dayIndex === 0} className="history-accordion overflow-hidden rounded-xl border border-white/10 bg-black/15">
                     <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 px-3 py-3 text-white transition-colors hover:bg-white/[0.05] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7] [&::-webkit-details-marker]:hidden">
                       <span className="min-w-0 flex-1 text-sm font-medium">{day.label}</span>
                       <span className="shrink-0 text-xs text-[var(--theme-text-muted)]">{day.items.length} event{day.items.length === 1 ? '' : 's'}</span>

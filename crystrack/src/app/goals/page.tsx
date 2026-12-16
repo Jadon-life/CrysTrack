@@ -11,6 +11,8 @@ import { Progress } from '@/components/ui/progress';
 import { CreateModal } from '@/components/shared/create-modal';
 import { del, fetcher, post } from '@/lib/api';
 import { cn, getRelativeTime } from '@/lib/utils';
+import { goalCheckinState } from '@/lib/goals/checkin-occurrence';
+import { dayInTimezone } from '@/lib/today-progress';
 
 const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const emptyCheckIn = { durationMinutes: '', responseText: '', learnedText: '', blockers: '', progressValue: '' };
@@ -67,6 +69,7 @@ function analysisTone(status: string) {
 export default function GoalsPage() {
   const searchParams = useSearchParams();
   const [goals, setGoals] = useState<any[]>([]);
+  const [weekContext, setWeekContext] = useState<{ day: string; timezone: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [showCreate, setShowCreate] = useState(false);
@@ -77,7 +80,14 @@ export default function GoalsPage() {
 
   const loadGoals = useCallback(async () => {
     setLoading(true); setError('');
-    try { setGoals(await fetcher('/api/goals')); }
+    try {
+      const [rows, context] = await Promise.all([
+        fetcher('/api/goals'),
+        fetcher('/api/daily-records/context').catch(() => null),
+      ]);
+      setGoals(rows);
+      setWeekContext(context);
+    }
     catch (e: any) { setError(e.message || 'Failed to load goals'); }
     finally { setLoading(false); }
   }, []);
@@ -217,23 +227,60 @@ export default function GoalsPage() {
     () => goals.filter((goal) => !goalIsOverdue(goal) && checkInState(goal).due),
     [goals],
   );
+  const weekly = weekContext ? (() => {
+    const today = new Date(weekContext.day + 'T12:00:00Z');
+    const monday = today.getTime() - ((today.getUTCDay() + 6) % 7) * 864e5;
+    const rows = goals.map(goal => {
+      const segments = Array.from({ length: 7 }, (_, i) => {
+        const day = new Date(monday + i * 864e5);
+        const date = day.toISOString().slice(0, 10);
+        const inZone = dayInTimezone(weekContext.timezone, day).dateKey;
+        const instant = inZone === date ? day : new Date(day.getTime() + (inZone > date ? -12 : 12) * 3600e3);
+        const slot = goalCheckinState(goal.checkin_config, goal.goal_checkins || [], instant, weekContext.timezone);
+        const created = goal.created_at ? dayInTimezone(weekContext.timezone, new Date(goal.created_at)).dateKey : date;
+        const scheduled = slot.scheduledToday && created <= date;
+        return { date, scheduled, completed: scheduled && slot.completed };
+      });
+      return { goal, segments };
+    });
+    return {
+      rows,
+      scheduled: rows.flatMap(row => row.segments).filter(slot => slot.scheduled).length,
+      completed: rows.flatMap(row => row.segments).filter(slot => slot.completed).length,
+    };
+  })() : null;
 
   return (
     <div className="space-y-6">
-<div className="proto-hero p-6 sm:p-8">
-        <div className="proto-hero__stream" aria-hidden="true" />
-        <span className="proto-ghost" style={{ right: 8, top: -20, fontSize: 'clamp(4rem,11vw,8rem)' }} aria-hidden="true">GOALS</span>
-        <div className="relative flex flex-col items-start justify-between gap-5 sm:flex-row sm:items-end">
-        <div>
-          <h1 className="proto-hero-title mt-4">Goals, <span className="proto-serif">checked in.</span></h1>
-          <p className="mt-3 max-w-xl text-sm leading-relaxed text-[var(--theme-text-muted)]">Measure outcomes and keep private check-in evidence. Optional AI discusses permitted numeric patterns.</p>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-x-5">
+        <header className="page-head">
+        <span className="proto-eyebrow">A little, often</span>
+        <h1>Goals, checked in.</h1>
+        <p>Build the habits you want to keep, one small check-in at a time.</p>
+      </header>
         <Button variant="primary" onClick={() => setShowCreate(true)}><Plus className="w-4 h-4 mr-1.5" />New goal</Button>
-        </div>
       </div>
 
       {error && <div className="rounded-xl border border-[#1E7EA0]/20 bg-[#1E7EA0]/10 px-4 py-3 text-sm text-[#A9E4F7]">{error}</div>}
-      <DomainInsightCard domain="goals" />
+      {!loading && weekly && weekly.rows.length > 0 && (
+        <section className="panel" aria-label="Weekly check-ins">
+          <h2>Small steps, this week.</h2>
+          <p className="sub">{weekly.completed} of {weekly.scheduled} scheduled check-ins complete</p>
+          <div className="mt-4 space-y-3">
+            {weekly.rows.map(({ goal, segments }) => (
+              <div key={goal.id} className="grid gap-2 border-t border-white/10 pt-3 sm:grid-cols-[minmax(0,1fr)_220px]">
+                <a href={'#goal-' + goal.id} className="truncate text-sm">{goal.title}</a>
+                <div className="grid grid-cols-7 gap-1.5" role="list" aria-label={'Check-in schedule for ' + goal.title}>
+                  {segments.map(({ date, scheduled, completed }, index) => (
+                    <span key={date} role="listitem" aria-label={`${weekdays[(index + 1) % 7]}: ${completed ? 'complete' : scheduled ? 'scheduled' : 'not scheduled'}`}
+                      className={cn('h-2 rounded-full', completed ? 'bg-[var(--accent)]' : scheduled ? 'bg-white/25' : 'bg-white/5')} />
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {checkInsDue.length > 0 && <div className="rounded-xl border border-[#1E7EA0]/20 bg-[#1E7EA0]/10 p-4 flex items-center justify-between gap-4"><div className="flex items-center gap-3"><AlertCircle className="w-5 h-5 text-[#A9E4F7]" /><p className="text-sm text-[#E6F8FF]">{checkInsDue.length} scheduled goal check-in{checkInsDue.length === 1 ? '' : 's'} due today.</p></div><button type="button" onClick={() => setCheckInGoal(checkInsDue[0])} className="inline-flex min-h-10 shrink-0 items-center rounded-lg px-3 text-xs font-semibold text-[#E6F8FF] hover:bg-[#1E7EA0]/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7]">Review now</button></div>}
 
@@ -264,7 +311,7 @@ export default function GoalsPage() {
           return (
             <GlassCard key={goal.id} padding="md" hover={!overdue} className={cn('animate-enter', overdue && 'ring-1 ring-[#A9E4F7]/40')} style={{ animationDelay: `${index * 60}ms` }}>
               <div className="flex items-start justify-between gap-3 mb-3"><div className="flex items-center gap-2"><Target className={cn('w-5 h-5', overdue ? 'text-[#1E7EA0]' : 'text-[var(--theme-primary)]')} /><StatusBadge status={overdue ? 'overdue' : goal.status} /></div><span className="text-xs uppercase tracking-wide text-[var(--theme-text-muted)]">{goal.progress_mode === 'ai' ? 'Private reflection' : 'Numeric'}</span></div>
-              <h2 className="text-lg font-semibold text-white">{goal.title}</h2>
+              <h2 id={'goal-' + goal.id} className="text-lg font-semibold text-white">{goal.title}</h2>
               {goal.description && <p className="text-sm text-[var(--theme-text-muted)] mt-1 line-clamp-2">{goal.description}</p>}
 
               {percent != null ? <div className="mt-4"><div className="flex justify-between text-xs mb-1.5"><span className="text-[var(--theme-text-muted)]">Progress</span><span className="font-semibold text-[var(--theme-primary)]">{percent}%</span></div><Progress value={percent} aria-label={`${goal.title} progress`} className="h-2 bg-white/10" /><p className="text-xs text-[var(--theme-text-muted)] mt-1">{current}{unit ? ` ${unit}` : ''} of {goal.target_value}{unit ? ` ${unit}` : ''}</p></div> : <div className="mt-4 flex items-center gap-2 text-sm text-[var(--theme-text-muted)]"><BrainCircuit className="w-4 h-4 text-[#A9E4F7]" /><span>Qualitative progress · private reflections stay local</span></div>}
@@ -293,6 +340,7 @@ export default function GoalsPage() {
         })}
       </div>
 
+      <DomainInsightCard domain="goals" />
       <CreateModal isOpen={showCreate} onClose={() => setShowCreate(false)} title="Create goal" onSubmit={handleCreate}>
         <div className="space-y-4">
           <div><label className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Goal *</label><input value={newGoal.title} onChange={(e) => setNewGoal({ ...newGoal, title: e.target.value })} placeholder="e.g. Gain 10kg by December 13" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white placeholder:text-[#1E7EA0]" /></div>

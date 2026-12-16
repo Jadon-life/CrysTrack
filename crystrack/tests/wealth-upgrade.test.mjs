@@ -42,6 +42,6 @@ test('routine schedule area keeps dedicated readability treatment', () => {
 test('Wealth backend remains real, not hardcoded', () => {
   const dashboard = read('src/app/page.tsx');
   assert.match(dashboard, /fetcher\('\/api\/wealth'\)/);
-  assert.match(dashboard, /wealthSummary\.availableBalance/);
+  assert.match(dashboard, /wealthSummary\.safeToSpend/);
   assert.doesNotMatch(dashboard, /availableBalance:\s*0/);
 });

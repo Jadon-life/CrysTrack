@@ -56,6 +56,12 @@
   ]
  },
  {
+  "file": "src/app/api/attendance/route.ts",
+  "methods": [
+   "POST"
+  ]
+ },
+ {
   "file": "src/app/api/auth/callback/route.ts",
   "methods": [
    "GET"

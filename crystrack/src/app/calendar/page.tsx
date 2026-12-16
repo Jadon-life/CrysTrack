@@ -179,14 +179,13 @@ export default function CalendarPage() {
 
   return (
     <div className="space-y-6">
-      <section className="pinea-canvas" aria-label="Calendar overview">
-        <div className="pinea-canvas__scene" aria-hidden="true">
-          <div className="proto-hero__stream" />
-          <span className="proto-ghost" style={{ right: 8, top: -20, fontSize: 'clamp(4rem,11vw,8rem)' }}>{monthLabel.split(' ')[0].toUpperCase()}</span>
-        </div>
-        <div className="pinea-canvas__main">
-          <h1 className="proto-hero-title mt-4">Calendar, <span className="proto-serif">with the timetable.</span></h1>
-          <p className="mt-3 max-w-xl text-sm leading-relaxed text-[var(--theme-text-muted)]">Classes, routines, deadlines, bills due, expected money and tentative dates in one place. Tentative means not confirmed yet.</p>
+      <header className="page-head">
+        <span className="proto-eyebrow">A clearer view</span>
+        <h1>Calendar, with the timetable.</h1>
+        <p>Classes, deadlines and dated tasks, together. Nothing guessed.</p>
+      </header>
+      <section className="panel" aria-label="Calendar overview">
+        <div>
           <div className="mt-5 flex gap-2 overflow-x-auto pb-1" aria-label="This week">
             {cells.filter(({ date }) => {
               const start = new Date(`${selected}T12:00:00`); start.setDate(start.getDate() - start.getDay());
@@ -197,7 +196,7 @@ export default function CalendarPage() {
             }).map(({ date }) => {
               const key = dateKey(date);
               return (
-                <button key={key} type="button" onClick={() => { setSelected(key); setSheetOpen(true); }}
+                <button key={key} type="button" onClick={() => setSelected(key)}
                   className={`proto-pin shrink-0 ${key === selected ? 'is-live' : ''}`} aria-pressed={key === selected}>
                   {weekdayNames[date.getDay()]} {date.getDate()}
                 </button>
@@ -307,7 +306,7 @@ export default function CalendarPage() {
                     aria-pressed={active}
                     aria-label={date.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) + ', ' + events.length + ' scheduled items'}
                     aria-describedby={hovered === key && events.length ? 'calendar-preview-' + key : undefined}
-                    onClick={() => { setSelected(key); setHovered(null); setSheetOpen(true); }}
+                    onClick={() => { setSelected(key); setHovered(null); }}
                     className={cn(
                       'calendar-day proto-cal-day flex min-h-16 w-full flex-col items-center justify-center border px-1 py-2 text-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7] sm:min-h-20',
                       active ? 'is-selected border-[var(--theme-primary)] bg-white/10' : 'border-white/[0.07] bg-black/10 hover:bg-white/[0.04]',
@@ -346,7 +345,7 @@ export default function CalendarPage() {
             {selectedDate.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}
           </h2>
           <p className="mt-1 text-xs text-[var(--theme-text-muted)]">
-            {selectedEvents.length} scheduled item{selectedEvents.length === 1 ? '' : 's'} · Open a category to see everything
+            {selectedEvents.length} scheduled item{selectedEvents.length === 1 ? '' : 's'}
           </p>
           {selectedEvents.length === 0 ? (
             <div className="mt-4 rounded-xl border border-white/10 bg-black/10 px-3 py-5 text-center">
@@ -358,7 +357,7 @@ export default function CalendarPage() {
           ) : (
             <div className="mt-4 space-y-2">
               {groupsForSelected.map((category) => (
-                <details key={selected + '-' + category.type} className="calendar-day-details overflow-hidden rounded-xl border border-white/10 bg-black/10">
+                <details key={selected + '-' + category.type} open className="calendar-day-details overflow-hidden rounded-xl border border-white/10 bg-black/10">
                   <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 px-3 py-3 text-sm font-medium text-white hover:bg-white/[0.05] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7] [&::-webkit-details-marker]:hidden">
                     <span className={cn('h-2 w-2 shrink-0 rounded-full', category.tone)} aria-hidden="true" />
                     <span className="min-w-0 flex-1">{category.label}</span>

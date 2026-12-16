@@ -30,7 +30,7 @@
 
 import { isRestrictedPreview } from './preview/mode';
 
-export type OutboxKind = 'routine-outcome' | 'finance-entry' | 'dump';
+export type OutboxKind = 'routine-outcome' | 'finance-entry' | 'dump' | 'class-attendance';
 
 export interface OutboxEntry {
   /** Stable local id (also the dedupe identity for coalescing). */
@@ -108,6 +108,14 @@ export function classifyMutation(
     }
     return null;
   }
+  if (path === '/api/attendance' &&
+      typeof record.requestId === 'string' && UUID_RE.test(record.requestId) &&
+      typeof record.timetableId === 'string' && UUID_RE.test(record.timetableId) &&
+      typeof record.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(record.day) &&
+      typeof record.attended === 'boolean' && typeof record.revision === 'number' &&
+      Number.isInteger(record.revision) && record.revision >= 0) {
+    return { kind: 'class-attendance', coalesceKey: null };
+  }
   return null;
 }
 
@@ -180,7 +188,7 @@ export function validEntry(value: unknown, owner: string): value is OutboxEntry 
   const e = value as OutboxEntry;
   return (
     typeof e.id === 'string' && e.owner === owner &&
-    (e.kind === 'routine-outcome' || e.kind === 'finance-entry' || e.kind === 'dump') &&
+    (e.kind === 'routine-outcome' || e.kind === 'finance-entry' || e.kind === 'dump' || e.kind === 'class-attendance') &&
     e.method === 'POST' && typeof e.url === 'string' && e.url.startsWith('/api/') &&
     !!e.body && typeof e.body === 'object' && !Array.isArray(e.body) &&
     typeof e.createdAt === 'number' && typeof e.attempts === 'number' &&
@@ -260,6 +268,14 @@ async function pendingEntries(owner: string): Promise<OutboxEntry[]> {
   return (all ?? [])
     .filter((entry) => validEntry(entry, owner))
     .sort((a, b) => a.createdAt - b.createdAt);
+}
+
+export async function pendingClassAttendance(day: string) {
+  const owner = currentOwner;
+  if (!owner || !storageAvailable()) return [];
+  const entries = await pendingEntries(owner).catch(() => []);
+  if (currentOwner !== owner) return [];
+  return entries.filter(entry => entry.kind === 'class-attendance' && entry.body.day === day).map(entry => entry.body);
 }
 
 export async function pendingCount(): Promise<number> {
@@ -689,6 +705,11 @@ async function syncPass(owner: string): Promise<void> {
       break;
     }
     if (result.outcome === 'conflict') {
+      if (entry.kind === 'class-attendance') {
+        await removeEntry(entry.id);
+        emit('crystrack-outbox-dropped', { kind: entry.kind });
+        continue;
+      }
       const resolved = entry.kind === 'routine-outcome'
         ? await reconcileOutcome(attempted)
         : true; // idempotency-key conflict = already recorded server-side
