@@ -18,14 +18,23 @@ const SECTIONS: Record<string, [number, number]> = {
 export function FrostCanvas({ pathname }: { pathname: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const sectionRef = useRef<[number, number]>(SECTIONS[pathname] ?? [0, 0]);
-  sectionRef.current = SECTIONS[pathname] ?? [0, 0];
+  useEffect(() => { sectionRef.current = SECTIONS[pathname] ?? [0, 0]; }, [pathname]);
 
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
     let destroyed = false;
     let cleanup = () => {};
-    (async () => {
+    // Perf: never compete with first paint/LCP — start on idle, skip on
+    // data-saver. Mobile still gets frost, just after the page settles.
+    const conn = (navigator as any).connection;
+    if (conn?.saveData) return;
+    let idleId = 0; let timerId = 0;
+    const start = () => { if (!destroyed) void boot(); };
+    const ric = (window as any).requestIdleCallback as undefined | ((cb: () => void, o: object) => number);
+    if (ric) idleId = ric(start, { timeout: window.innerWidth <= 760 ? 6000 : 2500 });
+    else timerId = window.setTimeout(start, window.innerWidth <= 760 ? 5000 : 1200) as unknown as number;
+    const boot = async () => {
       try {
         const THREE = await import('three');
         if (destroyed) return;
@@ -152,8 +161,8 @@ export function FrostCanvas({ pathname }: { pathname: string }) {
           renderer.dispose();
         };
       } catch { /* CSS forest scene remains the fallback */ }
-    })();
-    return () => { destroyed = true; cleanup(); };
+    };
+    return () => { destroyed = true; if (idleId) (window as any).cancelIdleCallback?.(idleId); clearTimeout(timerId); cleanup(); };
   }, []);
 
   return <canvas ref={ref} className="frost-canvas" aria-hidden="true" />;

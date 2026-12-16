@@ -24,9 +24,10 @@ export function ArcticShell({ children }: { children: React.ReactNode }) {
   const first = name.split(' ')[0];
   return (
     <div className="relative min-h-screen">
+      <a href="#main-content" className="skip-link">Skip to content</a>
       <div className="arctic-scene" aria-hidden="true">
         
-        <img src="/arctic/forest.webp" alt="" width={1672} height={941} fetchPriority="high" />
+        <img src="/arctic/forest.webp" srcSet="/arctic/forest-828.webp 828w, /arctic/forest.webp 1672w" sizes="100vw" alt="" width={1672} height={941} fetchPriority="high" />
         <FrostCanvas pathname={pathname} />
       </div>
       <ArcticIntro />
@@ -52,7 +53,7 @@ export function ArcticShell({ children }: { children: React.ReactNode }) {
           );
         })}
       </nav>
-      <main id="main-content" className="arctic-main">
+      <main id="main-content" tabIndex={-1} className="arctic-main">
         {children}
         <footer className="arctic-footer"><span>{isRestrictedPreview() ? 'Demo · changes reset on reload' : 'Today, as it is.'}</span><span>Made room for your day.</span></footer>
       </main>

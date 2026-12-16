@@ -271,8 +271,13 @@ export default function DashboardPage() {
 
   if (loading) {
     return (
-      <div className="min-h-[55vh] flex items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-[var(--theme-primary)]" />
+      <div className="today-grid" aria-busy="true" aria-label="Loading today">
+        <div className="today-head"><p className="greeting">Today, as it is.</p>
+          <div className="mt-3 h-16 w-72 max-w-full rounded-2xl" style={{background:'var(--surface-2)'}} /></div>
+        <div className="panorama" />
+        <section className="overview-panel overview-skeleton" aria-hidden="true" />
+        <div className="today-lower" aria-hidden="true"><section className="panel" /><section className="panel" /><section className="panel" /></div>
+        <span className="sr-only" role="status">Loading today…</span>
       </div>
     );
   }
@@ -324,7 +329,7 @@ export default function DashboardPage() {
 
         <TodayClasses timezone={dayContext?.timezone || environment.timezone || 'UTC'} onContext={setClassCtx} />
 
-        <aside className="overview-panel" aria-label="Life overview">
+        <section className="overview-panel" aria-label="Life overview">
           <h2>Life overview</h2>
           <p className="text-xs" style={{color:'var(--muted)'}}>{weekLabel}</p>
           {!wealthSummary ? <p role="status" className="mt-4 text-sm" style={{color:'var(--muted)'}}>You’re offline and there’s no saved Wealth copy yet. Balances will appear when the connection returns.</p> : <>
@@ -332,7 +337,7 @@ export default function DashboardPage() {
             <p className="text-xs" style={{color:'var(--muted)'}}>Spendable balance</p>
             <p className="mt-1 text-4xl font-medium tabular-nums tracking-tight"><MoneyAmount amount={wealthSummary.availableBalance || 0} currency={currency} rate={currency === 'USD' ? 1550 : null} inspect={false} /></p>
             <div className="mt-3 flex items-end justify-between gap-3">
-              <div><p className="text-[11px]" style={{color:'var(--muted)'}}>Last 7 days</p>
+              <div><p className="text-xs" style={{color:'var(--muted)'}}>Last 7 days</p>
               <p className="text-xs font-medium"><MoneyAmount amount={spent7Total} currency={currency} rate={currency === 'USD' ? 1550 : null} inspect={false} /> spent</p></div>
               <svg width="86" height="26" viewBox="0 0 86 26" aria-hidden="true"><polyline fill="none" stroke="var(--accent)" strokeWidth="1.5" points={spark.length ? spark.map((v: number, i: number) => `${(i / Math.max(1, spark.length - 1)) * 84 + 1},${24 - (v / sparkMax) * 20}`).join(' ') : '1,24 85,24'} /></svg>
             </div>
@@ -344,7 +349,7 @@ export default function DashboardPage() {
           </div>
           <div className="kpi-secondary">
             <div><p className="text-sm">Assignments due</p><p className="text-xs" style={{color:'var(--muted)'}}>{watchCount} on Watchlist</p></div>
-            <div className="text-right"><p className="text-2xl font-medium tabular-nums">{dueThisWeek}</p><p className="text-[11px]" style={{color:'var(--muted)'}}>this week</p></div>
+            <div className="text-right"><p className="text-2xl font-medium tabular-nums">{dueThisWeek}</p><p className="text-xs" style={{color:'var(--muted)'}}>this week</p></div>
           </div>
           <div className="kpi-secondary">
             <div><p className="text-sm">Set aside</p><p className="text-xs" style={{color:'var(--muted)'}}>{(wealth.targets || []).length} savings goal{(wealth.targets || []).length === 1 ? '' : 's'}</p></div>
@@ -355,7 +360,7 @@ export default function DashboardPage() {
             <span>{currency === 'USD' ? 'USD at demo rate ₦1,550/$1 · ledger NGN' : 'Just this moment. No pressure.'}</span>
             <button type="button" onClick={() => setCurrency(currency === 'NGN' ? 'USD' : 'NGN')} aria-label="Toggle currency view">₦ / $</button>
           </div>
-        </aside>
+        </section>
 
         <div className="today-lower">
           <section className="panel" aria-label="Your next move">
@@ -396,7 +401,7 @@ export default function DashboardPage() {
               </svg>
               <div className="absolute inset-0 grid place-items-center text-center">
                 <div><p className="text-4xl font-medium tabular-nums">{momentumPct}<span className="text-base" style={{color:'var(--muted)'}}>%</span></p>
-                <p className="mt-1 text-[11px]" style={{color:'var(--muted)'}}>{commitmentsDone} of {commitments} commitments done</p></div>
+                <p className="mt-1 text-xs" style={{color:'var(--muted)'}}>{commitmentsDone} of {commitments} commitments done</p></div>
               </div>
             </div>
             <p className="mt-3 text-center text-xs" style={{color:'var(--muted)'}}>• One step at a time</p>
@@ -408,7 +413,7 @@ export default function DashboardPage() {
             <div className="bar-chart" role="img" aria-label={loadDays.map(d => `${d.label} ${d.count} items`).join(', ')}>
               {loadDays.map(d => (
                 <div key={d.label} className="col">
-                  {d.today && <span className="rounded-md px-2 py-0.5 text-[10px] font-medium" style={{background:'var(--accent)',color:'var(--accent-ink)'}}>{d.label} · {d.count} items</span>}
+                  {d.today && <span className="rounded-md px-2 py-0.5 text-xs font-medium" style={{background:'var(--accent)',color:'var(--accent-ink)'}}>{d.label} · {d.count} items</span>}
                   <div className={`bar${d.today ? ' today' : ''}`} style={{height:`${Math.max(6, d.count / Math.max(1, ...loadDays.map(x => x.count)) * 88)}px`}} />
                   <span className="lab">{d.label}</span>
                 </div>

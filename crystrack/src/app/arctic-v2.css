@@ -163,3 +163,30 @@ option{background:#14232c;color:var(--text)}
   .dump-command .dump-read{width:46px;padding:0;justify-content:center;border-radius:50%;background:var(--accent);color:var(--accent-ink)}
   .dump-command .dump-read span{display:none}
 }
+.skip-link{position:fixed;left:16px;top:-60px;z-index:200;background:var(--accent);color:var(--accent-ink);padding:10px 16px;border-radius:12px;font-size:13px;font-weight:600;transition:top .2s}
+.skip-link:focus-visible{top:14px}
+a:focus-visible,summary:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent)!important;outline-offset:3px}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+  #ct-intro{display:none!important}
+}
+/* QA iteration 2: reference secondary inset + scene/height tuning */
+@media(min-width:861px){
+  .arctic-main>div:has(>.page-head){padding-left:28px;padding-right:28px}
+  .panorama{min-height:198px}.pin-stage{height:198px}
+  .overview-panel{padding:15px 18px}
+  .kpi-secondary{padding:10px 0}
+  .kpi-primary{padding:14px 16px}
+}
+.arctic-scene img{filter:brightness(.76) saturate(.70)}
+.class-pin strong{white-space:nowrap}
+@media(max-width:860px){
+  .arctic-profile>span:last-child{display:none}
+  .arctic-profile{padding:5px}
+  .proto-segmented button{padding:0 13px}
+}
+.panel input{background:var(--surface-2)!important}
+.class-pin:active{transform:translate(-50%,-50%) scale(.985)}
+#ct-intro-logo{top:0;left:0;width:132px;transform:translate(calc(50vw - 66px),calc(50vh - 57px));transform-origin:top left}
+.overview-skeleton{min-height:430px}
+@media(max-width:860px){.overview-skeleton{min-height:560px}}

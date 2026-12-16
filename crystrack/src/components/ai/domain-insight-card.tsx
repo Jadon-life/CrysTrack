@@ -68,10 +68,10 @@ export function AiDomainContent({ domain, fallback }: { domain: Domain; fallback
     <div className="space-y-3" data-testid={'ai-domain-' + domain}>
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
+          <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
             <BrainCircuit aria-hidden="true" className="h-4 w-4 text-[var(--theme-primary)]" />
             {LABELS[domain]}
-          </h3>
+          </h2>
           <p className="mt-1 text-xs text-[var(--theme-text-muted)]">
             CrysTrack reuses unchanged analysis. New provider analysis runs only when requested or
             on an authorized AI-coached goal check-in.

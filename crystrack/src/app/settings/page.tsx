@@ -421,10 +421,11 @@ export default function SettingsPage() {
                 </div>
 
                 <div>
-                  <label className="block text-xs text-[var(--theme-text-muted)] mb-1.5">
+                  <label htmlFor="settings-display-name" className="block text-xs text-[var(--theme-text-muted)] mb-1.5">
                     Display name
                   </label>
                   <input
+                    id="settings-display-name"
                     value={profile?.display_name || ''}
                     onChange={(e) =>
                       setProfile((current: any) => ({
@@ -437,10 +438,11 @@ export default function SettingsPage() {
                 </div>
 
                 <div>
-                  <label className="block text-xs text-[var(--theme-text-muted)] mb-1.5">
+                  <label htmlFor="settings-email" className="block text-xs text-[var(--theme-text-muted)] mb-1.5">
                     Email
                   </label>
                   <input
+                    id="settings-email"
                     value={user?.email || ''}
                     disabled
                     className="w-full bg-white/[0.025] border border-white/10 rounded-lg px-4 py-2.5 text-sm text-[#1E7EA0]"
@@ -448,10 +450,11 @@ export default function SettingsPage() {
                 </div>
 
                 <div>
-                  <label className="block text-xs text-[var(--theme-text-muted)] mb-1.5">
+                  <label htmlFor="settings-timezone" className="block text-xs text-[var(--theme-text-muted)] mb-1.5">
                     Home timezone
                   </label>
                   <input
+                    id="settings-timezone"
                     value={profile?.timezone || ''}
                     onChange={(e) =>
                       setProfile((current: any) => ({
@@ -472,7 +475,7 @@ export default function SettingsPage() {
 
           {active === 'reminders' && <div className="space-y-4">
             <GlassCard padding="lg"><h2 className="text-lg font-semibold text-white">Notification channels</h2><p className="text-xs text-[var(--theme-text-muted)] mt-1 mb-5">Reminders use Web Push and Telegram.</p><div className="grid sm:grid-cols-2 gap-3"><div className="rounded-xl border border-white/10 bg-black/10 p-4"><div className="flex items-center gap-2"><Zap className="w-4 h-4 text-[var(--theme-primary)]" /><p className="text-sm font-semibold text-white">Web Push</p></div><p className="text-xs text-[var(--theme-text-muted)] mt-2">{pushCopy[pushSetup]}</p>{pushSetup !== 'subscribed' && <button onClick={() => void enablePush()} className="text-xs font-semibold text-[var(--theme-primary)] mt-3">{pushSetup === 'permission-required' ? 'Enable reminders' : 'Retry setup'}</button>}</div><TelegramConnectPanel /></div></GlassCard>
-            <GlassCard padding="lg"><h2 className="text-lg font-semibold text-white mb-5">Reminder defaults</h2><div className="space-y-5"><div><label className="block text-xs text-[var(--theme-text-muted)] mb-1.5">Default channel</label><select value={defaultChannel} onChange={(e) => setDefaultChannel(e.target.value)} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2.5 text-sm text-white"><option value="push" className="bg-[#0B2A3D]">Web Push</option></select></div><div className="grid sm:grid-cols-2 gap-4"><div><label className="block text-xs text-[var(--theme-text-muted)] mb-1.5">Untimed task reminder</label><input type="time" value={prefs.untimed_task_reminder_time} onChange={(e) => setPrefs((current: any) => ({ ...current, untimed_task_reminder_time: e.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2.5 text-sm text-white" /></div><div><label className="block text-xs text-[var(--theme-text-muted)] mb-1.5">Incomplete task reminder</label><input type="time" value={prefs.incomplete_task_reminder_time} onChange={(e) => setPrefs((current: any) => ({ ...current, incomplete_task_reminder_time: e.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2.5 text-sm text-white" /></div></div><div className="border-t border-white/10 pt-4"><div className="flex items-center justify-between"><div><p className="text-sm font-medium text-white">Do Not Disturb</p><p className="text-xs text-[var(--theme-text-muted)]">Urgent assignments may bypass DND; ordinary alerts wait.</p></div><button type="button" onClick={() => setPrefs((current: any) => ({ ...current, dnd_enabled: !current.dnd_enabled }))} className={cn('w-11 h-6 rounded-full relative transition-colors', prefs.dnd_enabled ? 'bg-[var(--theme-primary)]' : 'bg-white/10')}><span className={cn('absolute top-1 w-4 h-4 rounded-full bg-white transition-all', prefs.dnd_enabled ? 'left-6' : 'left-1')} /></button></div>{prefs.dnd_enabled && <div className="grid grid-cols-2 gap-3 mt-3"><input type="time" value={prefs.dnd_start_time} onChange={(e) => setPrefs((current: any) => ({ ...current, dnd_start_time: e.target.value }))} className="bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white" /><input type="time" value={prefs.dnd_end_time} onChange={(e) => setPrefs((current: any) => ({ ...current, dnd_end_time: e.target.value }))} className="bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white" /></div>}</div><Button variant="primary" onClick={() => void savePrefs()}>Save reminder settings</Button></div></GlassCard>
+            <GlassCard padding="lg"><h2 className="text-lg font-semibold text-white mb-5">Reminder defaults</h2><div className="space-y-5"><div><label className="block text-xs text-[var(--theme-text-muted)] mb-1.5">Default channel</label><select aria-label="Default reminder channel" value={defaultChannel} onChange={(e) => setDefaultChannel(e.target.value)} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2.5 text-sm text-white"><option value="push" className="bg-[#0B2A3D]">Web Push</option></select></div><div className="grid sm:grid-cols-2 gap-4"><div><label className="block text-xs text-[var(--theme-text-muted)] mb-1.5">Untimed task reminder</label><input aria-label="Untimed task reminder time" type="time" value={prefs.untimed_task_reminder_time} onChange={(e) => setPrefs((current: any) => ({ ...current, untimed_task_reminder_time: e.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2.5 text-sm text-white" /></div><div><label className="block text-xs text-[var(--theme-text-muted)] mb-1.5">Incomplete task reminder</label><input aria-label="Incomplete task reminder time" type="time" value={prefs.incomplete_task_reminder_time} onChange={(e) => setPrefs((current: any) => ({ ...current, incomplete_task_reminder_time: e.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2.5 text-sm text-white" /></div></div><div className="border-t border-white/10 pt-4"><div className="flex items-center justify-between"><div><p className="text-sm font-medium text-white">Do Not Disturb</p><p className="text-xs text-[var(--theme-text-muted)]">Urgent assignments may bypass DND; ordinary alerts wait.</p></div><button type="button" onClick={() => setPrefs((current: any) => ({ ...current, dnd_enabled: !current.dnd_enabled }))} className={cn('w-11 h-6 rounded-full relative transition-colors', prefs.dnd_enabled ? 'bg-[var(--theme-primary)]' : 'bg-white/10')}><span className={cn('absolute top-1 w-4 h-4 rounded-full bg-white transition-all', prefs.dnd_enabled ? 'left-6' : 'left-1')} /></button></div>{prefs.dnd_enabled && <div className="grid grid-cols-2 gap-3 mt-3"><input aria-label="Do not disturb start" type="time" value={prefs.dnd_start_time} onChange={(e) => setPrefs((current: any) => ({ ...current, dnd_start_time: e.target.value }))} className="bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white" /><input aria-label="Do not disturb end" type="time" value={prefs.dnd_end_time} onChange={(e) => setPrefs((current: any) => ({ ...current, dnd_end_time: e.target.value }))} className="bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white" /></div>}</div><Button variant="primary" onClick={() => void savePrefs()}>Save reminder settings</Button></div></GlassCard>
           </div>}
 
           {active === 'appearance' && <GlassCard padding="lg"><h2 className="text-lg font-semibold text-white mb-2">Appearance</h2><p className="mb-5 text-sm text-[var(--theme-text-muted)]">Arctic Dark is the CrysTrack theme.</p><div className="flex items-center justify-between mt-6 pt-5 border-t border-white/10"><div><p className="text-sm font-medium text-white">Reduced motion</p><p className="text-xs text-[var(--theme-text-muted)]">Reduce environmental and interface motion.</p></div><button type="button" aria-pressed={reducedMotion} onClick={() => setReducedMotion(!reducedMotion)} className={cn('w-11 h-6 rounded-full relative transition-colors', reducedMotion ? 'bg-[var(--theme-primary)]' : 'bg-white/10')}><span className={cn('absolute top-1 w-4 h-4 rounded-full bg-white transition-all', reducedMotion ? 'left-6' : 'left-1')} /></button></div><ImmersiveIntroToggle /></GlassCard>}

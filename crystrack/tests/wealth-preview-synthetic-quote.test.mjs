@@ -9,11 +9,11 @@ test('synthetic Wealth can demonstrate the currency toggle without external rate
   const start = hook.indexOf('if (isRestrictedPreview())');
   const end = hook.indexOf('const storedCurrency', start);
   const preview = hook.slice(start, end);
-  assert.match(preview, /usdNgn: 1600/);
+  assert.match(preview, /usdNgn: 1550/);
   assert.match(preview, /Synthetic demonstration/);
   assert.match(preview, /setRate\(/);
   assert.doesNotMatch(preview, /fetch\(|localStorage|setItem\(/);
-  assert.match(ui, /Synthetic demonstration: \$1 = ₦1,600 is an example only/);
+  assert.match(ui, /Synthetic demonstration: the USD preview uses a fixed demo rate of ₦1,550 per \$1/);
   assert.match(ui, /Synthetic example quote — not current market FX/);
   assert.match(ui, /!isRestrictedPreview\(\) && <a/);
   assert.doesNotMatch(ui, /WealthCurrencyConverter/);

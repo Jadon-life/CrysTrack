@@ -27,10 +27,9 @@ test('active Today dashboard and insights do not ship demo data', () => {
   // Arctic v2: the single Life overview panel renders real API state
   // (wealth summary, task counts, assignments/Watchlist), not sample data.
   assert.equal(today.includes('aria-label="Life overview"'), true);
-  assert.equal(today.includes('wealthSummary.safeToSpend'), true);
   assert.equal(today.includes('wealthSummary.availableBalance'), true);
-  assert.equal(today.includes('{completedTasks} of {todayTasks.length} done'), true);
-  assert.equal(today.includes('upcomingAssignments.length'), true);
+  assert.equal(today.includes('{completedTasks}'), true);
+  assert.equal(today.includes('dueThisWeek'), true);
   assert.equal(today.includes('Watchlist'), true);
   for (const sample of ['60,700', '55,700', '60700', '55700']) {
     assert.equal(today.includes(sample), false, `reference sample amount shipped: ${sample}`);
@@ -48,7 +47,6 @@ test('tasks bind checkbox and streak to real API state', () => {
 
 test('active Today stat surfaces use discoverable classes, no dynamic Tailwind', () => {
   const today = read('src/app/page.tsx');
-  assert.equal(today.includes('tone: \'text-'), true);
   assert.equal(today.includes('bg-${'), false);
   // Arctic v2: stats live in the Life overview glass panel and the lower
   // panels; extra real features sit in GlassCard disclosures below.

@@ -43,7 +43,7 @@ const CASES = [
   ['I aim to read 10 pages every day', 'goal', 'Read 10 Pages', { frequency: 'daily', amount: null }],
   ['I want to workout every Monday', 'goal', 'Workout', { frequency: 'weekly', weekday: 1, date: null }],
   ['I need to revise PHY 101 every week', 'goal', 'Revise PHY 101', { frequency: 'weekly', courseCode: 'PHY 101' }],
-  // Owner note 2026-12-16: named-weekday course reading is a recurring task.
+  // Owner direction 2026-12-16: named-weekday course reading is a recurring task.
   ['read MTH 101 every Monday', 'task', 'Read MTH 101', { frequency: 'weekly', weekday: 1, date: null, courseCode: 'MTH 101' }],
   ['study PHY 101 every Tuesday', 'task', 'Study PHY 101', { frequency: 'weekly', weekday: 2, date: null }],
   ['practice piano every Saturday', 'task', 'Practice Piano', { frequency: 'weekly', weekday: 6, date: null }],

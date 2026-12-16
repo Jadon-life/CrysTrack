@@ -88,8 +88,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           // Fall through to the network refresh below.
         }
       }
+      if (!supabase) await refreshUser(); // demo identity resolves before routing
       setLoading(false);
-      void refreshUser();
+      if (supabase) void refreshUser();
     };
 
     void initialize();

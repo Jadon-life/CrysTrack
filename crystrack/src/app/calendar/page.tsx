@@ -205,7 +205,7 @@ export default function CalendarPage() {
             })}
           </div>
         </div>
-        <aside className="pinea-kpi" aria-label="Calendar summary">
+        <section className="pinea-kpi" aria-label="Calendar summary">
           {[
             { label: 'Selected day items', value: selectedEvents.length, note: selectedDate.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }) },
             { label: 'Classes that day', value: selectedClasses, note: 'From your timetable' },
@@ -218,7 +218,7 @@ export default function CalendarPage() {
               <p className="mt-1 text-xs leading-relaxed text-[var(--theme-text-muted)]">{tile.note}</p>
             </div>
           ))}
-        </aside>
+        </section>
         <div className="pinea-bottom">
           <GlassCard padding="md" className="pinea-card">
             <p className="proto-eyebrow">Week density</p>

@@ -86,7 +86,8 @@ test('Arctic greeting: Today heading plus local-clock profile greeting, not sola
   // The time-of-day greeting lives in the shell profile chip and follows
   // the local clock, never the solar/environment phase.
   const shell = read('src/components/layout/arctic-shell.tsx');
-  assert.match(shell, /new Date\(\)\.getHours\(\) < 12 \? 'Good morning'/);
-  assert.match(shell, /new Date\(\)\.getHours\(\) < 17 \? 'Good afternoon' : 'Good evening'/);
+  assert.match(shell, /environment\.localTime/);
+  assert.match(shell, /localHour < 12 \? 'Good morning'/);
+  assert.match(shell, /localHour < 17 \? 'Good afternoon' : 'Good evening'/);
   assert.doesNotMatch(shell, /greetingForPhase|environment\.phase/);
 });

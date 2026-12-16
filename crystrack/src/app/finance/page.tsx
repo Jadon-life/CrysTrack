@@ -337,7 +337,7 @@ export default function WealthPage() {
 
       {status && <div className="rounded-xl border border-[var(--theme-border)] bg-black/25 px-4 py-3 text-sm text-white">{status}</div>}
 
-      {isRestrictedPreview() && <p role="status" className="rounded-xl border border-[#4DB6D6]/30 bg-[#0B2A3D]/80 px-3 py-2 text-xs text-[#E6F8FF]">Synthetic demonstration: the USD preview uses a fixed demo rate of ₦1,550 per $1, not a real or tradeable exchange rate. Amounts are entered in naira; demo finances are read-only.</p>}
+      {isRestrictedPreview() && <p role="status" className="px-1 text-xs" style={{color:'var(--muted)'}}>Synthetic demonstration: the USD preview uses a fixed demo rate of ₦1,550 per $1, not a real or tradeable exchange rate. Amounts are entered in naira; demo finances are read-only.</p>}
       {rate?.stale && <p role="status" className="rounded-xl bg-[#0B2A3D]/75 px-3 py-2 text-xs text-white">Using a cached USD reference rate. NGN records stay exact.</p>}
       {!rate && <p role="status" className="rounded-xl bg-[#0B2A3D]/75 px-3 py-2 text-xs text-white">{loadingRate ? 'Loading reference exchange rate…' : 'USD conversion unavailable; NGN ledger remains intact.'}</p>}
 
