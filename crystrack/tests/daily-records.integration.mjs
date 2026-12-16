@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {localSql, assertTarget, ROOT, readLocalKeys} from '../scripts/local-supabase.mjs';
+import {financeFingerprint} from './finance-fingerprint.mjs';
 import {localEnvironment, DOCKER_SOCKET, PROJECT} from '../scripts/local-supabase-policy.mjs';
 import fs from 'node:fs';
 import ts from 'typescript';
@@ -16,6 +17,7 @@ const owner = (uid,sql) => localSql(role(uid,sql));
 const json = (uid,sql) => JSON.parse(owner(uid,'SELECT '+sql).split('\n').at(-1));
 const fails = fn => assert.throws(fn,/psql|docker/);
 const scalar = sql => localSql(sql).split('\n').at(-1);
+const initialFinance = financeFingerprint();
 function clock(value) {localSql(`CREATE OR REPLACE FUNCTION crystrack_daily.clock() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path='' AS $$ SELECT ${quote(value)}::timestamptz $$`);}
 after(()=>localSql("CREATE OR REPLACE FUNCTION crystrack_daily.clock() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path='' AS $$ SELECT clock_timestamp() $$"));
 function fixture({zone='Africa/Lagos',time='2026-09-20T10:00:00Z',routines=1}={}) {
@@ -385,5 +387,5 @@ test('real HTTP conflicts terminate with 409, release locks and preserve outcome
 });
 
 test('no finance fixtures or mutations are introduced',()=>{
- for(const table of ['money_entries','finance_targets','wealth_debts','wealth_expected_flows']) assert.equal(scalar(`SELECT count(*) FROM public.${table}`),'0');
+ assert.equal(financeFingerprint(), initialFinance);
 });

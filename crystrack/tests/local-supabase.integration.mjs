@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import ts from 'typescript';
 import { createClient } from '@supabase/supabase-js';
 import { localSql, readLocalKeys } from '../scripts/local-supabase.mjs';
+import { financeFingerprint } from './finance-fingerprint.mjs';
 
 const A = '11111111-1111-4111-8111-111111111111';
 const B = '22222222-2222-4222-8222-222222222222';
@@ -14,6 +15,7 @@ const roleSql = (uid, sql) => localSql(`BEGIN; SET LOCAL ROLE authenticated;
  SET LOCAL request.jwt.claims='{"sub":"${uid}","role":"authenticated"}'; ${sql}; COMMIT;`);
 const count = (sql) => Number(localSql(sql).split('\n').at(-1));
 const fails = (fn) => assert.throws(fn, /psql|docker/);
+const initialFinance = financeFingerprint();
 
 test('six historical files plus daily, crystal and assignment migrations match local hashes', () => {
   const inventory=localSql('SELECT name,hash FROM crystrack_local_control.applied ORDER BY name').split('\n');
@@ -137,7 +139,5 @@ test('stored draft snapshots feed Piece 2A without inventing unknown historical 
 });
 
 test('no financial fixture records were created', () => {
-  for (const table of ['money_entries','finance_targets','wealth_debts','wealth_expected_flows']) {
-    assert.equal(count('SELECT count(*) FROM ' + table), 0);
-  }
+  assert.equal(financeFingerprint(), initialFinance);
 });

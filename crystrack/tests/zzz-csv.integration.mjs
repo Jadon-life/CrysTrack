@@ -23,7 +23,8 @@ const clock = (n) =>
   );
 after(() =>
   localSql(
-    "CREATE OR REPLACE FUNCTION crystrack_csv.clock() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path='' AS $$SELECT clock_timestamp()$$",
+    `CREATE OR REPLACE FUNCTION crystrack_csv.clock() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path='' AS $$ SELECT clock_timestamp() $$;
+     CREATE OR REPLACE FUNCTION crystrack_budgets.clock() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path='' AS $$ SELECT clock_timestamp() $$;`,
   ),
 );
 after(() =>
@@ -138,6 +139,7 @@ test('exact atomic import writes one batch, all real entries, one generic activi
   assert.equal(count('activity_events', u), '1');
   assert.equal(count('sep28_crystal_events', u), '0');
   assert.equal(scalar(`SELECT count(*) FROM crystrack_csv.permits WHERE user_id='${u}'`), '0');
+  localSql("CREATE OR REPLACE FUNCTION crystrack_budgets.clock() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path='' AS $$ SELECT crystrack_csv.clock() $$");
   const budget = json(u, 'wealth_budget_month()').items.find((c) => c.category === 'Food');
   assert.equal(budget.spent, '2500.25');
   const september = json(u, "wealth_budget_month('2026-09-01')").items.find(
@@ -334,7 +336,7 @@ test('CSV import never mutates savings, debt, expected flow, paid bills or exist
   assert.equal(count('sep28_crystal_events', u), '0');
   const payment = JSON.parse(
     scalar(
-      `SELECT row_to_json(t) FROM money_entries t WHERE user_id='${u}' AND bill_id IS NOT NULL`,
+      `SELECT row_to_json(t) FROM money_entries t WHERE user_id='${u}' AND sep28_bill_id='${bill}' AND bill_id IS NULL`,
     ),
   );
   const p = review(
