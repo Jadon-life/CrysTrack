@@ -270,8 +270,8 @@ try {
  assert.ok(await authForest.evaluate(img=>img.naturalWidth>0),'Approved Arctic forest background must load on auth');
  assert.equal(await page.locator('.auth-card').count(),1);
  assert.equal(await page.locator('input[type=password]').count(),0,'Synthetic auth preview must never expose real sign-in');
- const glass=await page.locator('.auth-card').evaluate(el=>getComputedStyle(el));
- assert.ok(glass.backdropFilter.includes('blur'),'Auth panel must retain the Arctic glass treatment');
+ const glass=await page.locator('.auth-card').evaluate(el=>getComputedStyle(el).backdropFilter);
+ assert.ok(glass.includes('blur'),'Auth panel must retain the Arctic glass treatment');
  await page.screenshot({path:path.join(root,'.preview-test/auth-arctic-desktop.png'),fullPage:true});
  await page.setViewportSize({width:390,height:844});
  await page.goto(origin+'/auth');
