@@ -8,14 +8,14 @@
       140deg,
       rgba(255, 255, 255, 0.105) 0%,
       rgba(255, 255, 255, 0.034) 22%,
-      rgba(3, 12, 23, 0.105) 60%,
-      rgba(2, 8, 17, 0.19) 100%
+      rgba(11,42,61,0.105) 60%,
+      rgba(11,42,61,0.19) 100%
     ),
     color-mix(in srgb, var(--theme-glass-tint) 52%, transparent);
   background: var(--crys-refined-glass-surface);
-  border-color: color-mix(in srgb, var(--theme-border) 73%, rgba(247, 252, 255, 0.32));
-  -webkit-backdrop-filter: blur(26px) saturate(162%);
-  backdrop-filter: blur(26px) saturate(162%);
+  border-color: color-mix(in srgb, var(--theme-border) 73%, rgba(230,248,255,0.32));
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   box-shadow:
     0 24px 66px rgba(0, 0, 0, 0.26),
     0 6px 18px rgba(0, 0, 0, 0.11),
@@ -44,13 +44,13 @@
       142deg,
       rgba(255, 255, 255, 0.095),
       rgba(255, 255, 255, 0.032) 19%,
-      rgba(2, 10, 20, 0.20) 58%,
-      rgba(2, 7, 15, 0.30)
+      rgba(11,42,61,0.20) 58%,
+      rgba(11,42,61,0.30)
     ),
     color-mix(in srgb, var(--theme-glass-tint) 73%, transparent);
   background: var(--crys-refined-glass-surface);
-  -webkit-backdrop-filter: blur(28px) saturate(154%);
-  backdrop-filter: blur(28px) saturate(154%);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 /* Phase 2 CSS freezes hover skin; respect that recipe when hovering. */
@@ -65,7 +65,7 @@
   }
   .crys-glass-card.crys-glass-card--hover:hover {
     transform: translateY(-2px);
-    border-color: color-mix(in srgb, var(--theme-primary) 28%, rgba(241, 250, 255, 0.32));
+    border-color: color-mix(in srgb, var(--theme-primary) 28%, rgba(230,248,255,0.32));
     box-shadow:
       0 27px 70px rgba(0, 0, 0, 0.29),
       0 0 22px color-mix(in srgb, var(--theme-glow) 18%, transparent),
@@ -81,8 +81,8 @@
   .crys-glass-card,
   .crys-glass-card--substantial,
   .calendar-glass {
-    -webkit-backdrop-filter: blur(17px) saturate(133%);
-    backdrop-filter: blur(17px) saturate(133%);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 }
 
@@ -93,19 +93,18 @@
   .calendar-glass,
   .crys-glass-card.crys-glass-card--hover,
   .crys-glass-card.crys-glass-card--hover:hover {
-    background: rgba(5, 18, 33, 0.96);
+    background: rgba(11,42,61,0.96);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
 }
 
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+@supports not (backdrop-filter: blur(1px)) {
   .crys-glass-card,
   .crys-glass-card--substantial,
-  .calendar-glass,
-  .crys-glass-card.crys-glass-card--hover,
-  .crys-glass-card.crys-glass-card--hover:hover {
-    background: rgba(5, 18, 33, 0.96);
+  .calendar-glass {
+    background: #104E6F;
+    backdrop-filter: none;
   }
 }
 

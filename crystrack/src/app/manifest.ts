@@ -7,8 +7,8 @@ export default function manifest(): MetadataRoute.Manifest {
     description: 'Personal command centre for routines, goals, assignments and progress.',
     start_url: '/',
     display: 'standalone',
-    background_color: '#050914',
-    theme_color: '#081523',
+    background_color: '#0B2A3D',
+    theme_color: '#0B2A3D',
     orientation: 'any',
     shortcuts: [
       { name: 'Today', short_name: 'Today', url: '/', description: 'Open your routines' },

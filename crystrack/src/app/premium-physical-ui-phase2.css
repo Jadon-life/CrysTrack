@@ -10,7 +10,7 @@
    sharpness while avoiding blurred side-fill tricks.
    -------------------------------------------------------------------------- */
 .environment-background {
-  background: #030812;
+  background: #0B2A3D;
 }
 
 .environment-video-wall {
@@ -56,7 +56,7 @@
   min-width: 0;
   height: 100%;
   overflow: hidden;
-  background: rgba(2, 7, 14, .82);
+  background: rgba(11,42,61,.82);
 }
 
 .environment-video-wall__panel-wrap + .environment-video-wall__panel-wrap::before {
@@ -68,7 +68,7 @@
   width: 28px;
   height: 100%;
   pointer-events: none;
-  background: linear-gradient(90deg, rgba(2, 7, 14, .22), rgba(255,255,255,.022) 48%, rgba(2, 7, 14, .2));
+  background: linear-gradient(90deg, rgba(11,42,61,.22), rgba(255,255,255,.022) 48%, rgba(11,42,61,.2));
   mix-blend-mode: normal;
 }
 
@@ -79,7 +79,7 @@
   object-fit: cover;
   transform: translateZ(0) scale(1.008);
   opacity: 0;
-  filter: saturate(1.035) contrast(1.025) brightness(.99);
+  filter: none;
   transition: opacity 620ms ease;
   backface-visibility: hidden;
 }
@@ -98,36 +98,36 @@
   inset: 0;
   pointer-events: none;
   background:
-    linear-gradient(180deg, rgba(1, 7, 14, .08), transparent 25%, transparent 70%, rgba(1, 6, 12, .16)),
-    radial-gradient(circle at 50% 30%, transparent 0 40%, rgba(1, 5, 10, .06) 100%);
+    linear-gradient(180deg, rgba(11,42,61,.08), transparent 25%, transparent 70%, rgba(11,42,61,.16)),
+    radial-gradient(circle at 50% 30%, transparent 0 40%, rgba(11,42,61,.06) 100%);
 }
 
 .environment-video-wall--morning .environment-video-wall__grade,
 .environment-video-wall--day .environment-video-wall__grade {
   background:
-    linear-gradient(180deg, rgba(8, 19, 29, .035), transparent 33%, rgba(2, 9, 16, .1)),
-    radial-gradient(circle at 50% 22%, rgba(217, 239, 255, .035), transparent 34%);
+    linear-gradient(180deg, rgba(11,42,61,.035), transparent 33%, rgba(11,42,61,.1)),
+    radial-gradient(circle at 50% 22%, rgba(230,248,255,.035), transparent 34%);
 }
 
 .environment-video-wall--golden .environment-video-wall__grade,
 .environment-video-wall--evening .environment-video-wall__grade {
   background:
-    linear-gradient(180deg, rgba(38, 19, 4, .03), transparent 35%, rgba(10, 5, 2, .13)),
-    radial-gradient(circle at 48% 36%, rgba(255, 178, 82, .045), transparent 36%);
+    linear-gradient(180deg, rgba(16,78,111,.03), transparent 35%, rgba(11,42,61,.13)),
+    radial-gradient(circle at 48% 36%, rgba(169,228,247,.045), transparent 36%);
 }
 
 .environment-video-wall--night .environment-video-wall__grade {
   background:
-    linear-gradient(180deg, rgba(1, 4, 12, .08), transparent 32%, rgba(0, 2, 8, .2)),
-    radial-gradient(circle at 50% 42%, rgba(70, 128, 255, .035), transparent 42%);
+    linear-gradient(180deg, rgba(11,42,61,.08), transparent 32%, rgba(11,42,61,.2)),
+    radial-gradient(circle at 50% 42%, rgba(169,228,247,.035), transparent 42%);
 }
 
 /* Keep content readable without obscuring the actual videos. */
 .environment-background__readability {
   z-index: 5;
   background:
-    linear-gradient(180deg, rgba(2, 7, 13, .13) 0%, rgba(2, 7, 13, .025) 30%, rgba(2, 7, 13, .13) 100%),
-    radial-gradient(circle at 50% 22%, transparent 0 35%, rgba(1, 5, 10, .07) 100%) !important;
+    linear-gradient(180deg, rgba(11,42,61,.13) 0%, rgba(11,42,61,.025) 30%, rgba(11,42,61,.13) 100%),
+    radial-gradient(circle at 50% 22%, transparent 0 35%, rgba(11,42,61,.07) 100%) !important;
 }
 
 .environment-weather {
@@ -140,12 +140,12 @@
    shading and internal refraction while the body tone remains stable.
    -------------------------------------------------------------------------- */
 .crys-glass-card {
-  border: 1px solid color-mix(in srgb, var(--theme-border) 64%, rgba(231, 245, 255, .43));
+  border: 1px solid color-mix(in srgb, var(--theme-border) 64%, rgba(230,248,255,.43));
   background:
-    linear-gradient(142deg, rgba(255,255,255,.075) 0%, rgba(255,255,255,.026) 18%, rgba(4,13,24,.16) 58%, rgba(1,7,15,.27) 100%),
+    linear-gradient(142deg, rgba(255,255,255,.075) 0%, rgba(255,255,255,.026) 18%, rgba(11,42,61,.16) 58%, rgba(11,42,61,.27) 100%),
     color-mix(in srgb, var(--theme-glass-tint) 68%, transparent);
-  -webkit-backdrop-filter: blur(20px) saturate(145%) contrast(104%);
-  backdrop-filter: blur(20px) saturate(145%) contrast(104%);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   box-shadow:
     0 28px 72px rgba(0,0,0,.28),
     0 8px 20px rgba(0,0,0,.13),
@@ -185,9 +185,9 @@
 .crys-glass-card.crys-glass-card--hover,
 .crys-glass-card.crys-glass-card--hover:hover {
   transform: none;
-  border-color: color-mix(in srgb, var(--theme-border) 64%, rgba(231, 245, 255, .43));
+  border-color: color-mix(in srgb, var(--theme-border) 64%, rgba(230,248,255,.43));
   background:
-    linear-gradient(142deg, rgba(255,255,255,.075) 0%, rgba(255,255,255,.026) 18%, rgba(4,13,24,.16) 58%, rgba(1,7,15,.27) 100%),
+    linear-gradient(142deg, rgba(255,255,255,.075) 0%, rgba(255,255,255,.026) 18%, rgba(11,42,61,.16) 58%, rgba(11,42,61,.27) 100%),
     color-mix(in srgb, var(--theme-glass-tint) 68%, transparent);
   box-shadow:
     0 28px 72px rgba(0,0,0,.28),
@@ -202,12 +202,12 @@
 
 .crys-glass-card--substantial,
 .calendar-glass {
-  border-color: color-mix(in srgb, var(--theme-border) 58%, rgba(242, 250, 255, .52));
+  border-color: color-mix(in srgb, var(--theme-border) 58%, rgba(230,248,255,.52));
   background:
-    linear-gradient(144deg, rgba(255,255,255,.095), rgba(255,255,255,.035) 19%, rgba(4,14,25,.2) 57%, rgba(1,7,15,.33)),
+    linear-gradient(144deg, rgba(255,255,255,.095), rgba(255,255,255,.035) 19%, rgba(11,42,61,.2) 57%, rgba(11,42,61,.33)),
     color-mix(in srgb, var(--theme-glass-tint) 73%, transparent);
-  -webkit-backdrop-filter: blur(24px) saturate(150%) contrast(104%);
-  backdrop-filter: blur(24px) saturate(150%) contrast(104%);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   box-shadow:
     0 36px 92px rgba(0,0,0,.33),
     0 11px 30px rgba(0,0,0,.16),
@@ -233,8 +233,8 @@
   }
 
   .crys-glass-card {
-    -webkit-backdrop-filter: blur(17px) saturate(138%);
-    backdrop-filter: blur(17px) saturate(138%);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 }
 

@@ -40,12 +40,12 @@ export function mountRocker(
   camera.position.set(0, 0.68, 3.72);
   camera.lookAt(0, 0, 0);
 
-  const ambient = new THREE.HemisphereLight(0x78b7d7, 0x06101f, 1.85);
+  const ambient = new THREE.HemisphereLight(0xA9E4F7, 0x0B2A3D, 1.85);
   scene.add(ambient);
-  const key = new THREE.DirectionalLight(0x8fc9e5, 2.25);
+  const key = new THREE.DirectionalLight(0xA9E4F7, 2.25);
   key.position.set(-2.2, 3.2, 4.2);
   scene.add(key);
-  const rim = new THREE.DirectionalLight(0x2387c3, 2.55);
+  const rim = new THREE.DirectionalLight(0x4DB6D6, 2.55);
   rim.position.set(2.7, 1.0, -1.5);
   scene.add(rim);
 
@@ -91,19 +91,19 @@ export function mountRocker(
     return new THREE.Mesh(pill(width, height, depth), material);
   }
 
-  const baseMat = physical(0x0d2941, .46, .34);
-  const pitMat = physical(0x071727, .25, .43, .18);
-  const edgeMat = physical(0x167eae, .56, .25);
+  const baseMat = physical(0x104E6F, .46, .34);
+  const pitMat = physical(0x0B2A3D, .25, .43, .18);
+  const edgeMat = physical(0x1E7EA0, .56, .25);
   // Matte glass face instead of highly metallic darkened plastic.
-  const faceMat = physical(0x23384b, .07, .67, .12);
-  const seamMat = physical(0x2e7399, .42, .34, .22);
+  const faceMat = physical(0x104E6F, .07, .67, .12);
+  const seamMat = physical(0x1E7EA0, .42, .34, .22);
   const iconMat = new THREE.MeshStandardMaterial({
-    color: 0x64ccff, emissive: 0x155f88, emissiveIntensity: .22,
+    color: 0xA9E4F7, emissive: 0x1E7EA0, emissiveIntensity: .22,
     metalness: .18, roughness: .34,
   });
   materials.push(iconMat);
   const inactiveIconMat = new THREE.MeshStandardMaterial({
-    color: 0x7695a9, emissive: 0x0a1e31, emissiveIntensity: .04,
+    color: 0x4DB6D6, emissive: 0x0B2A3D, emissiveIntensity: .04,
     metalness: .16, roughness: .42,
   });
   materials.push(inactiveIconMat);
@@ -186,46 +186,27 @@ export function mountRocker(
   window.addEventListener('resize', resize);
 
   function applyPalette(palette: RockerPalette, light: boolean) {
-    const background = color(palette.background, 0x081523);
-    const border = color(palette.border, 0x9cc8e3);
-    const primary = color(palette.primary, 0x38a8ff);
-    const white = new THREE.Color(0xffffff);
-
-    // The weather indicator is literally rgba(255,255,255,.055) over the
-    // navbar. Recreate that visible colour for the 3D material instead of
-    // substituting surfaceGlass/surfaceStrong tokens (which rendered too dark).
-    const weatherSurface = background.clone().lerp(white, .055);
-    const weatherRaised = weatherSurface.clone().lerp(white, .018);
-    const weatherInset = background.clone().multiplyScalar(.74);
-
-    baseMat.color.copy(weatherSurface);
-    baseMat.emissive.copy(weatherSurface);
-    baseMat.emissiveIntensity = .24;
-    pitMat.color.copy(weatherInset);
-    edgeMat.color.copy(border).lerp(weatherSurface, .66);
-    edgeMat.emissive.copy(weatherSurface);
-    edgeMat.emissiveIntensity = .22;
-    faceMat.color.copy(weatherRaised);
-    // The former metallic PBR face fell to almost black on the pressed
-    // half. An emissive base maintains the same visible blue-grey as the
-    // weather pill while bevels, sidewalls and highlights retain 3D depth.
-    faceMat.emissive.copy(weatherRaised);
-    faceMat.emissiveIntensity = .76;
-    seamMat.color.copy(border).lerp(weatherSurface, .48);
-    iconMat.color.copy(primary);
-    iconMat.emissive.copy(primary).multiplyScalar(.045);
-    inactiveIconMat.color.copy(weatherSurface).lerp(border, .28);
-    inactiveIconMat.emissive.copy(background).multiplyScalar(.02);
-
-    // Selected side gets the brighter embedded symbol.
+    void palette;
+    const depth = new THREE.Color(0x0B2A3D);
+    const panel = new THREE.Color(0x104E6F);
+    const mid = new THREE.Color(0x1E7EA0);
+    const accent = new THREE.Color(0x4DB6D6);
+    const selected = new THREE.Color(0xA9E4F7);
+    const highlight = new THREE.Color(0xE6F8FF);
+    baseMat.color.copy(panel); baseMat.emissive.copy(panel); baseMat.emissiveIntensity = .55;
+    pitMat.color.copy(depth); pitMat.emissive.copy(depth); pitMat.emissiveIntensity = .35;
+    edgeMat.color.copy(accent); edgeMat.emissive.copy(mid); edgeMat.emissiveIntensity = .45;
+    faceMat.color.copy(mid); faceMat.emissive.copy(panel); faceMat.emissiveIntensity = .65;
+    seamMat.color.copy(accent); seamMat.emissive.copy(mid); seamMat.emissiveIntensity = .4;
+    iconMat.color.copy(highlight); iconMat.emissive.copy(selected); iconMat.emissiveIntensity = .55;
+    inactiveIconMat.color.copy(selected); inactiveIconMat.emissive.copy(mid); inactiveIconMat.emissiveIntensity = .35;
     sunGroup.traverse((object) => {
       if (object instanceof THREE.Mesh) object.material = light ? iconMat : inactiveIconMat;
     });
     moon.material = light ? inactiveIconMat : iconMat;
-    rim.color.copy(primary).lerp(weatherSurface, .58);
-    key.color.copy(border).lerp(weatherSurface, .68);
+    rim.color.copy(accent);
+    key.color.copy(selected);
   }
-
   function update(light: boolean, reducedMotion: boolean, palette: RockerPalette) {
     applyPalette(palette, light);
     window.cancelAnimationFrame(frame);

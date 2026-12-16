@@ -3,12 +3,13 @@
 import React from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
-import { TopNavigation } from '@/components/navigation/top-navigation';
+import { ArcticShell } from './arctic-shell';
 import { EnvironmentBackground } from './environment-background';
 import { useTheme } from './theme-provider';
 import { isRestrictedPreview } from '@/lib/preview/mode';
 import { useAuth } from './auth-provider';
 import { SyncIndicator } from '@/components/offline/sync-indicator';
+import { ScrollFx } from '@/components/prototype/scroll-fx';
 
 export function AppLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -52,7 +53,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   }, [user, isAuthPage, requestLocation]);
 
   if (loading) {
-    return <div className="min-h-screen flex items-center justify-center bg-[#06101b]"><Loader2 className="w-8 h-8 text-blue-400 animate-spin" /></div>;
+    return <div className="min-h-screen flex items-center justify-center bg-[#0B2A3D]"><Loader2 className="w-8 h-8 text-[#4DB6D6] animate-spin" /></div>;
   }
 
   if (isAuthPage) {
@@ -67,20 +68,16 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   if (!user) return null;
 
   return (
-    <div className="relative min-h-screen app-experience-shell" onClickCapture={event => {
+    <div onClickCapture={event => {
       if (!isRestrictedPreview() || !(event.target instanceof Element)) return;
       const anchor = event.target.closest('a');
       if (anchor && new URL(anchor.href, window.location.origin).origin !== window.location.origin) event.preventDefault();
     }}>
-      <EnvironmentBackground />
-      <TopNavigation />
-      <main key={user.id} className="relative z-10 min-h-screen pt-[88px] sm:pt-[96px] pb-10">
-        <div className="w-full max-w-[1560px] mx-auto px-3 sm:px-5 lg:px-7 xl:px-9">
-          {isRestrictedPreview() && <div role="status" className="mb-4 rounded-xl border border-sky-300/20 bg-sky-950/40 p-3 text-center text-sm text-sky-100">Synthetic read-only demo · example data dated 28 September 2026 · changes, sign-in and integrations are disabled.</div>}
-          {children}
-        </div>
+      <ArcticShell>
+        {children}
         <SyncIndicator />
-      </main>
+      </ArcticShell>
+      <ScrollFx />
     </div>
   );
 }

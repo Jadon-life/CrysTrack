@@ -3,7 +3,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { isRestrictedPreview, previewMode } from '@/lib/preview/mode';
-import { DEMO_USER } from '@/lib/preview/data';
 import { User } from '@supabase/supabase-js';
 import { pendingCount, setOfflineOwner } from '@/lib/offline-first';
 
@@ -21,6 +20,14 @@ const AuthContext = createContext<AuthContextType>({
   refreshUser: async () => null,
 });
 
+function purgeAttendanceKeys(keepOwner: string | null) {
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith('crystrack-attendance-') && !(keepOwner && key.startsWith(`crystrack-attendance-${keepOwner}-`))) localStorage.removeItem(key);
+    }
+  } catch { /* storage unavailable */ }
+}
+
 export function useAuth() {
   return useContext(AuthContext);
 }
@@ -34,7 +41,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refreshUser = React.useCallback(async () => {
     if (!supabase) {
-      const demoUser = previewMode() === 'preview-demo' ? DEMO_USER as User : null;
+      // Lazy: demo identity must not ship in the production bundle.
+      const demoUser = previewMode() === 'preview-demo' ? (await import('@/lib/preview/data')).DEMO_USER as User : null;
       setUser(demoUser);
       return demoUser;
     }
@@ -89,7 +97,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!supabase) return;
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       const nextOwner=session?.user.id??null;
-      if(_event==='SIGNED_OUT'||(lastOwner.current&&lastOwner.current!==nextOwner))window.dispatchEvent(new Event('crystrack-auth-owner-changed'));
+      if(_event==='SIGNED_OUT'||(lastOwner.current&&lastOwner.current!==nextOwner)){purgeAttendanceKeys(nextOwner);window.dispatchEvent(new Event('crystrack-auth-owner-changed'));}
       lastOwner.current=nextOwner;
       setUser(session?.user ?? null);
     });
@@ -114,6 +122,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (pending > 0 && !window.confirm(
       `${pending} change${pending === 1 ? '' : 's'} saved on this device ha${pending === 1 ? 's' : 've'} not synced yet. Signing out removes them. Sign out anyway?`,
     )) return;
+    purgeAttendanceKeys(null);
     await supabase.auth.signOut();
   };
 

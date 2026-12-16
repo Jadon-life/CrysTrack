@@ -9,7 +9,7 @@ import {
   type EnvironmentState,
 } from '@/lib/environment';
 import { isRestrictedPreview } from '@/lib/preview/mode';
-import { getThemeForPhase, type ThemeColors, type ThemePreference } from '@/lib/theme';
+import { getThemeForPhase, type ThemeColors, type ThemePalette, type ThemePreference } from '@/lib/theme';
 
 interface ThemeContextType {
   theme: ThemeColors;
@@ -18,6 +18,8 @@ interface ThemeContextType {
   setReducedMotion: (value: boolean) => void;
   preference: ThemePreference;
   setPreference: (value: ThemePreference) => Promise<void>;
+  palette: ThemePalette;
+  setPalette: (value: ThemePalette) => void;
   environment: EnvironmentState;
   environmentLoading: boolean;
   locationPermission: PermissionState | 'unsupported' | 'unknown';
@@ -65,10 +67,11 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [environment, setEnvironment] = useState<EnvironmentState>(() => fallbackEnvironment());
   const [environmentLoading, setEnvironmentLoading] = useState(false);
   const [preference, setPreferenceState] = useState<ThemePreference>('adaptive');
+  const [palette, setPaletteState] = useState<ThemePalette>('arctic');
   const [reducedMotion, setReducedMotionState] = useState(false);
   const [locationPermission, setLocationPermission] = useState<PermissionState | 'unsupported' | 'unknown'>('unknown');
 
-  const theme = useMemo(() => getThemeForPhase(environment.phase, preference), [environment.phase, preference]);
+  const theme = useMemo(() => getThemeForPhase('night', 'dark', 'arctic'), []); void preference; void palette;
 
   const resolvePermission = useCallback(async () => {
     if (isRestrictedPreview() || typeof navigator === 'undefined' || !('geolocation' in navigator)) {
@@ -149,6 +152,11 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     await savePreference({ themePreference: value });
   }, []);
 
+  const setPalette = useCallback((value: ThemePalette) => {
+    setPaletteState(value);
+    try { localStorage.setItem('crystrack-palette', value); } catch { /* prototype only */ }
+  }, []);
+
   const setReducedMotion = useCallback((value: boolean) => {
     setReducedMotionState(value);
     void savePreference({ reducedMotion: value });
@@ -158,6 +166,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
     queueMicrotask(() => {
       setReducedMotionState(media.matches);
+      try { localStorage.setItem('crystrack-palette', 'arctic'); } catch { /* ignore */ } setPaletteState('arctic'); setPreferenceState('dark');
     });
     const onChange = (event: MediaQueryListEvent) => setReducedMotionState(event.matches);
     media.addEventListener('change', onChange);
@@ -171,7 +180,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       .then((response) => response.ok ? response.json() : null)
       .then((data) => {
         if (!data) return;
-        if (['adaptive', 'light', 'dark'].includes(data.theme_preference)) setPreferenceState(data.theme_preference);
+        setPreferenceState('dark'); // Arctic Dark sole theme: saved alternate preference normalized, user data untouched
         if (typeof data.reduced_motion === 'boolean') setReducedMotionState(data.reduced_motion);
       })
       .catch(() => null);
@@ -213,6 +222,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     root.dataset.phase = environment.phase;
     root.dataset.weather = environment.weather;
     root.dataset.themePreference = preference;
+    root.dataset.palette = palette;
     root.dataset.crysReducedMotion = reducedMotion ? 'true' : 'false';
     root.style.setProperty('--theme-bg', theme.background);
     root.style.setProperty('--theme-surface', theme.surface);
@@ -226,7 +236,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     root.style.setProperty('--theme-border', theme.border);
     root.style.setProperty('--theme-glow', theme.glow);
     root.style.setProperty('--theme-glass-tint', theme.glassTint);
-  }, [environment.phase, environment.weather, preference, reducedMotion, theme]);
+  }, [environment.phase, environment.weather, preference, palette, reducedMotion, theme]);
 
   return (
     <ThemeContext.Provider value={{
@@ -236,6 +246,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       setReducedMotion,
       preference,
       setPreference,
+      palette,
+      setPalette,
       environment,
       environmentLoading,
       locationPermission,

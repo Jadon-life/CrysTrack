@@ -5,20 +5,19 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   Bell,
-  ChevronDown,
-  Cloud,
+  CaretDown,
   Diamond,
-  LogOut,
-  Menu,
-  Settings,
+  GearSix,
+  Lightning,
+  List,
+  SignOut,
   User,
   X,
-  Zap,
-} from 'lucide-react';
+} from '@phosphor-icons/react';
 import { useAuth } from '@/components/layout/auth-provider';
 import { PhysicalThemeSwitch } from './physical-theme-switch';
 import { cn } from '@/lib/utils';
-import { navItems, navItemIsActive } from './nav-items';
+import { navItems, navItemIsActive, NavIcon } from './nav-items';
 
 interface ReminderPreview {
   id: string;
@@ -83,7 +82,7 @@ function NotificationMenu() {
         aria-label="Notifications"
         aria-expanded={open}
       >
-        <Bell className="w-4 h-4" />
+        <Bell size={22} weight="bold" aria-hidden="true" />
         {unread > 0 && <span className="topnav-badge">{Math.min(unread, 9)}</span>}
       </button>
 
@@ -100,7 +99,7 @@ function NotificationMenu() {
           {permission !== 'granted' && permission !== 'unsupported' && (
             <div className="m-3 rounded-xl border border-[var(--theme-border)] bg-black/20 p-3">
               <div className="flex gap-2">
-                <Zap className="w-4 h-4 text-[var(--theme-primary)] mt-0.5" />
+                <Lightning size={20} weight="duotone" className="text-[var(--theme-primary)] mt-0.5" aria-hidden="true" />
                 <div className="min-w-0">
                   <p className="text-xs font-semibold text-white">Never miss what matters</p>
                   <p className="text-xs leading-relaxed text-[var(--theme-text-muted)] mt-1">Enable browser reminders for tasks, assignments and goal check-ins.</p>
@@ -118,7 +117,7 @@ function NotificationMenu() {
             ) : items.map((item) => (
               <div key={item.id} className="rounded-xl px-3 py-2.5 hover:bg-white/[0.05] transition-colors">
                 <div className="flex items-start gap-2.5">
-                  <Bell className="w-3.5 h-3.5 text-[var(--theme-primary)] mt-0.5" />
+                  <Bell size={18} weight="bold" className="text-[var(--theme-primary)] mt-0.5" aria-hidden="true" />
                   <div className="min-w-0 flex-1">
                     <p className="text-xs font-medium text-white truncate">{item.title || item.entity_type.replace('_', ' ')}</p>
                     <p className="text-xs text-[var(--theme-text-muted)] mt-0.5">{new Date(item.scheduled_for).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}</p>
@@ -216,7 +215,7 @@ function ProfileMenu() {
           </span>
         </span>
 
-        <ChevronDown className="w-3.5 h-3.5 text-[var(--theme-text-muted)]" />
+        <CaretDown size={16} weight="bold" className="text-[var(--theme-text-muted)]" aria-hidden="true" />
       </button>
 
       {open && (
@@ -232,21 +231,21 @@ function ProfileMenu() {
             onClick={() => setOpen(false)}
             className="topnav-menu-item"
           >
-            <User className="w-4 h-4" /> Profile & preferences
+            <User size={20} weight="bold" aria-hidden="true" /> Profile & preferences
           </Link>
           <Link
             href="/settings"
             onClick={() => setOpen(false)}
             className="topnav-menu-item"
           >
-            <Settings className="w-4 h-4" /> Settings
+            <GearSix size={20} weight="bold" aria-hidden="true" /> Settings
           </Link>
           <button
             type="button"
             onClick={() => void signOut()}
             className="topnav-menu-item w-full text-left"
           >
-            <LogOut className="w-4 h-4" /> Sign out
+            <SignOut size={20} weight="bold" aria-hidden="true" /> Sign out
           </button>
         </div>
       )}
@@ -264,17 +263,18 @@ export function TopNavigation() {
       <header className="topnav-wrap">
         <div className="topnav-shell">
           <Link href="/" className="topnav-brand" aria-label="CrysTrack home">
-            <span className="topnav-brandmark"><Diamond className="w-4 h-4" /></span>
+            <span className="topnav-brandmark"><Diamond size={20} weight="duotone" aria-hidden="true" /></span>
             <span className="font-semibold tracking-tight text-white">CrysTrack</span>
           </Link>
 
-          <nav className="hidden lg:flex items-center gap-1" aria-label="Primary navigation">
+          <nav className="pinea-rail hidden lg:flex" aria-label="Primary navigation">
             {navItems.map((item) => {
               const active = navItemIsActive(pathname, item);
               return (
-                <Link key={item.href} href={item.href} className={cn('topnav-link', active && 'is-active')}>
-                  <span className="hidden lg:inline-flex">{item.icon}</span>
-                  {item.label}
+                <Link key={item.href} href={item.href} title={item.label} aria-label={item.label}
+                  className={cn('topnav-link pinea-rail-link', active && 'is-active')}>
+                  <span className="hidden lg:inline-flex"><NavIcon item={item} active={active} /></span>
+                  <span className="pinea-rail-label">{item.label}</span>
                 </Link>
               );
             })}
@@ -284,22 +284,22 @@ export function TopNavigation() {
             <PhysicalThemeSwitch />
             <NotificationMenu />
             <ProfileMenu />
-            <button type="button" className="topnav-icon-button lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Open navigation"><Menu className="w-4 h-4" /></button>
+            <button type="button" className="topnav-icon-button lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Open navigation"><List size={22} weight="bold" aria-hidden="true" /></button>
           </div>
         </div>
       </header>
 
       {mobileOpen && (
-        <div className="fixed inset-0 z-[90] bg-black/55 backdrop-blur-sm lg:hidden" onClick={() => setMobileOpen(false)}>
-          <div className="absolute left-3 right-3 top-3 rounded-2xl border border-white/15 bg-[#07101c]/95 p-3 shadow-2xl" onClick={(event) => event.stopPropagation()}>
+        <div className="fixed inset-0 z-[90] bg-black/55 lg:hidden" onClick={() => setMobileOpen(false)}>
+          <div className="absolute left-3 right-3 top-3 rounded-2xl border border-white/15 bg-[#0B2A3D]/95 p-3 shadow-2xl" onClick={(event) => event.stopPropagation()}>
             <div className="flex items-center justify-between px-2 py-2">
-              <div className="flex items-center gap-2 text-white font-semibold"><Diamond className="w-4 h-4 text-[var(--theme-primary)]" /> CrysTrack</div>
-              <button type="button" className="topnav-icon-button" aria-label="Close navigation" onClick={() => setMobileOpen(false)}><X className="w-4 h-4" /></button>
+              <div className="flex items-center gap-2 text-white font-semibold"><Diamond size={20} weight="duotone" className="text-[var(--theme-primary)]" aria-hidden="true" /> CrysTrack</div>
+              <button type="button" className="topnav-icon-button" aria-label="Close navigation" onClick={() => setMobileOpen(false)}><X size={22} weight="bold" aria-hidden="true" /></button>
             </div>
             <nav className="grid grid-cols-2 gap-2 mt-2">
               {navItems.map((item) => {
                 const active = navItemIsActive(pathname, item);
-                return <Link key={item.href} href={item.href} onClick={() => setMobileOpen(false)} className={cn('topnav-mobile-link', active && 'is-active')}><span>{item.icon}</span><span>{item.label}</span></Link>;
+                return <Link key={item.href} href={item.href} onClick={() => setMobileOpen(false)} className={cn('topnav-mobile-link', active && 'is-active')}><NavIcon item={item} active={active} /><span>{item.label}</span></Link>;
               })}
             </nav>
           </div>

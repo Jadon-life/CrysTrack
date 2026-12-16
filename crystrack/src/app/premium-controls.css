@@ -60,12 +60,12 @@
   position: absolute;
   inset: 6px 5px 8px;
   border-radius: 999px;
-  border: 1px solid var(--theme-border);
-  background: rgba(255,255,255,.055);
+  border: 1px solid #4DB6D6;
+  background: #104E6F;
   box-shadow:
     inset 0 1px 0 rgba(255,255,255,.08),
     inset 0 -4px 3px rgba(0,0,0,.28),
-    0 4px 0 color-mix(in srgb, var(--theme-border) 55%, transparent),
+    0 4px 0 #0B2A3D,
     0 7px 12px rgba(0,0,0,.30);
   transform: perspective(220px) rotateY(-14deg) rotateX(6deg);
 }
@@ -103,8 +103,8 @@
   height: 6px;
   background: var(--theme-primary);
   border-radius: 50%;
-  border: 1px solid color-mix(in srgb, var(--theme-text) 65%, transparent);
-  box-shadow: 0 0 5px color-mix(in srgb, var(--theme-primary) 62%, transparent);
+  border: 1px solid #E6F8FF;
+  box-shadow: 0 0 5px rgba(169,228,247,.8);
 }
 .crys-3d-switch[data-auto='true'] .crys-3d-switch__auto { display: block; }
 .crys-3d-switch:focus-visible {
