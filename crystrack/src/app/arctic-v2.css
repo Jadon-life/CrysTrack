@@ -40,7 +40,7 @@ html.ct-intro-active{overflow:hidden}html.ct-intro-active .brand-mark{visibility
 .dump-command input{border:0;background:none;outline:0;flex:1;min-width:60px;font-size:15px;color:var(--text)}
 .dump-command input::placeholder{color:var(--muted)}
 .dump-read{display:flex;align-items:center;gap:8px;background:var(--surface-3);border:0;border-radius:30px;padding:0 16px;min-height:44px;white-space:nowrap;font-size:13px;font-weight:550;color:var(--text)}
-.dump-read:hover{background:var(--accent);color:var(--accent-ink)}
+.dump-read:hover{background:var(--selection);color:var(--selection-ink)}
 .dump-command-wrap{position:relative;min-width:0}
 .dump-command-msg{position:absolute;top:calc(100% + 6px);left:18px;font-size:11px;color:var(--scene-muted);text-shadow:0 1px 8px rgba(0,0,0,.6)}
 /* Panels / glass override for all screens */
@@ -200,9 +200,9 @@ option{background:#14232c;color:var(--text)}
 .bar-chart{display:flex;align-items:flex-end;gap:14px;height:150px;padding-top:18px}
 .bar-chart .col{flex:1;display:flex;flex-direction:column;align-items:center;gap:8px;height:100%;justify-content:flex-end}
 .bar-chart button.col{position:relative;min-width:0;border:0;border-radius:8px;background:none}
-.bar-callout{position:absolute;top:0;left:50%;transform:translateX(-50%);max-width:fit-content;white-space:nowrap;border-radius:6px;padding:2px 5px;background:var(--accent);color:var(--accent-ink);font-size:10px}
+.bar-callout{position:absolute;top:0;left:50%;transform:translateX(-50%);max-width:fit-content;white-space:nowrap;border-radius:6px;padding:2px 5px;background:var(--selection);color:var(--selection-ink);font-size:10px}
 .bar-chart .bar{width:100%;max-width:44px;border-radius:10px 10px 4px 4px;background:rgba(203,227,239,.28);min-height:4px}
-.bar-chart .bar.today{background:var(--accent)}
+.bar-chart .bar.today{background:var(--selection-edge)}
 .bar-chart .lab{font-size:11px;color:var(--muted)}
 /* Today lower + overview reference details */
 .today-lower .panel{min-height:240px}
@@ -476,9 +476,9 @@ a:focus-visible,summary:focus-visible,button:focus-visible,input:focus-visible,s
 .arctic-wealth .money-bars>.col{min-width:44px;min-height:44px;gap:0;padding:0 3px;justify-content:flex-end}
 .arctic-wealth .money-bar-track{display:flex;align-items:flex-end;justify-content:center;width:100%;height:120px;border-bottom:1px solid var(--line)}
 .arctic-wealth .money-bar-track .bar{width:65%;max-width:34px;min-width:14px;border-radius:7px 7px 3px 3px;background:color-mix(in srgb,var(--text) 22%,transparent)}
-.arctic-wealth .money-bar-track .bar.today,.arctic-wealth .money-bars>.col:hover .bar{background:var(--accent)}
+.arctic-wealth .money-bar-track .bar.today,.arctic-wealth .money-bars>.col:hover .bar{background:var(--selection-edge)}
 .arctic-wealth .money-bars .lab{margin-top:9px;font-size:11px;line-height:1.3}
-.arctic-wealth .money-bar-tip{position:absolute;top:-30px;left:50%;transform:translateX(-50%);border-radius:6px;background:var(--accent);color:var(--accent-ink);padding:7px 9px;white-space:nowrap;font-size:11px;line-height:1;opacity:0;pointer-events:none;transition:opacity .22s;font-variant-numeric:tabular-nums}
+.arctic-wealth .money-bar-tip{position:absolute;top:-30px;left:50%;transform:translateX(-50%);border-radius:6px;background:var(--selection);color:var(--selection-ink);padding:7px 9px;white-space:nowrap;font-size:11px;line-height:1;opacity:0;pointer-events:none;transition:opacity .22s;font-variant-numeric:tabular-nums}
 .arctic-wealth .money-bars>.col:first-child .money-bar-tip{left:0;transform:none}
 .arctic-wealth .money-bars>.col:last-child .money-bar-tip{left:auto;right:0;transform:none}
 .arctic-wealth .money-bars>.col:is([aria-pressed=true],:hover,:focus-visible) .money-bar-tip{opacity:1}
@@ -643,8 +643,8 @@ a:focus-visible,summary:focus-visible,button:focus-visible,input:focus-visible,s
 .arctic-settings .setting-line{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding:16px 0}
 .arctic-settings .setting-line h3{font-size:15px;font-weight:500}.arctic-settings .setting-line .arctic-btn{flex:none}
 .arctic-settings .settings-switch{position:relative;width:52px;height:30px;border-radius:30px;background:var(--surface-3);border:1px solid var(--line);flex:none}
-.arctic-settings .settings-switch.is-on{background:var(--accent)}.arctic-settings .settings-switch span{position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:var(--text);transition:transform .2s}
-.arctic-settings .settings-switch.is-on span{transform:translateX(22px);background:var(--accent-ink)}
+.arctic-settings .settings-switch.is-on{background:var(--selection);border-color:var(--selection-edge)}.arctic-settings .settings-switch span{position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:var(--text);transition:transform .2s}
+.arctic-settings .settings-switch.is-on span{transform:translateX(22px);background:var(--selection-ink)}
 .arctic-motion-settings{grid-column:1/-1}
 .arctic-utility-overlay{position:fixed;inset:0;z-index:89;background:rgba(0,0,0,.65)}
 .arctic-utility-dialog{position:fixed;z-index:90;top:50%;left:50%;transform:translate(-50%,-50%);width:min(620px,calc(100vw - 28px));max-height:85dvh;overflow:auto;border:1px solid var(--line);border-radius:24px;background:var(--base);color:var(--text);padding:20px;box-shadow:var(--shadow)}
@@ -680,9 +680,9 @@ a:focus-visible,summary:focus-visible,button:focus-visible,input:focus-visible,s
 .today-lower .bar-column{position:relative;flex:1;min-width:0;min-height:44px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;border:0;background:none;padding:0;color:var(--muted);border-radius:9px}
 .today-lower .bar-track{height:calc(100% - 23px);width:100%;display:flex;align-items:flex-end;justify-content:center}
 .today-lower .bar-track i{display:block;width:78%;max-width:36px;min-height:0;background:color-mix(in srgb,var(--muted) 35%,transparent);border-radius:999px;transition:background .3s,height .8s cubic-bezier(.22,1,.36,1)}
-.today-lower .bar-column:is(.selected,:hover,:focus-visible) .bar-track i{background:var(--accent)}
+.today-lower .bar-column:is(.selected,:hover,:focus-visible) .bar-track i{background:var(--selection-edge)}
 .today-lower .bar-label{font-size:11px;line-height:23px;height:23px}
-.today-lower .bar-tooltip{position:absolute;z-index:4;bottom:calc(100% + 3px);left:50%;transform:translate(-50%,5px);background:var(--accent);color:var(--accent-ink);border-radius:8px;padding:6px 9px;white-space:nowrap;font-size:10px;line-height:1.25;box-shadow:0 8px 20px -10px rgba(0,0,0,.3);opacity:0;pointer-events:none;transition:opacity .2s,transform .3s}
+.today-lower .bar-tooltip{position:absolute;z-index:4;bottom:calc(100% + 3px);left:50%;transform:translate(-50%,5px);background:var(--selection);color:var(--selection-ink);border-radius:8px;padding:6px 9px;white-space:nowrap;font-size:10px;line-height:1.25;box-shadow:0 8px 20px -10px rgba(0,0,0,.3);opacity:0;pointer-events:none;transition:opacity .2s,transform .3s}
 .today-lower .bar-column:is(.selected,:hover,:focus-visible) .bar-tooltip{opacity:1;transform:translate(-50%,0)}
 .today-lower .bar-column:first-child .bar-tooltip{left:0;transform:translate(0,5px)}
 .today-lower .bar-column:first-child:is(.selected,:hover,:focus-visible) .bar-tooltip{transform:translate(0,0)}
@@ -780,7 +780,7 @@ a:focus-visible,summary:focus-visible,button:focus-visible,input:focus-visible,s
 .arctic-wealth .money-bar-button{position:relative;display:flex;flex:1;flex-direction:column;align-items:center;justify-content:flex-end;min-width:44px;min-height:44px;background:none;border:0;padding:0 3px;border-radius:10px;color:var(--muted)}
 .arctic-wealth .money-bar-track{display:flex;align-items:flex-end;justify-content:center;width:100%;height:calc(100% - 27px);border-bottom:1px solid var(--line)}
 .arctic-wealth .money-bar-track>i{display:block;width:65%;max-width:34px;border-radius:6px 6px 3px 3px;background:color-mix(in srgb,var(--text) 20%,transparent);transition:height .4s,background .2s}
-.arctic-wealth .money-bar-button:is(:hover,:focus-visible,[aria-pressed=true]) .money-bar-track>i{background:var(--accent)}
+.arctic-wealth .money-bar-button:is(:hover,:focus-visible,[aria-pressed=true]) .money-bar-track>i{background:var(--selection-edge)}
 .arctic-wealth .money-bar-label{font-size:11px;height:27px;line-height:27px}
 .arctic-wealth .money-bar-tip{top:auto;bottom:calc(100% + 3px);z-index:2}
 .arctic-wealth .money-bar-cell:first-child .money-bar-tip{left:0;transform:none}
@@ -811,7 +811,7 @@ a:focus-visible,summary:focus-visible,button:focus-visible,input:focus-visible,s
 .arctic-settings .arctic-motion-settings{grid-column:auto}
 .arctic-settings .settings-switch{width:52px;height:30px}
 .arctic-settings .settings-switch>span{background:var(--muted);width:22px;height:22px}
-.arctic-settings .settings-switch.is-on>span{background:var(--accent-ink)}
+.arctic-settings .settings-switch.is-on>span{background:var(--selection-ink)}
 .arctic-settings .profile-name-input{background:transparent!important}
 .arctic-settings .rhythm-note{border-top:1px solid var(--line);padding-top:16px;margin-top:5px;font-size:11px}
 @media(min-width:761px) and (max-width:1020px){.arctic-calendar .arctic-calendar-grid .calendar-day{min-height:59px}}
