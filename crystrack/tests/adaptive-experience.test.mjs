@@ -15,7 +15,7 @@ test('Arctic shell navigation follows the approved information architecture', ()
   assert.doesNotMatch(layout, /<TopNavigation/);
   assert.match(layout, /<EnvironmentBackground \/>/); // auth pages only
   const shell = read('src/components/layout/arctic-shell.tsx');
-  assert.match(shell, /className="arctic-rail" aria-label="Main navigation"/);
+  assert.match(shell, /<nav className=\{`arctic-rail\$\{tourRail \? ' is-touring' : ''\}`\} aria-label="Main navigation"/);
   assert.match(shell, /className="arctic-dock" aria-label="Mobile navigation"/);
   assert.match(shell, /navItems\.map/);
   assert.match(shell, /aria-current=\{active \? 'page' : undefined\}/);

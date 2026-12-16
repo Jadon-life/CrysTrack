@@ -105,9 +105,20 @@ try {
   assert.equal(reading.extracted.durationHours, 4);
   assert.equal(reading.amount, null);
   assert.equal(assignment.date_certainty, 'tentative');
+  assert.ok(assignment.event_date);
   assert.notEqual(saving.proposed_type, 'expense');
-  await file(a, assignment.id, { action: 'confirm' });
-  assert.equal((await get(a, '/api/dumps')).watchlist.length, 1);
+  const dated = await file(a, assignment.id, { action: 'confirm' });
+  assert.equal(dated.item.created_record_type, 'assignment');
+  const stored = (await get(a, '/api/assignments')).find(row => row.id === assignment.id);
+  assert.match(stored.description, /tentative/i);
+  const undated = (await dump(a, 'PHY 101 test, date not announced')).items[0];
+  assert.equal(undated.proposed_type, 'assignment');
+  assert.equal(undated.event_date, null);
+  await file(a, undated.id, { action: 'confirm' });
+  const watchlist = (await get(a, '/api/dumps')).watchlist;
+  assert.equal(watchlist.length, 1);
+  assert.equal(watchlist[0].id, undated.id);
+  assert.equal(watchlist[0].event_date, null);
 
   await a.page.reload();
   await a.page.getByRole('heading', { name: 'Life overview', exact: true }).waitFor();

@@ -102,6 +102,18 @@ try {
   for(const marker of markers) assert.ok(!(await page.content()).includes(marker),'Marker in rendered HTML');
   if(route==='/') {
    await page.getByRole('heading',{name:'Life overview',exact:true}).waitFor({state:'visible'});
+   const fonts = await page.evaluate(async () => {
+    const style = getComputedStyle(document.body);
+    return Promise.all(['--font-inter-tight', '--font-instrument-serif'].map(async variable => {
+     const family = style.getPropertyValue(variable).split(',')[0].trim();
+     const loaded = await document.fonts.load(`16px ${family}`, 'CrysTrack');
+     return { family, loaded: loaded.some(face => face.status === 'loaded') };
+    }));
+   });
+   assert.match(fonts[0].family, /Inter[_ ]Tight/i);
+   assert.match(fonts[1].family, /Instrument[_ ]Serif/i);
+   assert.ok(fonts.every(font => font.loaded), 'Both self-hosted Google Fonts must load in Chromium');
+   console.log('PASS: Inter Tight and Instrument Serif loaded from the local build.');
    const images=await page.evaluate(async()=>{
     const sources=['.arctic-scene img','.brand-mark img'];
     return Promise.all(sources.map(async selector=>{
