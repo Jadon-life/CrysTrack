@@ -99,7 +99,7 @@ export async function POST(request: Request) {
   if (!parsed.success) return NextResponse.json({ error: 'Dump some text first.' }, { status: 400 });
   const { text, idempotencyKey, source } = parsed.data;
 
-  // Idempotent replay: same key returns the original dump + proposals.
+  // Idempotent replay: same key returns the original dump and only pending proposals.
   if (idempotencyKey) {
     const { data: existing, error } = await supabase
       .from('dumps')
@@ -113,6 +113,8 @@ export async function POST(request: Request) {
         .from('dump_items')
         .select('*')
         .eq('dump_id', existing.id)
+        .eq('user_id', user.id)
+        .in('status', ['proposed', 'needs_review'])
         .order('position');
       return NextResponse.json({ dump: existing, items: (items ?? []).map(stripShadow), replayed: true }, noStore);
     }
