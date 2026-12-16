@@ -13,7 +13,10 @@ test('Arctic shell navigation follows the approved information architecture', ()
   const layout = read('src/components/layout/app-layout.tsx');
   assert.match(layout, /<ArcticShell>/);
   assert.doesNotMatch(layout, /<TopNavigation/);
-  assert.match(layout, /<EnvironmentBackground \/>/); // auth pages only
+  assert.match(layout, /function AuthEnvironment/);
+  assert.ok(layout.includes('/arctic/forest.webp'));
+  assert.ok(layout.includes('auth-environment__image'));
+  assert.doesNotMatch(layout, /EnvironmentBackground/); // auth uses the approved Arctic forest photograph
   const shell = read('src/components/layout/arctic-shell.tsx');
   assert.match(shell, /<nav className=\{`arctic-rail\$\{tourRail \? ' is-touring' : ''\}`\} aria-label="Main navigation"/);
   assert.match(shell, /className="arctic-dock" aria-label="Mobile navigation"/);

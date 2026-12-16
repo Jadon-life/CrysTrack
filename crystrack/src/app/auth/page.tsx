@@ -7,22 +7,24 @@ import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 import { GlassCard } from '@/components/shared/glass-card';
 import { Button } from '@/components/ui/button';
-import { Diamond, Mail, Lock, Eye, EyeOff, Loader2 } from 'lucide-react';
+import { Mail, Lock, Eye, EyeOff, Loader2 } from 'lucide-react';
+import { AuthBrand } from '@/components/auth/auth-brand';
 
 export default function AuthPage() {
   if (isRestrictedPreview()) return (
-    <div className="proto-hero p-8 text-center">
-      <div className="proto-hero__stream" aria-hidden="true" />
-      <div className="relative">
-        <span className="proto-pin">UI Prototype copy</span>
-        <h1 className="proto-hero-title mt-5" style={{ fontSize: 'clamp(2.4rem,9vw,3.6rem)' }}>Explore <span className="proto-serif">CrysTrack.</span></h1>
-        <p className="mx-auto my-4 max-w-sm text-sm leading-relaxed text-[var(--theme-text-muted)]">Synthetic read-only demo. No sign-in, signup or personal data is connected.</p>
-        <Link className="glass-button-primary inline-flex min-h-12 items-center px-7" href="/">Enter the demo</Link>
-      </div>
+    <div className="auth-page">
+      <AuthBrand />
+      <GlassCard padding="lg" className="auth-card auth-card--preview">
+        <span className="auth-kicker">PRIVATE PERSONAL WORKSPACE</span>
+        <h1 className="auth-title mt-3">Explore <span className="auth-title__serif">CrysTrack.</span></h1>
+        <p className="auth-subtitle mt-3">Synthetic read-only demo. No sign-in, signup or personal data is connected.</p>
+        <Link className="auth-submit auth-preview-link mt-6" href="/">Enter the demo</Link>
+      </GlassCard>
     </div>
   );
   return <LiveAuthPage />;
 }
+
 function LiveAuthPage() {
   const router = useRouter();
   const supabase = createClient();
@@ -106,105 +108,100 @@ function LiveAuthPage() {
   };
 
   return (
-    <div className="w-full">
-      <div className="flex justify-center mb-8">
-        <div className="flex h-16 w-16 items-center justify-center rounded-3xl border border-[rgba(169,228,247,.55)] bg-gradient-to-br from-[rgba(169,228,247,.3)] to-[rgba(77,182,214,.15)] shadow-[0_18px_44px_rgba(77,182,214,.35)]">
-          <Diamond className="w-8 h-8 text-[var(--arctic-200)]" />
-        </div>
-      </div>
-
-      <GlassCard padding="lg" className="w-full">
-        <div className="text-center mb-6">
-          <h1 className="text-3xl font-extrabold tracking-tight text-white">
-            {forgotPassword ? 'Reset your password' : isSignUp ? 'Create Account' : 'Welcome Back'}
+    <div className="auth-page">
+      <AuthBrand />
+      <GlassCard padding="lg" className="auth-card">
+        <div className="auth-card-heading">
+          <span className="auth-kicker">YOUR PERSONAL SPACE</span>
+          <h1 className="auth-title">
+            {forgotPassword ? 'Reset your password' : isSignUp ? 'Create your account' : 'Welcome back'}
           </h1>
-          <p className="text-sm text-[#4DB6D6] mt-1">
-            {forgotPassword ? 'We will email a recovery link if the address is registered.' : isSignUp ? 'Start tracking your progress' : 'Sign in to continue'}
+          <p className="auth-subtitle">
+            {forgotPassword ? 'We will email a recovery link if the address is registered.' : isSignUp ? 'Start tracking your progress.' : 'Sign in to continue.'}
           </p>
         </div>
 
-        {error && (
-          <div role="alert" className="mb-4 p-3 rounded-lg bg-[#1E7EA0]/10 border border-[#1E7EA0]/20 text-[#4DB6D6] text-sm">
-            {error}
-          </div>
-        )}
-        {message && (
-          <div role="status" className="mb-4 p-3 rounded-lg bg-[#1E7EA0]/10 border border-[#1E7EA0]/20 text-[#4DB6D6] text-sm">
-            {message}
-          </div>
-        )}
+        {error && <div role="alert" className="auth-alert auth-alert--error">{error}</div>}
+        {message && <div role="status" className="auth-alert auth-alert--success">{message}</div>}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label htmlFor="crys-auth-email" className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Email</label>
-            <div className="relative">
-              <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#1E7EA0]" />
+        <form onSubmit={handleSubmit} className="auth-form">
+          <div className="auth-field">
+            <label htmlFor="crys-auth-email" className="auth-label">Email address</label>
+            <div className="auth-input-wrap">
+              <Mail className="auth-input-icon" aria-hidden="true" />
               <input
                 id="crys-auth-email"
                 type="email"
                 autoComplete="email"
+                autoCapitalize="none"
+                spellCheck={false}
                 maxLength={254}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
-                className="w-full bg-white/5 border border-white/10 rounded-lg pl-10 pr-4 py-2.5 text-sm text-white placeholder:text-[#104E6F] focus:outline-none focus:border-[#1E7EA0]/50 transition-colors"
+                className="auth-input auth-input--with-icon"
                 required
               />
             </div>
           </div>
 
-          {!forgotPassword && <div>
-            <label htmlFor="crys-auth-password" className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Password</label>
-            <div className="relative">
-              <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#1E7EA0]" />
+          {!forgotPassword && <div className="auth-field">
+            <label htmlFor="crys-auth-password" className="auth-label">Password</label>
+            <div className="auth-input-wrap">
+              <Lock className="auth-input-icon" aria-hidden="true" />
               <input
                 id="crys-auth-password"
                 type={showPassword ? 'text' : 'password'}
                 autoComplete={isSignUp ? 'new-password' : 'current-password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full bg-white/5 border border-white/10 rounded-lg pl-10 pr-10 py-2.5 text-sm text-white placeholder:text-[#104E6F] focus:outline-none focus:border-[#1E7EA0]/50 transition-colors"
+                placeholder="Enter your password"
+                className="auth-input auth-input--with-icon auth-input--with-action"
                 required
                 minLength={6}
+                maxLength={128}
               />
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#1E7EA0] hover:text-[#A9E4F7]"
+                className="auth-password-toggle"
               >
-                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </div>
           </div>}
+
           {!forgotPassword && !isSignUp && (
-            <button type="button" disabled={loading} onClick={() => { setForgotPassword(true); setError(''); setMessage(''); }}
-              className="text-sm font-medium text-[var(--theme-primary)] underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
-              Forgot password?
-            </button>
+            <div className="auth-forgot-row">
+              <button type="button" disabled={loading} onClick={() => { setForgotPassword(true); setError(''); setMessage(''); }}
+                className="auth-text-link">
+                Forgot password?
+              </button>
+            </div>
           )}
-          <Button type="submit" variant="primary" className="w-full" disabled={loading}>
-            {loading ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
-            {loading ? 'Please wait...' : forgotPassword ? 'Send recovery link' : isSignUp ? 'Create Account' : 'Sign In'}
+
+          <Button type="submit" variant="primary" className="auth-submit w-full" disabled={loading}>
+            {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+            {loading ? 'Please wait...' : forgotPassword ? 'Send recovery link' : isSignUp ? 'Create account' : 'Sign in'}
           </Button>
         </form>
 
-        <div className="mt-6 text-center">
+        <div className="auth-card-footer">
           {isSignUp && !forgotPassword && email.trim() && (
             <button type="button" disabled={loading} onClick={() => void resendConfirmation()}
-              className="mb-3 block w-full text-sm font-medium text-[var(--theme-primary)] underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-offset-2 focus-visible:outline-white">
+              className="auth-text-link auth-resend">
               Resend confirmation email
             </button>
           )}
           <button type="button"
             onClick={() => { if (forgotPassword) setForgotPassword(false); else setIsSignUp(!isSignUp); setError(''); setMessage(''); }}
-            className="text-sm text-[#4DB6D6] hover:text-[#A9E4F7] transition-colors"
-          >
-            {forgotPassword ? 'Back to sign in' : isSignUp ? 'Already have an account? Sign in' : "Don't have an account? Sign up"}
+            className="auth-switch">
+            {forgotPassword ? 'Back to sign in' : isSignUp ? 'Already have an account? Sign in' : "New to CrysTrack? Create an account"}
           </button>
         </div>
       </GlassCard>
+      <p className="auth-footnote">Your space. Your pace. Your data.</p>
     </div>
   );
 }

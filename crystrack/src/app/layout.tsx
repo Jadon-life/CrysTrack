@@ -11,6 +11,7 @@ import './text-visibility.css';
 import './prototype-redesign.css';
 import './arctic-v2.css';
 import './dump-review.css';
+import './auth-arctic.css';
 import { ThemeProvider } from '@/components/layout/theme-provider';
 import { AuthProvider } from '@/components/layout/auth-provider';
 import { AppLayout } from '@/components/layout/app-layout';

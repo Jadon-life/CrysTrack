@@ -1,21 +1,39 @@
 'use client';
 
 import React from 'react';
+import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
 import { ArcticShell } from './arctic-shell';
-import { EnvironmentBackground } from './environment-background';
 import { useTheme } from './theme-provider';
 import { isRestrictedPreview } from '@/lib/preview/mode';
 import { useAuth } from './auth-provider';
 import { SyncIndicator } from '@/components/offline/sync-indicator';
 import { ScrollFx } from '@/components/prototype/scroll-fx';
 
+function AuthEnvironment({ children }: { children: React.ReactNode }) {
+  return (
+    <main className="auth-environment">
+      <Image
+        src="/arctic/forest.webp"
+        alt=""
+        fill
+        priority
+        unoptimized
+        sizes="100vw"
+        className="auth-environment__image"
+      />
+      <div className="auth-environment__shade" aria-hidden="true" />
+      <div className="auth-environment__content">{children}</div>
+    </main>
+  );
+}
+
 export function AppLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const isAuthPage = pathname === '/auth' || pathname === '/auth/reset-password';
-  const { theme, requestLocation } = useTheme();
+  const { requestLocation } = useTheme();
   const { user, loading } = useAuth();
 
   React.useEffect(() => {
@@ -53,17 +71,19 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   }, [user, isAuthPage, requestLocation]);
 
   if (loading) {
-    return <div className="min-h-screen flex items-center justify-center bg-[#0B2A3D]"><Loader2 className="w-8 h-8 text-[#4DB6D6] animate-spin" /></div>;
+    if (isAuthPage) {
+      return (
+        <AuthEnvironment>
+          <div className="auth-loading" role="status" aria-label="Loading account">
+            <Loader2 className="h-7 w-7 animate-spin" />
+          </div>
+        </AuthEnvironment>
+      );
+    }
+    return <div className="min-h-screen flex items-center justify-center bg-[#0b181e] text-[#7895a4]"><Loader2 className="w-8 h-8 animate-spin" /></div>;
   }
 
-  if (isAuthPage) {
-    return (
-      <div className="relative min-h-screen flex items-center justify-center" style={{ background: theme.background }}>
-        <EnvironmentBackground />
-        <div className="relative z-10 w-full max-w-md px-4">{children}</div>
-      </div>
-    );
-  }
+  if (isAuthPage) return <AuthEnvironment>{children}</AuthEnvironment>;
 
   if (!user) return null;
 

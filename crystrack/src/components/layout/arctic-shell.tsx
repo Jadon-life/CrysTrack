@@ -121,7 +121,7 @@ export function ArcticShell({ children }: { children: React.ReactNode }) {
                   const active = navItemIsActive(pathname, item);
                   return (
                     <Dialog.Close asChild key={item.href}>
-                      <Link href={item.href} aria-current={active ? 'page' : undefined} className={`flex min-h-14 items-center gap-3 rounded-2xl border border-white/10 px-4 text-sm${active ? ' bg-[var(--accent)] text-[var(--accent-ink)]' : ''}`}>
+                      <Link href={item.href} aria-current={active ? 'page' : undefined} className={`flex min-h-14 items-center gap-3 rounded-2xl border border-white/10 px-4 text-sm${active ? ' bg-[var(--selection)] text-[var(--selection-ink)]' : ''}`}>
                         <NavIcon item={item} active={active} size={20} />{item.label}
                       </Link>
                     </Dialog.Close>
