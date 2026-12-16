@@ -18,9 +18,9 @@ const schema = z
     correctedType: z.enum(['task', 'assignment', 'expense', 'income', 'goal', 'note', 'bill', 'budget', 'expected', 'debt']).optional(),
     counterparty: z.string().trim().min(1).max(255).optional(),
     title: z.string().trim().min(1).max(255).optional(),
-    amount: z.number().positive().max(100_000_000).optional(),
+    amount: z.number().positive().max(100_000_000).nullable().optional(),
     courseCode: z.string().trim().min(1).max(20).optional(),
-    eventDate: z.string().date().optional(),
+    eventDate: z.string().date().nullable().optional(),
     dateCertainty: z.enum(['confirmed', 'tentative', 'unknown']).optional(),
     category: z.string().trim().min(1).max(80).optional(),
     frequency: z.enum(['one_off', 'daily', 'weekly', 'monthly', 'quarterly', 'yearly', 'irregular']).optional(),
@@ -85,7 +85,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
   const finalType = recordingFirmDate ? 'assignment' : parsed.data.correctedType ?? item.proposed_type;
   const title = parsed.data.title ?? item.title;
-  const amount = parsed.data.amount ?? (item.amount != null ? Number(item.amount) : null);
+  const amount = parsed.data.amount !== undefined ? parsed.data.amount : (item.amount != null ? Number(item.amount) : null);
   // Corrected fields win for filing too, not only for the training record.
   const proposedSnapshot = {
     rawSegment: item.raw_segment, type: item.proposed_type, title: item.title,
@@ -100,8 +100,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     question: item.extracted?.question ?? null,
   };
   item.course_code = parsed.data.courseCode ?? item.course_code;
-  item.event_date = parsed.data.eventDate ?? item.event_date;
-  item.date_certainty = parsed.data.dateCertainty ?? item.date_certainty;
+  item.event_date = parsed.data.eventDate !== undefined ? parsed.data.eventDate : item.event_date;
+  item.date_certainty = item.event_date ? (parsed.data.dateCertainty ?? item.date_certainty) : 'unknown';
   item.extracted = {
     ...(item.extracted ?? {}),
     ...(parsed.data.category ? { category: parsed.data.category } : {}),
@@ -117,6 +117,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   let createdRecordType: string | null = null;
   let createdRecordId: string | null = null;
   let note: string | null = null;
+
+  // The Wealth ledger stores NGN, not a mixture of currencies. Never file
+  // an extracted foreign-currency amount as though it were naira.
+  const moneyFiling = ['expense', 'income', 'bill', 'budget', 'expected', 'debt'].includes(finalType)
+    || (finalType === 'goal' && item.extracted?.category === 'savings');
+  if (moneyFiling && item.currency && item.currency !== 'NGN') {
+    return NextResponse.json({ error: 'This amount is in a foreign currency. Keep it waiting and use the Wealth currency-aware entry flow; it cannot be safely filed as naira.' }, { status: 400, ...noStore });
+  }
+  if (moneyFiling && (amount == null || !Number.isFinite(amount) || amount <= 0)) {
+    return NextResponse.json({ error: 'Add a valid positive amount before confirming money.' }, { status: 400, ...noStore });
+  }
 
   if (finalType === 'expense' || finalType === 'income') {
     if (!amount) return NextResponse.json({ error: 'Add the amount before confirming money.' }, { status: 400 });
@@ -263,14 +274,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       );
       if (scheduleError) return NextResponse.json({ error: 'Task created but its repeat schedule was not saved. Try again.' }, { status: 503, ...noStore });
       note = frequency === 'daily' ? 'Scheduled every day.' : 'Scheduled weekly on the day you named.';
-    } else if (item.event_date) {
+    } else if (item.event_date && item.date_certainty === 'confirmed') {
       // Dated one-off: bounded schedule + occurrence on that date so it
       // surfaces on Today/calendar that day only, not every week.
       const eventWeekday = new Date(`${item.event_date}T12:00:00Z`).getUTCDay();
-      await supabase.from('task_schedules').upsert(
+      const { error: scheduleError } = await supabase.from('task_schedules').upsert(
         { id: item.id, task_id: item.id, weekday: eventWeekday, start_date: `${item.event_date}T12:00:00Z`, end_date: `${item.event_date}T12:00:00Z` },
         { onConflict: 'id', ignoreDuplicates: true },
       );
+      if (scheduleError) return NextResponse.json({ error: 'Task created but its date was not scheduled. Try again.' }, { status: 503, ...noStore });
       const { error: occError } = await supabase.from('task_occurrences').upsert(
         { id: item.id, task_id: item.id, date: `${item.event_date}T12:00:00Z`, status: 'pending' },
         { onConflict: 'id', ignoreDuplicates: true },
@@ -278,6 +290,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       if (occError) return NextResponse.json({ error: 'Task created but its date was not scheduled. Try again.' }, { status: 503, ...noStore });
       note = `Scheduled for ${item.event_date}.`;
     }
+    if (item.event_date && item.date_certainty !== 'confirmed' && !note) note = 'Filed as a task without a firm scheduled day. Your tentative date stays in the dump history.';
     if (frequency && !scheduleDays && !note) note = `Filed as a task — ${frequency} repeat kept on the task.`;
     createdRecordType = 'task';
     createdRecordId = item.id;
