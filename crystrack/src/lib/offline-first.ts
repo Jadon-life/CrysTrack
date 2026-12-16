@@ -125,6 +125,9 @@ export function isCacheableRead(url: string): boolean {
   if (!path.startsWith('/api/')) return false;
   if (path.startsWith('/api/auth') || path === '/api/health') return false;
   if (path.startsWith('/api/ai')) return false;
+  // Review proposals are actionable and can be cancelled in another session.
+  // Never re-offer a dismissed item from a stale offline read cache.
+  if (path === '/api/dumps') return false;
   if (path.startsWith('/api/push') || path.startsWith('/api/telegram')) return false;
   // WhatsApp digest/listener-token metadata and CSV export/context are
   // no-store endpoints: never persist them in the device read cache.
