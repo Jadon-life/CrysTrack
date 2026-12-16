@@ -30,7 +30,8 @@ export async function GET(request: Request) {
     .order('created_at', { ascending: false })
     .order('id', { ascending: false });
 
-  if (type) query = query.eq('entity_type', type);
+  if (type === 'study') query = query.in('entity_type', ['assignment', 'attendance']);
+  else if (type) query = query.eq('entity_type', type);
   if (status) query = query.eq('metadata_json->>status', status);
   if (search) query = query.ilike('metadata_json->>title', '%' + search.replace(/[\\%_*]/g, '\\$&') + '%');
 

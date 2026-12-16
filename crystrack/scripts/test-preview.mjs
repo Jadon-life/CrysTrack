@@ -235,11 +235,30 @@ try {
     await page.locator('.panorama .class-pin').first().waitFor({state:'visible'});
     await page.locator('.today-head .day-context').getByText('2 classes',{exact:true}).waitFor({state:'visible'});
     await page.locator('.overview-panel .balance-value').first().waitFor({state:'visible'});
+    const gauge=page.locator('.rhythm-panel .gauge-wrap');
+    await gauge.waitFor({state:'visible'});
+    assert.equal(await gauge.locator('.gauge-ticks line').count(),25,'Approved gauge tick marks');
+    const g=await gauge.evaluate(el=>{const r=el.getBoundingClientRect(),n=el.querySelector('.gauge-number').getBoundingClientRect();return{w:r.width,h:r.height,x:n.x+n.width/2-r.x,y:n.y-r.y,n:n.height};});
+    assert.ok(Math.abs(g.x-g.w/2)<1&&Math.abs(g.y-(g.h/2-g.n*.22))<1,'Percentage is centered at approved vertical offset');
+    assert.equal(await page.locator('.week-panel .chart-grid span').count(),3,'Chart scale/gridlines');
+    assert.equal(await page.locator('.week-panel .bar-column').count(),7,'Seven weekly bars');
+    assert.equal(await page.locator('.week-panel .bar-column[aria-pressed=true]').count(),1,'Selected weekday and tooltip');
+    assert.equal(await page.locator('.week-panel .bar-column.selected .bar-tooltip').count(),1);
+
    }
    if(name==='history'){await page.locator('.arctic-history-toolbar').waitFor({state:'visible'});await page.locator('.history-timeline').waitFor({state:'visible'});}
    if(name==='assignments') await page.locator('.assignment-horizon').waitFor({state:'visible'});
    if(name==='goals'){await page.locator('.arctic-goal-summary').waitFor({state:'visible'});await page.getByRole('heading',{name:'Savings, with purpose'}).waitFor({state:'visible'});}
-   if(name==='calendar') await page.locator('.arctic-calendar-grid').waitFor({state:'visible'});
+   if(name==='calendar'){
+    await page.locator('[data-calendar-state="ready"] .arctic-calendar-grid').waitFor({state:'visible'});
+    assert.equal(await page.locator('.calendar-grid .calendar-day').count(),42,'Approved month grid always has six rows');
+    assert.equal(await page.locator('.arctic-agenda-panel details').count(),0,'Agenda is flat, not legacy accordion');
+    await page.locator('.agenda-class .agenda-time strong').first().waitFor({state:'visible'});
+    await page.locator('.agenda-class .agenda-copy h3').first().waitFor({state:'visible'});
+    const dot=page.locator('.calendar-dots i').first();
+    const geometry=await dot.evaluate(el=>({w:el.getBoundingClientRect().width,h:el.getBoundingClientRect().height,r:getComputedStyle(el).borderRadius}));
+    assert.ok(Math.abs(geometry.w-4)<.5&&Math.abs(geometry.h-4)<.5&&geometry.r==='50%','Calendar uses circular 4px dots');
+   }
    if(name==='wealth') await page.locator('.arctic-balance-panel').waitFor({state:'visible'});
    // History can keep a connection open. Capture after the rendered UI, fonts and images are ready instead of requiring network silence.
    await page.waitForLoadState('domcontentloaded');
@@ -268,6 +287,9 @@ try {
    assert.ok(metrics.document.width<=viewport.width+1,name+' has horizontal overflow at '+viewport.width);
    const filename=name+'-'+viewport.width+'x'+viewport.height+'.png';
    await page.screenshot({path:path.join(visualDir,filename),fullPage:false,animations:'disabled'});
+   if([1440,390].includes(viewport.width)){
+    await page.screenshot({path:path.join(visualDir,name+'-full-'+viewport.width+'x'+viewport.height+'.png'),fullPage:true,animations:'disabled'});
+   }
    measurements.push({name,route,filename,...metrics});
    console.log('Visual evidence: '+filename+'; document width '+metrics.document.width);
    if(name==='today' && [1440,390].includes(viewport.width)){

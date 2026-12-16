@@ -6,6 +6,8 @@ import {
   Check,
   Loader2,
   RotateCcw,
+  ChevronRight,
+  Leaf,
 } from 'lucide-react';
 import { useAuth } from '@/components/layout/auth-provider';
 import { useTheme } from '@/components/layout/theme-provider';
@@ -262,10 +264,12 @@ export default function DashboardPage() {
     if (task) void changeTask(task, undoAction.action, true, undoAction.dateKey);
   };
 
-  const todayTasks = useMemo(
-    () => tasks.filter((task) => task.scheduled_today),
-    [tasks],
-  );
+  // The approved next-move card includes the upcoming task as well as today's work.
+  // Only the authoritative current occurrence can be completed from this card.
+  const todayTasks = useMemo(() => [...tasks].sort((a,b) =>
+    Number(a.today_status==='completed')-Number(b.today_status==='completed') ||
+    Number(!a.scheduled_today)-Number(!b.scheduled_today)
+  ), [tasks]);
   const progress = summarizeToday(tasks);
   const completedTasks = progress.completed;
   const dueGoals = dayContext
@@ -292,7 +296,7 @@ export default function DashboardPage() {
       + assignments.filter((item) => item.deadline && dayInTimezone(dayContext?.timezone || 'UTC', new Date(item.deadline)).dateKey === key).length;
     return { key, label: ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][i], count, today: dayContext?.dateKey === key };
   });
-  const nextAssignment = upcomingAssignments[0];
+  const weekMax = Math.max(1, ...loadDays.map(d=>d.count));
 
   if (loading) {
     return (
@@ -379,8 +383,8 @@ export default function DashboardPage() {
         </section>
 
         <div className="today-lower">
-          <section className="panel" aria-label="Your next move">
-            <div className="flex items-start justify-between"><div><h2>Your next move</h2><p className="sub">Small things, a little lighter.</p></div><Link href="/tasks" aria-label="Open Tasks" className="text-lg" style={{color:'var(--muted)'}}>›</Link></div>
+          <section className="panel next-tasks" aria-label="Your next move">
+            <div className="flex items-start justify-between"><div><h2>Your next move</h2><p className="sub">Small things, a little lighter.</p></div><Link href="/tasks" aria-label="Open Tasks" className="arctic-quiet-icon"><ChevronRight size={17}/></Link></div>
             <div className="mt-2">
               {todayTasks.slice(0, 3).map((task: any) => (
                 <div key={task.id} className="next-row">
@@ -393,53 +397,43 @@ export default function DashboardPage() {
                     <p className={`truncate text-sm ${task.today_status === 'completed' ? 'line-through opacity-60' : ''}`}>{task.title}</p>
                     <p className="text-xs" style={{color:'var(--muted)'}}>{task.today_status === 'completed' ? 'Complete' : task.today_status === 'skipped' ? 'Skipped today' : task.due_label || (task.scheduled_today ? 'Today' : 'Upcoming')}</p>
                   </div>
-                  {task.scheduled_today && task.today_status !== 'completed' && task.today_status !== 'missed' && (
-                    <button type="button" className="skip-btn" disabled={busyTaskId !== null}
-                      aria-label={task.today_status === 'skipped' ? `Undo skip for ${task.title}` : `Skip ${task.title} today`}
-                      onClick={() => void changeTask(task, 'skip')}>{task.today_status === 'skipped' ? 'Unskip' : 'Skip'}</button>
-                  )}
                 </div>
               ))}
               {taskLoadFailed ? <p role="alert" className="py-4 text-sm">Today's tasks could not be loaded.</p> : todayTasks.length === 0 && <p className="py-4 text-sm" style={{color:'var(--muted)'}}>Nothing scheduled today. Add a task when you are ready.</p>}
             </div>
-            <p className="mt-3 text-xs" style={{color:'var(--muted)'}}>One thing at a time is enough.</p>
+            <p className="focus-caption"><Leaf size={12} aria-hidden="true"/> One thing at a time is enough.</p>
             {undoAction && <button type="button" onClick={undoLastTaskAction} className="arctic-btn mt-3"><RotateCcw className="h-4 w-4" /> Undo {undoAction.title}</button>}
             {taskError && <p role="alert" className="mt-2 text-xs">{taskError}</p>}
           </section>
 
-          <section className="panel" aria-label="Your momentum">
+          <section className="panel rhythm-panel" aria-label="Your momentum">
             <h2>Your momentum</h2>
             <p className="sub">Tasks, assignments &amp; today&apos;s classes</p>
-            <div className="relative mx-auto mt-5 aspect-[240/166] max-w-[240px]" role="img" aria-label={`${momentumPct}% of commitments done`}>
-              <svg viewBox="0 0 240 166" className="h-full w-full" aria-hidden="true">
-                <path d="M54.1 170.3 A86 86 0 1 1 185.9 170.3" fill="none" stroke="var(--line)" strokeWidth="6" strokeDasharray="2 14" />
-                <path d="M62.5 163.2 A75 75 0 1 1 177.5 163.2" pathLength="100" fill="none" stroke="var(--surface-3)" strokeWidth="7" strokeLinecap="round" />
-                {momentumPct > 0 && <path d="M62.5 163.2 A75 75 0 1 1 177.5 163.2" pathLength="100" fill="none" stroke="var(--accent)" strokeWidth="7" strokeLinecap="round" strokeDasharray={`${momentumPct} 100`} />}
+            <div className="gauge-wrap" role="img" aria-label={`${momentumPct}% of commitments done`}>
+              <svg className="gauge-svg" viewBox="0 0 240 166" aria-hidden="true">
+                <g className="gauge-ticks">{Array.from({length:25},(_,i)=>{
+                  const a=(140+i*(260/24))*Math.PI/180,cx=120,cy=115,r1=86,r2=i%4?90:94;
+                  return <line key={i} x1={cx+r1*Math.cos(a)} y1={cy+r1*Math.sin(a)} x2={cx+r2*Math.cos(a)} y2={cy+r2*Math.sin(a)}/>;
+                })}</g>
+                <path className="gauge-track" d="M62.5 163.2 A75 75 0 1 1 177.5 163.2"/>
+                {momentumPct>0&&<path className="gauge-fill" d="M62.5 163.2 A75 75 0 1 1 177.5 163.2" pathLength="100" strokeDasharray="100" strokeDashoffset={100-momentumPct}/>}
               </svg>
-              <div className="absolute inset-0 grid place-items-center text-center">
-                <div><p className="text-4xl font-medium tabular-nums">{momentumPct}<span className="text-base" style={{color:'var(--muted)'}}>%</span></p>
-                <p className="mt-1 text-xs" style={{color:'var(--muted)'}}>{commitmentsDone} of {commitments} commitments done</p></div>
-              </div>
+              <div className="gauge-number"><strong>{momentumPct}<small>%</small></strong><span>{commitmentsDone} of {commitments} commitments done</span></div>
             </div>
-            <p className="mt-3 text-center text-xs" style={{color:'var(--muted)'}}>• One step at a time</p>
-            <p className="mt-3 text-xs" style={{color:'var(--muted)'}}>{dueGoals.length} goal check-ins due{classCtx ? ` · ${classCtx.attendedCount} of ${classCtx.classes.length} classes attended` : ''}</p>
+            <div className="gauge-caption"><span className={`arctic-quiet-status${momentumPct>=60?' is-good':''}`}><i aria-hidden="true"/>{momentumPct>=60?'On track':'One step at a time'}</span></div>
           </section>
 
-          <section className="panel" aria-label="This week">
-            <div className="flex items-start justify-between"><div><h2>This week</h2><p className="sub">Classes, tasks &amp; due dates</p></div><Link href="/calendar" aria-label="Open Calendar" className="text-lg" style={{color:'var(--muted)'}}>›</Link></div>
-            <div className="bar-chart" role="group" aria-label="Choose a day to see commitments">
-              {loadDays.map(d => (
-                <button key={d.label} type="button" className="col" aria-pressed={activeWeekDay === d}
-                  aria-label={`${d.label}, ${d.count} items`} onClick={() => setWeekSelection(d.key)}>
-                  {activeWeekDay === d && <span className="bar-callout" aria-hidden="true">{d.label} · {d.count}</span>}
-                  <span className={`bar${activeWeekDay === d ? ' today' : ''}`} style={{height:`${Math.max(6, d.count / Math.max(1, ...loadDays.map(x => x.count)) * 88)}px`}} />
-                  <span className="lab" aria-hidden="true">{d.label}</span>
-                </button>
-              ))}
-            </div>
-            <div className="mt-3 space-y-1 text-sm">
-              {upcomingAssignments.slice(0, 2).map((a: any) => <p key={a.id} className="truncate">{a.title}</p>)}
-              {nextAssignment == null && <p style={{color:'var(--muted)'}}>Nothing due soon.</p>}
+          <section className="panel week-panel" aria-label="This week">
+            <div className="flex items-start justify-between"><div><h2>This week</h2><p className="sub">Classes, tasks &amp; due dates</p></div><Link href="/calendar" aria-label="Open Calendar" className="arctic-quiet-icon"><ChevronRight size={17}/></Link></div>
+            <div className="bar-chart" data-kind="count" aria-label="Items by day">
+              <div className="chart-grid" aria-hidden="true"><span>{weekMax}</span><span>{Math.round(weekMax/2)}</span><span>0</span></div>
+              <div className="chart-bars" role="group" aria-label="Choose a day to see commitments">
+                {loadDays.map(d=><button key={d.key} type="button" className={`bar-column${activeWeekDay===d?' selected':''}`} aria-label={`${d.label}: ${d.count} items`} aria-pressed={activeWeekDay===d} onClick={()=>setWeekSelection(d.key)}>
+                  <span className="bar-tooltip">{d.label} · {d.count} items</span>
+                  <span className="bar-track"><i style={{height:`${d.count>0?Math.max(3,d.count/weekMax*100):0}%`}}/></span>
+                  <span className="bar-label">{d.label}</span>
+                </button>)}
+              </div>
             </div>
           </section>
         </div>

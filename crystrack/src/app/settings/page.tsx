@@ -333,17 +333,19 @@ export default function SettingsPage() {
           <div><p className="text-[15px] font-medium">Class reminders</p><p className="sub">A quiet nudge before class.</p></div>
           <button type="button" role="switch" aria-checked={!prefs.dnd_enabled} aria-label="Class reminders"
             onClick={() => setPrefs((c: any) => ({ ...c, dnd_enabled: !c.dnd_enabled }))}
-            className="relative h-8 w-14 shrink-0 rounded-full transition-colors" style={{background: prefs.dnd_enabled ? 'var(--surface-3)' : 'var(--accent)'}}>
-            <span className="absolute top-1 h-6 w-6 rounded-full bg-white transition-all" style={{left: prefs.dnd_enabled ? 4 : 24}} />
+            className={'settings-switch'+(!prefs.dnd_enabled?' is-on':'')}>
+            <span/>
           </button>
         </div>
         )}
+        {!isRestrictedPreview()&&<div className="setting-line"><div><h3>Class reminders</h3><p className="sub">A quiet nudge before class.</p></div><button type="button" className="arctic-quiet-button" onClick={()=>setActive('reminders')}>Manage</button></div>}
         <div className="flex items-center justify-between gap-3 border-t py-3" style={{borderColor:'var(--line)'}}>
           <div><p className="text-[15px] font-medium">Deadline alerts</p><p className="sub">Before an assignment is due.</p></div>
           <button type="button" className="arctic-btn" onClick={() => setActive('reminders')}>Manage</button>
         </div>
         <div className="setting-line"><div><h3>WhatsApp digest</h3><p className="sub">Your class-group summaries in History.</p></div><Link href="/history" className="arctic-btn">Open</Link></div>
         <div className="setting-line"><div><h3>Telegram bot</h3><p className="sub">Connect your class updates.</p></div><button type="button" className="arctic-btn" onClick={()=>setActive('reminders')}>Manage</button></div>
+        {isRestrictedPreview()&&<p className="sub rhythm-note">These are demo preferences. This view does not send notifications or connect to messaging accounts.</p>}
       </section>
 
       <section className="panel arctic-motion-settings" aria-label="Movement & space">

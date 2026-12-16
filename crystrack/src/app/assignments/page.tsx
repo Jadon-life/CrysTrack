@@ -120,6 +120,7 @@ export default function AssignmentsPage() {
   }, []);
   useEffect(() => {
     if (searchParams.get('create') === 'assignment') queueMicrotask(() => setEditor('new'));
+    if (searchParams.get('view') === 'watchlist') queueMicrotask(()=>{setWatchlistOpen(true);setSelectedDay(null);});
   }, [searchParams]);
   const change = (key: string, value: string) => {
     setError('');
@@ -258,6 +259,7 @@ export default function AssignmentsPage() {
           <div className="assignment-deadline-counts">
             <p>{dueCount !== undefined && <><strong>{dueCount}</strong> due in the next seven days</>}</p>
             <p>{watchCount !== null && <><strong>{watchCount}</strong> on Watchlist</>}</p>
+            {data&&data.week.length>0&&<p className="assignment-week-range">{deadlineDay(data.week[0].day+'T12:00:00Z','UTC')} – {deadlineDay(data.week[data.week.length-1].day+'T12:00:00Z','UTC')}</p>}
           </div>
         </div>
         <div className="assignment-week">
@@ -286,13 +288,13 @@ export default function AssignmentsPage() {
       <div className={`assignment-board${showWatchlist && !watchlistOpen ? ' has-watchlist' : ''}`}>
       {showWatchlist && <GlassCard padding="md" className="assignment-watchlist">
         <h2 className="text-base font-semibold">Watchlist</h2>
-        <p className="sub">Waiting for a firm date.</p>
+        <p className="sub">Waiting for the class group to be specific.</p>
         {watchlistError ? <p role="alert">The Watchlist could not be loaded.</p>
           : watchlist === null ? <p role="status">Loading Watchlist…</p>
           : watchlist.length ? <ul className="mt-3 space-y-3">{watchlist.map(item => <li key={item.id} className="border-t border-white/15 pt-3">
             {item.course_code && <p className="proto-eyebrow">{item.course_code}</p>}
             <h3 className="text-base">{item.title}</h3>
-            <p className="sub mb-2">Waiting for an exact day.</p>
+            <p className="sub mb-2">Waiting for an exact day. Nothing has been added to your calendar.</p>
             {firmDate?.id === item.id ? <form className="flex flex-wrap items-end gap-2" onSubmit={saveFirmDate}>
               <label className="text-xs">Firm date<input className={`${filterClass} block`} type="date" required value={firmDate.date}
                 onChange={event => setFirmDate({ id: item.id, date: event.target.value })} /></label>
@@ -304,7 +306,7 @@ export default function AssignmentsPage() {
           : <p className="mt-3">Nothing on the Watchlist.</p>}
       </GlassCard>}
       {!watchlistOpen && <div className="assignment-due-list">
-      <h2 className="text-lg font-medium">{selectedDay ? deadlineDay(selectedDay + 'T12:00:00Z', 'UTC') : filters.state === 'completed' ? 'Submitted' : 'Due dates'}</h2>
+      <h2 className="text-lg font-medium">{selectedDay ? deadlineDay(selectedDay + 'T12:00:00Z', 'UTC') : filters.state === 'completed' ? 'Submitted' : 'Due dates'}</h2><p className="sub">{filters.state==='completed'?'Your submitted work.':'The dates you actually know.'}</p>
       {!watchlistOpen && loading && (
         <p role="status" className="flex justify-center gap-2 py-4 text-sm text-white">
           <Loader2 className="h-5 w-5 animate-spin" />

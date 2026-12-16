@@ -54,8 +54,8 @@ function SavingsPurpose(){
   useEffect(()=>{let active=true;void fetcher('/api/wealth',{cache:'no-store'}).then(raw=>reportSchema.parse(raw)).then(report=>{if(active)setTargets(report.targets);}).catch(()=>{if(active)setTargets(null);});return()=>{active=false;};},[]);
   return <section className="panel" aria-label="Savings, with purpose"><div className="flex items-start justify-between gap-3"><div><h2>Savings, with purpose</h2><p className="sub">Small amounts add up.</p></div><Link href="/finance?create=savings-goal#savings-goals" className="arctic-btn">New goal</Link></div>
   {targets===null?<p className="sub mt-4">Savings are not available yet.</p>:targets.length?targets.map(target=>{
-    const pct=Math.max(0,Math.min(100,Number(target.current_amount)/Number(target.target_amount)*100));
-    return <div key={target.id} className="arctic-purpose-row"><div className="flex justify-between gap-3"><h3>{target.title}</h3><MoneyAmount amount={target.current_amount} currency={currency} rate={rate?.usdNgn} inspect={false}/></div><div className="progress" role="progressbar" aria-label={target.title+' saved'} aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}><i style={{width:pct+'%'}}/></div><div className="flex justify-between gap-3 items-center sub"><span>of <MoneyAmount amount={target.target_amount} currency={currency} rate={rate?.usdNgn} inspect={false}/></span><span>{Math.round(pct)}%</span><Link href={'/finance?save='+encodeURIComponent(target.id)+'#savings-goals'} className="arctic-btn" aria-label={'Save toward '+target.title}>+</Link></div></div>;
+    const pct=Number(target.target_amount)>0?Math.max(0,Math.min(100,Number(target.current_amount)/Number(target.target_amount)*100)):0;
+    return <div key={target.id} className="arctic-purpose-row"><div className="flex justify-between gap-3"><h3>{target.title}</h3><MoneyAmount amount={target.current_amount} currency={currency} rate={rate?.usdNgn} inspect={false}/></div><div className="progress" role="progressbar" aria-label={target.title+' saved'} aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}><i style={{width:pct+'%'}}/></div><div className="flex justify-between gap-3 items-center sub"><span>of <MoneyAmount amount={target.target_amount} currency={currency} rate={rate?.usdNgn} inspect={false}/></span><span>{Math.round(pct)}%</span><Link href={'/finance?save='+encodeURIComponent(target.id)+'#savings-goals'} className="arctic-quiet-icon" aria-label={'Save toward '+target.title}>+</Link></div></div>;
   }):<p className="sub mt-4">Create a savings goal to start.</p>}</section>;
 }
 export default function GoalsPage() {
@@ -226,14 +226,14 @@ export default function GoalsPage() {
         <h1>Goals, checked in.</h1>
         <p>Build the habits you want to keep, one small check-in at a time.</p>
       </header>
-      <div className="arctic-screen-toolbar"><p className="sub">{goals.filter(goal=>checkInState(goal).completed).length} checked in today</p><button type="button" className="arctic-btn" onClick={()=>setShowCreate(true)}><Plus className="w-4 h-4"/>New goal</button></div>
+      <div className="arctic-screen-toolbar"><div><p className="sub">{goals.filter(goal=>checkInState(goal).completed).length} checked in today</p>{weekContext&&<p className="sub">{new Date(weekContext.day+'T12:00:00Z').toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'})}</p>}</div><button type="button" className="arctic-btn" onClick={()=>setShowCreate(true)}><Plus className="w-4 h-4"/>New goal</button></div>
 
       {error && <div className="rounded-xl border border-[#1E7EA0]/20 bg-[#1E7EA0]/10 px-4 py-3 text-sm text-[#A9E4F7]">{error}</div>}
       {!loading && weekly && weekly.rows.length > 0 && (
         <section className="panel arctic-goal-summary" aria-label="Weekly check-ins">
           <div className="goal-summary-top">
-            <div><span className="proto-eyebrow">Showing up counts</span><div className="goal-lead-number"><strong>{weekly.completed}</strong><span> / {weekly.scheduled}</span></div><p className="sub">{weekly.completed} of {weekly.scheduled} scheduled check-ins complete</p></div>
-            <div className="goal-summary-copy"><h2>Small steps.<br/><em>Steady progress.</em></h2><p className="sub mt-3">{weekly.rows.filter(row=>row.segments.some(slot=>slot.scheduled)&&row.segments.every(slot=>!slot.scheduled||slot.completed)).length} / {weekly.rows.filter(row=>row.segments.some(slot=>slot.scheduled)).length} weekly goals complete</p></div>
+            <div className="goal-summary-primary"><span className="proto-eyebrow">Showing up counts</span><div className="goal-lead-number"><strong>{weekly.completed}</strong><span> / {weekly.scheduled}</span></div><p className="sub">{weekly.completed} of {weekly.scheduled} planned check-ins this week.</p><p className="goal-weekrange sub">{[weekly.rows[0]?.segments[0]?.date,weekly.rows[0]?.segments[6]?.date].filter(Boolean).map(day=>new Date(day+'T12:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'})).join(' – ')}</p></div>
+            <div className="goal-summary-copy"><h2>Small steps.<br/><em>Steady progress.</em></h2><div className="goal-summary-stat"><strong>{weekly.rows.filter(row=>row.segments.some(slot=>slot.scheduled)&&row.segments.every(slot=>!slot.scheduled||slot.completed)).length}<span> / {weekly.rows.filter(row=>row.segments.some(slot=>slot.scheduled)).length}</span></strong><span className="sub">weekly goals complete</span></div></div>
           </div>
         </section>
       )}
@@ -245,14 +245,14 @@ export default function GoalsPage() {
           {goals.map(goal=>{
             const state=checkInState(goal),overdue=goalIsOverdue(goal),percent=goalPercent(goal);
             const slots=weekly?.rows.find(row=>row.goal.id===goal.id)?.segments;
-            const done=slots?.filter(slot=>slot.completed).length,planned=slots?.filter(slot=>slot.scheduled).length;
+            const done=slots?.filter(slot=>slot.completed).length??0,planned=slots?.filter(slot=>slot.scheduled).length??0;
             return <article key={goal.id} id={'goal-'+goal.id} className="arctic-habit-row">
-              <div className="habit-main min-w-0"><div className="flex justify-between gap-2"><h3>{goal.title}</h3><span className="sub capitalize">{goal.checkin_config?.frequency||'Weekly'}</span></div>
-                {slots&&<div className="goal-segments grid grid-cols-7 gap-1.5 my-3" role="list" aria-label={goal.title+' weekly check-ins'}>{slots.map(slot=><span key={slot.date} role="listitem" aria-label={slot.date+': '+(slot.completed?'complete':slot.scheduled?'planned':'not scheduled')} className={cn('h-2 rounded-full',slot.completed?'bg-[var(--accent)]':slot.scheduled?'bg-white/25':'bg-white/5')}/>)}</div>}
+              <div className="habit-main min-w-0"><div className="habit-title-row"><h3>{goal.title}</h3><span className="sub capitalize">{goal.checkin_config?.frequency||'Weekly'}</span></div>
+                {slots&&<div className="progress habit-progress" role="progressbar" aria-label={goal.title+' weekly check-ins'} aria-valuemin={0} aria-valuemax={100} aria-valuenow={planned?Math.round(done/planned*100):0}><i style={{width:(planned?done/planned*100:0)+'%'}}/></div>}}
                 <p className="sub">{overdue?'Deadline passed':state.completed?'Checked in today':state.available?'Not checked in today':'Not scheduled today'}{percent!=null?' · '+percent+'% toward target':''}</p>
-              </div><div className="arctic-habit-count"><strong>{slots?done+' / '+planned:'—'}</strong><span className="sub">this week</span></div>
-              <button type="button" className="arctic-btn" disabled={overdue||!state.available} onClick={()=>{setCheckInGoal(goal);setCheckIn({...emptyCheckIn,progressValue:percent!=null?String(goal.progress_value??goal.starting_value??0):''});}}>{state.completed?'Checked in':overdue?'Closed':state.available?'Check in today':'Not scheduled'}</button>
-              <button type="button" className="skip-btn" aria-label={'Delete '+goal.title} onClick={()=>void handleDeleteGoal(goal)}>×</button>
+              </div><div className="arctic-habit-count"><strong>{slots?done:'—'}<span>{slots?' / '+planned:''}</span></strong><span className="sub">this week</span></div>
+              <button type="button" className="arctic-btn goal-check" disabled={overdue||!state.available} onClick={()=>{setCheckInGoal(goal);setCheckIn({...emptyCheckIn,progressValue:percent!=null?String(goal.progress_value??goal.starting_value??0):''});}}>{state.completed?'Checked in':overdue?'Closed':state.available?'Check in today':'Not scheduled'}</button>
+              <button type="button" className="arctic-quiet-icon habit-delete" aria-label={'Delete '+goal.title} onClick={()=>void handleDeleteGoal(goal)}>×</button>
             </article>;
           })}
           {!goals.length&&<p className="sub py-6">Add your first goal to begin.</p>}

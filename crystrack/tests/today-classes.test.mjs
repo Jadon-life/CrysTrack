@@ -49,7 +49,7 @@ test('Arctic Today: header dump command, class pins, then Life overview (saved t
   assert.doesNotMatch(page, /<DumpBox/);
   assert.match(page, /dynamic\(\(\) => import\('@\/components\/dashboard\/today-classes'\)/);
   assert.ok(page.indexOf('<TodayClasses') < page.indexOf('aria-label="Life overview"'));
-  assert.ok(page.indexOf('aria-label="Life overview"') < page.indexOf('className="today-lower"'));
+  assert.ok(page.indexOf('aria-label="Life overview"') < page.lastIndexOf('className="today-lower"'));
   assert.doesNotMatch(page, /<DomainInsightCard/);
   assert.match(page, /dayContext\?\.timezone \|\| environment\.timezone/);
   assert.match(card, /fetcher\('\/api\/courses'\)/);

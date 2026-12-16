@@ -16,63 +16,16 @@ function read(path) {
   );
 }
 
-test(
-  'calendar grid stays aligned and uses only required month weeks',
-  () => {
-    const calendar = read(
-      'src/app/calendar/page.tsx',
-    );
-
-    assert.match(
-      calendar,
-      /const cellCount/,
-    );
-
-    assert.match(
-      calendar,
-      /first\.getDay\(\) \+\s*last\.getDate\(\)/,
-    );
-
-    assert.match(
-      calendar,
-      /\{ length: cellCount \}/,
-    );
-
-    assert.doesNotMatch(
-      calendar,
-      /\{ length: 42 \}/,
-    );
-  },
-);
-
-test(
-  'calendar keeps month cells compact with coloured density bars',
-  () => {
-    const calendar = read(
-      'src/app/calendar/page.tsx',
-    );
-
-    assert.match(
-      calendar,
-      /const groups =/,
-    );
-
-    assert.match(
-      calendar,
-      /events\.some/,
-    );
-
-    assert.match(
-      calendar,
-      /groups\.slice\(0, 4\)\.map/,
-    );
-
-    assert.doesNotMatch(
-      calendar,
-      /events\.slice\(0, 3\)/,
-    );
-  },
-);
+test('Calendar retains the approved six rows, with real civil dates and dot categories',()=>{
+ const calendar=read('src/app/calendar/page.tsx');
+ assert.match(calendar,/const cellCount = 42/);
+ assert.match(calendar,/\{ length: cellCount \}/);
+ assert.match(calendar,/first\.getDate\(\) - first\.getDay\(\)/);
+ assert.match(calendar,/calendar-dots/);
+ assert.match(calendar,/events\.assignments\.some/);
+ assert.match(calendar,/events\.tasks\.some/);
+ assert.doesNotMatch(calendar,/proto-density/);
+});
 
 test(
   'routine intelligence includes timezone-aligned current-day state',
@@ -127,7 +80,7 @@ test('task intelligence reads cache after activity; only explicit authorized ref
 });
 
 test(
-  'September 2026 uses five rows and stops at October 3',
+  'Approved six-row September 2026 grid retains adjacent civil dates',
   () => {
     function grid(
       year,
@@ -155,13 +108,7 @@ test(
           first.getDay(),
       );
 
-      const cellCount =
-        Math.ceil(
-          (
-            first.getDay() +
-            last.getDate()
-          ) / 7,
-        ) * 7;
+      const cellCount = 42;
 
       return Array.from(
         {
@@ -187,7 +134,7 @@ test(
 
     assert.equal(
       september.length,
-      35,
+      42,
     );
 
     const last =
@@ -207,7 +154,7 @@ test(
 
     assert.equal(
       last.getDate(),
-      3,
+      10,
     );
 
     const sep30 =

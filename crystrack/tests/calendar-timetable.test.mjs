@@ -41,9 +41,10 @@ test('calendar reads courses and panel is display-only with timetable before cou
   const page = fs.readFileSync('src/app/calendar/page.tsx', 'utf8');
   const panel = fs.readFileSync('src/components/courses/courses-panel.tsx', 'utf8');
   assert.match(page, /fetcher\('\/api\/courses'\)/);
-  assert.match(page, /classesForWeekday\(weekday, timetable, courses\)/);
-  assert.match(page, /label: 'Classes'/);
-  assert.match(page, /type: 'class', tone: CLASS_TONE/);
+  assert.match(page, /classesForWeekday\(weekday,\s*timetable,\s*courses\)/);
+  assert.match(page, /selectedClasses=detailedClassesForWeekday/);
+  assert.match(page, /className="agenda-class"/);
+  assert.match(page, /className="calendar-dots"/);
   assert.ok(panel.indexOf('Weekly timetable') < panel.indexOf('>Courses</h3>'));
   assert.doesNotMatch(panel, /<form|<input|<select|post\(|Add course|Timetable slot saved|Material pointer saved/);
 });

@@ -140,7 +140,7 @@ export function demoRead(pathname: string, search = new URLSearchParams()): unkn
     if (!search.has('page')) return rows;
     const page = Number(search.get('page')) || 0;
     const term = search.get('search')?.trim().toLowerCase() || '';
-    const matching = rows.filter(row => (!search.get('type') || search.get('type') === row.entity_type) && (!search.get('status') || search.get('status') === row.metadata_json.status)
+    const matching = rows.filter(row => (!search.get('type') || search.get('type') === row.entity_type || (search.get('type')==='study' && ['assignment','attendance'].includes(row.entity_type))) && (!search.get('status') || search.get('status') === row.metadata_json.status)
       && row.metadata_json.title.toLowerCase().includes(term));
     return {items:page === 0 ? matching : [],hasMore:false,nextPage:page+1,total:matching.length};
   }

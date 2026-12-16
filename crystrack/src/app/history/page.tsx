@@ -18,9 +18,11 @@ const entityIcons: Record<string, React.ReactNode> = {
   attendance: <Calendar className="h-4 w-4" />,
 };
 
-type Category = 'task' | 'goal' | 'assignment' | 'finance' | 'attendance';
+type Category = 'task' | 'study' | 'finance' | 'goal';
 type PageResult = { items: HistoryEvent[]; hasMore: boolean; nextPage: number; total?: number | null };
-const categories: Category[] = ['task', 'goal', 'assignment', 'finance', 'attendance'];
+const categories: Category[] = ['task','study','finance','goal'];
+const categoryLabels:Record<Category,string>={task:'Tasks',study:'Study',finance:'Money',goal:'Goals'};
+const eventCategory=(type:string)=>type==='assignment'||type==='attendance'?'Study':type==='task'?'Tasks':type==='finance'?'Money':type==='goal'?'Goals':'Activity';
 
 function taskOutcome(item: HistoryEvent) {
   if (item.type === 'task_completed') return { label: 'Completed', icon: <CheckCircle2 className="h-3.5 w-3.5" />, tone: 'text-[#A9E4F7] bg-[#1E7EA0]/10 border-[#1E7EA0]/20' };
@@ -31,7 +33,7 @@ function taskOutcome(item: HistoryEvent) {
 
 function formatRecordedTime(date: Date, timezone: string): string {
   try {
-    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: timezone });
+    return date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12:false,timeZone: timezone });
   } catch {
     return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
   }
@@ -50,6 +52,7 @@ export default function HistoryPage() {
   const [search, setSearch] = useState('');
   const searchTerm = useDeferredValue(search.trim());
   const [total, setTotal] = useState<number | null>(null);
+  const [summary,setSummary]=useState<{total:number|null;latest:string|null;tasks:number|null;assignments:number|null}|null>(null);
   const [timezone, setTimezone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -68,6 +71,23 @@ export default function HistoryPage() {
       .catch(() => null);
     return () => { active = false; };
   }, []);
+
+  useEffect(()=>{
+    let active=true;
+    const load=async()=>{
+      const [all,taskList,assignmentList]=await Promise.all([
+        fetcher('/api/history?page=0').catch(()=>null),
+        fetcher('/api/tasks').catch(()=>null),
+        fetcher('/api/assignments?page=0&state=completed&limit=1').catch(()=>null),
+      ]);
+      if(active)setSummary({
+        total:all?.total??null,latest:all?.items?.[0]?.created_at??null,
+        tasks:Array.isArray(taskList)?taskList.filter(item=>item.today_status==='completed').length:null,
+        assignments:assignmentList?.counts?['completed_on_time','finished_late','completion_unknown'].reduce((sum,key)=>sum+Number(assignmentList.counts[key]??0),0):null,
+      });
+    };
+    void load();return()=>{active=false;};
+  },[]);
 
   useEffect(() => {
     const version = ++versionRef.current;
@@ -134,25 +154,24 @@ export default function HistoryPage() {
       {!loading && !error && (
         <section className="panel arctic-history-summary" aria-label="Activity summary">
           <div className="history-summary-lead">
-            <strong className="history-total">{total ?? history.length}</strong>
-            <div><h2>{searchTerm || filterType ? 'matching moments' : total === null ? 'loaded moments' : 'recorded moments'}</h2>
-              <p className="sub">{history[0] ? 'Latest · ' + formatRecordedTime(new Date(history[0].created_at), timezone) : 'No recorded activity yet'}</p></div>
+            <strong className="history-total">{summary?.total??(!filterType&&!searchTerm?total:null)??'—'}</strong>
+            <div><h2>recorded moments</h2>
+              <p className="sub">{summary?.latest?'Latest · '+new Date(summary.latest).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',timeZone:timezone})+' · '+formatRecordedTime(new Date(summary.latest),timezone):summary?.total===0?'No recorded activity yet':'Checking recorded activity…'}</p></div>
           </div>
           <div className="history-summary-counts">
-            {(hasMore || searchTerm || filterType) && <p className="sub">In the activity shown</p>}
-            <p><span>Tasks complete</span><strong>{history.filter(item => item.type === 'task_completed').length}</strong></p>
-            <p><span>Assignments submitted</span><strong>{history.filter(item => item.type === 'assignment_submitted').length}</strong></p>
+            <p><span>tasks complete today</span><strong>{summary?.tasks??'—'}</strong></p>
+            <p><span>assignments submitted</span><strong>{summary?.assignments??'—'}</strong></p>
           </div>
         </section>
       )}
-      <GlassCard padding="sm" className="arctic-history-toolbar">
+      <section className="panel arctic-history-panel"><div className="arctic-history-toolbar">
         <div className="history-filter-pills">
           <button type="button" aria-pressed={filterType === null} onClick={() => setFilterType(null)}
             className={cn('min-h-10 rounded-full border px-3 py-1.5 text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7]', !filterType ? 'border-white/20 bg-white/10 text-white' : 'border-white/10 text-[var(--theme-text-muted)] hover:bg-white/5')}>All</button>
           {categories.map((category) => (
             <button key={category} type="button" aria-pressed={filterType === category}
               onClick={() => setFilterType(filterType === category ? null : category)}
-              className={cn('min-h-10 rounded-full border px-3 py-1.5 text-xs capitalize focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7]', filterType === category ? 'border-[var(--theme-border)] bg-white/10 text-white' : 'border-white/10 text-[var(--theme-text-muted)] hover:bg-white/5')}>{category}</button>
+              className={cn('min-h-10 rounded-full border px-3 py-1.5 text-xs capitalize focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7]', filterType === category ? 'border-[var(--theme-border)] bg-white/10 text-white' : 'border-white/10 text-[var(--theme-text-muted)] hover:bg-white/5')}>{categoryLabels[category]}</button>
           ))}
         </div>
         <label className="history-search-wrap min-w-0">
@@ -160,7 +179,7 @@ export default function HistoryPage() {
           <input type="search" aria-label="Search activity" placeholder="Find a moment…" value={search} maxLength={120} onChange={event => setSearch(event.target.value)}
             className="history-search block w-full border px-3" />
         </label>
-      </GlassCard>
+      </div>
 
       {loading && <div className="flex justify-center py-12" role="status">
         <Loader2 className="h-8 w-8 animate-spin text-[var(--theme-primary)]" aria-hidden="true" />
@@ -186,10 +205,10 @@ export default function HistoryPage() {
         </GlassCard>
       )}
 
-      {!loading&&history.length>0&&<section className="panel history-timeline" aria-label="Recorded activity">
-        {history.map(item=>{const date=new Date(item.created_at),outcome=taskOutcome(item);return <article key={item.id} className="arctic-history-entry"><div className="history-time"><time dateTime={item.created_at}>{formatRecordedTime(date,timezone)}</time><span className="sub">{Number.isNaN(date.getTime())?'Date unavailable':date.toLocaleDateString('en-GB',{timeZone:timezone,day:'numeric',month:'short'})}</span></div><div className="history-message"><p className="history-message-title">{item.metadata_json?.title||item.type?.replaceAll('_',' ')||'Activity'}</p><p className="sub capitalize">{item.entity_type}{outcome?' · '+outcome.label:''}</p></div></article>;})}
+      {!loading&&history.length>0&&<section className="history-timeline" aria-label="Recorded activity"><p className="history-result-count sub" role="status">{total??history.length} matching {(total??history.length)===1?'entry':'entries'}</p>
+        {history.map(item=>{const date=new Date(item.created_at),outcome=taskOutcome(item);return <article key={item.id} className="arctic-history-entry"><div className="history-time"><time dateTime={item.created_at}>{formatRecordedTime(date,timezone)}</time><span className="sub">{Number.isNaN(date.getTime())?'Date unavailable':date.toLocaleDateString('en-CA',{timeZone:timezone})===new Date().toLocaleDateString('en-CA',{timeZone:timezone})?'Today':date.toLocaleDateString('en-GB',{timeZone:timezone,day:'numeric',month:'short'})}</span></div><div className="history-message"><p className="history-message-title">{item.metadata_json?.title||item.type?.replaceAll('_',' ')||'Activity'}</p><p className="sub capitalize">{eventCategory(item.entity_type)}{outcome?' · '+outcome.label:''}</p></div></article>;})}
         {hasMore&&<button type="button" className="arctic-btn" disabled={loadingMore} onClick={()=>void loadOlder()}>{loadingMore?'Loading older activity…':'Load older activity'}</button>}
-      </section>}
+      </section>}</section>
       <Dialog.Root open={digestOpen} onOpenChange={setDigestOpen}><Dialog.Trigger asChild><button className="arctic-btn" type="button">WhatsApp digest</button></Dialog.Trigger><Dialog.Portal><Dialog.Overlay className="arctic-utility-overlay"/><Dialog.Content className="arctic-utility-dialog" aria-describedby={undefined}><div className="flex items-center justify-between gap-3 mb-4"><Dialog.Title className="text-lg">WhatsApp digest</Dialog.Title><Dialog.Close className="arctic-btn" aria-label="Close WhatsApp digest">×</Dialog.Close></div><WhatsAppDigestPanel historyOnly/></Dialog.Content></Dialog.Portal></Dialog.Root>
     </div>
   );

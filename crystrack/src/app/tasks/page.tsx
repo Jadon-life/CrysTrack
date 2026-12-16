@@ -147,7 +147,7 @@ export default function TasksPage() {
 
   const openList = tasks.filter((t: any) => t.today_status !== 'completed');
   const doneList = tasks.filter((t: any) => t.today_status === 'completed');
-  const watchList = tasks.filter((t: any) => !(t.task_schedules || []).length);
+  const watchList = tasks.filter((t: any) => !t.scheduled_today && !(t.task_schedules || []).length);
   const focusTask = tasks.find((t: any) => t.id === focusId) || openList.find((t: any) => t.scheduled_today) || openList[0] || tasks[0] || null;
   const listedTasks = listFilter === 'open' ? openList : listFilter === 'done' ? doneList : listFilter === 'watchlist' ? watchList : tasks;
   const taskLabel = (t: any) => t.today_status === 'completed' ? 'Complete' : t.today_status === 'skipped' ? 'Skipped today' : t.due_label || (t.scheduled_today ? 'Today' : 'Upcoming');
@@ -173,7 +173,7 @@ export default function TasksPage() {
 
       <div className="ref-grid ref-grid--tasks">
         <section className="panel arctic-task-focus" aria-label="Task in focus">
-          <div className="flex items-center justify-between"><p className="sub">One thing now</p><p className="sub">{focusTask?.today_status==='completed' ? 'Complete' : 'In focus'}</p></div>
+          <div className="focus-header"><p className="sub">One thing now</p><p className="sub">{focusTask?.today_status==='completed' ? 'Complete' : focusTask?.today_status==='skipped'?'Skipped today':'In focus'}</p></div>
           {focusTask ? <>
             <h2 className="focus-title">{focusTask.title}</h2>
             <p className="focus-date sub"><Calendar className="inline h-4 w-4 mr-1" />{taskLabel(focusTask)}</p>
@@ -187,15 +187,12 @@ export default function TasksPage() {
               <Link className="arctic-btn justify-center" href="/calendar"><Calendar className="h-4 w-4" /> Calendar</Link>
               <button type="button" className="arctic-btn justify-center" onClick={nextFocus}>› Next task</button>
             </div>
-            {focusTask.scheduled_today && focusTask.today_status!=='completed' && (
-              <button type="button" className="skip-btn mt-2" onClick={() => void toggleTaskSkip(focusTask.id)}>{focusTask.today_status==='skipped' ? 'Unskip today' : 'Skip today'}</button>
-            )}
           </> : <p className="mt-6 text-sm" style={{color:'var(--muted)'}}>No tasks yet. Add one when you are ready.</p>}
           <div className="task-progress-block border-t" style={{borderColor:'var(--line)'}}>
             <div className="flex items-center justify-between text-sm"><span style={{color:'var(--muted)'}}>Your progress</span><span className="tabular-nums">{doneList.length} / {tasks.length}</span></div>
             <div className="progress mt-3" role="progressbar" aria-valuenow={tasks.length?Math.round(doneList.length/tasks.length*100):0} aria-valuemin={0} aria-valuemax={100} aria-label="Task progress"><i style={{width:`${tasks.length?doneList.length/tasks.length*100:0}%`}} /></div>
             <div className="task-context"><span><strong>{openList.length}</strong> still open</span><span><strong>{watchList.length}</strong> on Watchlist</span></div>
-            <p className="sub mt-2">{schedulingDay ? new Date(`${schedulingDay}T12:00:00Z`).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'}) : ''}</p>
+            <div className="task-focus-foot"><p className="sub">{schedulingDay ? new Date(`${schedulingDay}T12:00:00Z`).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'}) : ''}</p>{focusTask?.scheduled_today&&focusTask.today_status!=='completed'&&<button type="button" className="arctic-quiet-button" onClick={()=>void toggleTaskSkip(focusTask.id)}>{focusTask.today_status==='skipped'?'Unskip':'Skip today'}</button>}</div>
           </div>
         </section>
 
