@@ -29,7 +29,7 @@ import dynamic from 'next/dynamic';
 // Lazy: new upgrade cards must not weigh down first paint on slow networks.
 const DomainInsightCard = dynamic(() => import('@/components/ai/domain-insight-card').then(m => m.DomainInsightCard), { ssr: false });
 const ArcticTour = dynamic(() => import('@/components/dashboard/arctic-tour').then(m => m.ArcticTour), { ssr: false });
-const TodayClasses = dynamic(() => import('@/components/dashboard/today-classes').then(m => m.TodayClasses), { ssr: false });
+const TodayClasses = dynamic(() => import('@/components/dashboard/today-classes').then(m => m.TodayClasses), { ssr: false, loading: () => <section className="panorama" aria-label="Today's classes" data-class-state="loading"><div className="pin-stage"><p className="stage-note" role="status">Loading today’s classes…</p></div></section> });
 import {
   dayInTimezone,
   dueSoonAssignments,

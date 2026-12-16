@@ -216,7 +216,7 @@ export function TodayClasses({ timezone, onContext }: { timezone: string; headin
     </>
   );
   return (
-    <section className="panorama" aria-label="Today's classes">
+    <section className="panorama" aria-label="Today's classes" data-class-state={state}>
       <div className="pin-stage" ref={stageRef}>
         <svg className="pin-trail" viewBox="0 0 800 200" preserveAspectRatio="none" aria-hidden="true"><path className="path-base" d="M0 150C140 150 180 100 300 90S550 85 800 40" pathLength="100" /><path className="path-lit" d="M0 150C140 150 180 100 300 90S550 85 800 40" pathLength="100" strokeDasharray={`${dayPercent} 100`} /></svg>
         {state === 'loading' && <p role="status" className="stage-note"><Loader2 className="inline h-4 w-4 animate-spin" /> Loading today&apos;s classes…</p>}

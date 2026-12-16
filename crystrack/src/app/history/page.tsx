@@ -138,8 +138,7 @@ export default function HistoryPage() {
         <h1>History, as recorded.</h1>
         <p>A quiet record of what you confirmed, completed and checked in.</p>
       </header>
-      {/* WhatsApp digest lives in History: no ninth door in the nav. */}
-      <WhatsAppDigestPanel />
+      <a className="arctic-history-digest-link arctic-btn" href="#history-whatsapp-digest">WhatsApp digest</a>
       {insights.length > 0 && (
         <section aria-label="Insights summary" className="grid gap-3 sm:grid-cols-2">
           {insights.map((insight: any, index: number) => (
@@ -262,6 +261,10 @@ export default function HistoryPage() {
           )}
         </section>
       )}
+      {/* Preserve the existing digest and integration controls under the primary activity view. */}
+      <section id="history-whatsapp-digest" aria-label="WhatsApp digest">
+        <WhatsAppDigestPanel />
+      </section>
     </div>
   );
 }

@@ -552,3 +552,27 @@ a:focus-visible,summary:focus-visible,button:focus-visible,input:focus-visible,s
  .arctic-history .history-message-title{font-size:14px}
  .arctic-settings .profile-initial{width:43px;height:49px;border-radius:10px;font-size:28px}
 }
+
+/* Evidence-led refinement: avoid lazy-module layout shifts; restore focus title
+   precedence and the quiet activity-first layout without removing controls. */
+.dump-command .dump-loading-label{flex:1;min-width:0;color:var(--muted);font-size:15px}
+.dump-command .dump-loading-action{opacity:.8;pointer-events:none}
+.arctic-tasks .arctic-task-focus h2.focus-title{font-size:clamp(27px,2.7vw,39px);font-weight:400;line-height:1.13;letter-spacing:-.055em}
+.arctic-goals .arctic-goal-summary .goal-summary-copy h2{font-size:31px;font-weight:400;line-height:1.07;letter-spacing:-.04em}
+.arctic-history .arctic-history-digest-link{width:max-content;max-width:100%;align-self:flex-end;margin-block:0;font-weight:400}
+.arctic-history #history-whatsapp-digest{scroll-margin-top:16px}
+.today-lower .bar-chart .bar{width:100%;max-width:38px;border-radius:999px;min-height:0}
+.today-lower .bar-chart{gap:10px;padding-top:28px}
+.today-lower .bar-chart .bar-callout{border-radius:10px;padding:6px 8px;line-height:1.1}
+.today-lower .bar-chart .lab{font-size:11px}
+@media(max-width:760px){
+ .dump-command .dump-loading-label{font-size:15px}
+ .arctic-tasks .arctic-task-focus h2.focus-title{font-size:30px}
+ .arctic-goals .arctic-goal-summary .goal-summary-copy h2{font-size:25px}
+ .arctic-history .arctic-history-digest-link{margin-left:auto}
+ .overview-panel .kpi-secondary .kpi-copy{display:contents}
+ .overview-panel .kpi-secondary .kpi-label{grid-column:1;grid-row:1;align-self:center}
+ .overview-panel .kpi-secondary .stat-value{grid-column:2;grid-row:1;align-self:center}
+ .overview-panel .kpi-secondary .progress{grid-column:1/-1;grid-row:2}
+ .overview-panel .kpi-secondary .kpi-detail{grid-column:1/-1;grid-row:3}
+}

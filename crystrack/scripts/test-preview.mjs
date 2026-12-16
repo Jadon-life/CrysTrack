@@ -201,6 +201,9 @@ try {
  // No real account, production URL, write, hosted credentials or private HTML.
  // This is evidence capture, not a claim that pixels match the reference.
  await page.emulateMedia({reducedMotion:'reduce'});
+ // The fictional timetable and reporting fixture are pinned to this day.
+ // Set only the browser clock for screenshot consistency, not production data.
+ await page.clock.setFixedTime(new Date('2026-12-16T14:08:00+01:00'));
  const visualRoutes=[
   ['today','/','Life overview'],
   ['tasks','/tasks','Your tasks'],
@@ -219,6 +222,18 @@ try {
    assert.equal((await page.goto(origin+route)).status(),200,route);
    await page.getByText('Synthetic read-only demo',{exact:false}).first().waitFor({state:'visible'});
    await page.getByRole('heading',{name:heading,exact:true}).first().waitFor({state:'visible'});
+   await page.locator('#dump-box-input').waitFor({state:'visible'});
+   if(name==='today'){
+    await page.locator('.panorama[data-class-state="ready"]').waitFor({state:'visible'});
+    await page.locator('.panorama .class-pin').first().waitFor({state:'visible'});
+    await page.locator('.today-head .day-context').getByText('2 classes',{exact:true}).waitFor({state:'visible'});
+    await page.locator('.overview-panel .balance-value').first().waitFor({state:'visible'});
+   }
+   if(name==='history') await page.locator('.arctic-history-toolbar').waitFor({state:'visible'});
+   if(name==='assignments') await page.locator('.assignment-horizon').waitFor({state:'visible'});
+   if(name==='goals') await page.locator('.arctic-goal-summary').waitFor({state:'visible'});
+   if(name==='calendar') await page.locator('.arctic-calendar-grid').waitFor({state:'visible'});
+   if(name==='wealth') await page.locator('.arctic-balance-panel').waitFor({state:'visible'});
    // History can keep a connection open. Capture after the rendered UI, fonts and images are ready instead of requiring network silence.
    await page.waitForLoadState('domcontentloaded');
    await page.evaluate(async()=>{
@@ -239,7 +254,7 @@ try {
      document:{width:document.documentElement.scrollWidth,height:document.documentElement.scrollHeight},
      header:rect('.arctic-topbar'),rail:rect('.arctic-rail'),main:rect('.arctic-main'),
      overview:rect('.overview-panel'),stage:rect('.pin-stage'),
-     dock:rect('.mobile-dock'),
+     dock:rect('.arctic-dock'),
      fonts:[...document.fonts].map(font=>({family:font.family,status:font.status})),
     };
    });
@@ -247,6 +262,18 @@ try {
    await page.screenshot({path:path.join(visualDir,filename),fullPage:false,animations:'disabled'});
    measurements.push({name,route,filename,...metrics});
    console.log('Visual evidence: '+filename+'; document width '+metrics.document.width);
+   if(name==='today'){
+    assert.ok(metrics.stage && metrics.stage.height>0,'Class timeline must be rendered');
+    const pins=page.locator('.panorama .class-pin');
+    for(let i=0;i<Math.min(2,await pins.count());i++){
+     await pins.nth(i).click();
+     const detail=page.getByRole('dialog').filter({has:page.getByRole('button',{name:'Close class details'})});
+     await detail.waitFor({state:'visible'});
+     await page.screenshot({path:path.join(visualDir,'today-class-'+(i+1)+'-'+viewport.width+'x'+viewport.height+'.png'),fullPage:false,animations:'disabled'});
+     await detail.getByRole('button',{name:'Close class details'}).click();
+     await detail.waitFor({state:'hidden'});
+    }
+   }
   }
  }
  assert.deepEqual(outbound,[],'Visual evidence must remain on the local synthetic origin');

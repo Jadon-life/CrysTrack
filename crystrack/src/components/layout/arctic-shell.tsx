@@ -14,7 +14,7 @@ import { ArcticIntro } from './arctic-intro';
 const FrostCanvas = dynamic(() => import('./frost-canvas').then(m => m.FrostCanvas), { ssr: false });
 const DumpBox = dynamic(() => import('@/components/dump/dump-box').then(m => m.DumpBox), {
   ssr: false,
-  loading: () => <div className="dump-command-wrap" aria-hidden="true"><div className="dump-command" /></div>,
+  loading: () => <div className="dump-command-wrap" aria-hidden="true"><div className="dump-command"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><span className="dump-loading-label">Dump it here.</span><span className="dump-read dump-loading-action"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round"><path d="M8 4H6a2 2 0 0 0-2 2v2m12-4h2a2 2 0 0 1 2 2v2M4 16v2a2 2 0 0 0 2 2h2m12-4v2a2 2 0 0 1-2 2h-2M8 10h8m-8 4h5"/></svg><span>Check my reading</span></span></div></div>,
 });
 
 export function ArcticShell({ children }: { children: React.ReactNode }) {
