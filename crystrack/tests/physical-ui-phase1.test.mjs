@@ -19,12 +19,18 @@ test('GlassCard provides substantial depth and pointer/tap liquid response', asy
   assert.match(glass, /--glass-pointer-x/);
 });
 
-test('calendar opts into the deeper glass sheet without changing its data model', async () => {
+test('Calendar uses the approved Arctic glass panels, dots and flat agenda', async () => {
   const calendar = await read('src/app/calendar/page.tsx');
-  assert.match(calendar, /depth="substantial"/);
-  assert.match(calendar, /calendar-glass--grid/);
-  assert.match(calendar, /calendar-day/);
-  assert.match(calendar, /calendar-event-glass/);
+  const css = await read('src/app/arctic-v2.css');
+  assert.match(calendar, /className="panel arctic-calendar-panel"/);
+  assert.match(calendar, /className="panel arctic-agenda-panel"/);
+  assert.match(calendar, /className="calendar-dots"/);
+  assert.match(calendar, /className="agenda-class"/);
+  assert.doesNotMatch(calendar, /<details|proto-density/);
+  assert.match(css, /\.panel\{background:var\(--surface\)/);
+  assert.match(css, /\.arctic-calendar \.calendar-dots/);
+  assert.match(calendar, /calendarDeadlineDay\(value, timezone\)/);
+  assert.match(calendar, /expectedRevision:task\.daily_revision/);
 });
 
 test('navigation collapses before tablet widths become crowded', async () => {

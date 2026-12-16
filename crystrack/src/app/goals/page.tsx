@@ -248,7 +248,7 @@ export default function GoalsPage() {
             const done=slots?.filter(slot=>slot.completed).length??0,planned=slots?.filter(slot=>slot.scheduled).length??0;
             return <article key={goal.id} id={'goal-'+goal.id} className="arctic-habit-row">
               <div className="habit-main min-w-0"><div className="habit-title-row"><h3>{goal.title}</h3><span className="sub capitalize">{goal.checkin_config?.frequency||'Weekly'}</span></div>
-                {slots&&<div className="progress habit-progress" role="progressbar" aria-label={goal.title+' weekly check-ins'} aria-valuemin={0} aria-valuemax={100} aria-valuenow={planned?Math.round(done/planned*100):0}><i style={{width:(planned?done/planned*100:0)+'%'}}/></div>}}
+                {slots&&<div className="progress habit-progress" role="progressbar" aria-label={goal.title+' weekly check-ins'} aria-valuemin={0} aria-valuemax={100} aria-valuenow={planned?Math.round(done/planned*100):0}><i style={{width:(planned?done/planned*100:0)+'%'}}/></div>}
                 <p className="sub">{overdue?'Deadline passed':state.completed?'Checked in today':state.available?'Not checked in today':'Not scheduled today'}{percent!=null?' · '+percent+'% toward target':''}</p>
               </div><div className="arctic-habit-count"><strong>{slots?done:'—'}<span>{slots?' / '+planned:''}</span></strong><span className="sub">this week</span></div>
               <button type="button" className="arctic-btn goal-check" disabled={overdue||!state.available} onClick={()=>{setCheckInGoal(goal);setCheckIn({...emptyCheckIn,progressValue:percent!=null?String(goal.progress_value??goal.starting_value??0):''});}}>{state.completed?'Checked in':overdue?'Closed':state.available?'Check in today':'Not scheduled'}</button>
