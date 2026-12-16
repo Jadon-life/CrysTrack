@@ -4,7 +4,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
 import dynamic from 'next/dynamic';
-import { DotsThree, X } from '@phosphor-icons/react';
+import { List, Plus, X } from '@phosphor-icons/react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { navItems, navItemIsActive, NavIcon } from '@/components/navigation/nav-items';
 import { useAuth } from './auth-provider';
@@ -40,7 +40,8 @@ export function ArcticShell({ children }: { children: React.ReactNode }) {
     return () => desktop.removeEventListener('change', closeCompact);
   }, []);
   const activeIndex = navItems.findIndex(item => navItemIsActive(pathname, item));
-  const moreActive = activeIndex >= 0 && ![0, 1, 5].includes(activeIndex);
+  const dockIndex = activeIndex === 0 ? 0 : activeIndex === 1 ? 1 : activeIndex === 5 ? 3 : 4;
+  const moreActive = dockIndex === 4;
   useEffect(() => {
     const highlight = (event: Event) => {
       if (!(event instanceof CustomEvent)) return;
@@ -74,7 +75,7 @@ export function ArcticShell({ children }: { children: React.ReactNode }) {
         </Link>
       </header>
       <nav className={`arctic-rail${tourRail ? ' is-touring' : ''}`} aria-label="Main navigation">
-        {activeIndex >= 0 && <span className="arctic-rail-selection" aria-hidden="true" style={{ transform: `translateY(${activeIndex * 48}px)` }} />}
+        {activeIndex >= 0 && <span className="arctic-rail-selection" aria-hidden="true" style={{ transform: `translateY(${activeIndex * 46}px)` }} />}
         {navItems.map(item => {
           const active = navItemIsActive(pathname, item);
           return (
@@ -94,18 +95,19 @@ export function ArcticShell({ children }: { children: React.ReactNode }) {
         <footer className="arctic-footer"><span>{isRestrictedPreview() ? 'Demo · changes reset on reload' : 'Today, as it is.'}</span><span>Made room for your day.</span></footer>
       </main>
       <nav className="arctic-dock" aria-label="Mobile navigation">
+        <span className="arctic-dock-selection" aria-hidden="true" style={{ transform: `translateX(${dockIndex * 100}%)` }} />
         {[navItems[0], navItems[1]].map(item => {
           const active = navItemIsActive(pathname, item);
           return <Link key={item.href} href={item.href} className={active ? 'is-active' : ''} aria-current={active ? 'page' : undefined}><NavIcon item={item} active={active} size={21} /><span>{item.label}</span></Link>;
         })}
-        <button id="arctic-dump-trigger" type="button" aria-label="Dump it here" aria-haspopup="dialog" onClick={() => setCompactDump(true)}><span aria-hidden="true" style={{display:'grid',placeItems:'center',width:45,height:45,borderRadius:'50%',background:'var(--accent)',color:'var(--accent-ink)',fontSize:20}}>+</span><span>Dump</span></button>
+        <button id="arctic-dump-trigger" className="arctic-dock-dump" type="button" aria-label="Dump it here" aria-haspopup="dialog" onClick={() => setCompactDump(true)}><Plus size={21} aria-hidden="true" /></button>
         {[navItems[5]].map(item => {
           const active = navItemIsActive(pathname, item);
           return <Link key={item.href} href={item.href} className={active ? 'is-active' : ''} aria-current={active ? 'page' : undefined}><NavIcon item={item} active={active} size={21} /><span>{item.label}</span></Link>;
         })}
         <Dialog.Root open={moreOpen} onOpenChange={setMoreOpen}>
           <Dialog.Trigger className={moreActive ? 'is-active' : undefined} aria-label="Open more navigation">
-            <DotsThree size={21} weight="bold" aria-hidden="true" /><span>More</span>
+            <List size={21} aria-hidden="true" /><span>More</span>
           </Dialog.Trigger>
           <Dialog.Portal>
             <Dialog.Overlay className="fixed inset-0 z-[89] bg-black/60" />
