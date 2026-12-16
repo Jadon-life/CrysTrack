@@ -98,6 +98,12 @@
   ]
  },
  {
+  "file": "src/app/api/dumps/cancel/route.ts",
+  "methods": [
+   "POST"
+  ]
+ },
+ {
   "file": "src/app/api/dumps/items/[id]/confirm/route.ts",
   "methods": [
    "POST"

@@ -248,3 +248,48 @@ test('protected dots never split: decimals, abbreviations, initials, files', () 
   assert.ok(file[0].raw.includes('notes.pdf'));
   assert.ok(file[1].raw.includes('unilag.edu.ng'));
 });
+
+test('natural connected sentences split only independent items', () => {
+  const items = sortDump('read MTH 101 tonight and spent 2300 on food then call mum tomorrow', now);
+  assert.deepEqual(items.map(i => i.type), ['task', 'expense', 'task']);
+  assert.equal(items[0].courseCode, 'MTH 101');
+  assert.equal(items[1].amount, 2300);
+  assert.equal(items[2].date, '2026-12-13');
+  assert.equal(sortDump('bought bread and butter for 2k', now).length, 1);
+  assert.equal(sortDump('Tunde gave me 5k and I will pay him back', now).length, 1);
+  assert.equal(sortDump('note: bring a calculator and read the instructions', now).length, 1);
+});
+
+test('food shorthand and real dates do not invent course codes or amounts', () => {
+  const [food] = sortDump('food 500 yesterday', now);
+  assert.equal(food.type, 'expense');
+  assert.equal(food.amount, 500);
+  assert.equal(food.courseCode, null);
+  assert.equal(food.date, '2026-12-11');
+  assert.equal(sortDump('read for 100 pages tonight', now)[0].amount, null);
+  assert.equal(sortDump('MTH101 test 2026-12-21', now)[0].date, '2026-12-21');
+  assert.equal(sortDump('MTH101 test 31/02/2027', now)[0].date, null);
+  assert.equal(sortDump('MTH101 test 2027-02-30', now)[0].date, null);
+  assert.equal(sortDump('call mum day after tomorrow', now)[0].date, '2026-12-14');
+});
+
+test('plans to save or buy are not completed money movements', () => {
+  const [plan] = sortDump('I want to save 50k next month', now);
+  assert.equal(plan.type, 'goal');
+  assert.notEqual(plan.category, 'savings');
+  assert.equal(sortDump('saved 5k today', now)[0].category, 'savings');
+  assert.equal(sortDump('I need to buy food for 2k tomorrow', now)[0].type, 'task');
+  assert.equal(sortDump('bought food for 2k today', now)[0].type, 'expense');
+});
+
+test('comma and full-stop separators handle a mixed dump, with or without spaces', () => {
+  const items = sortDump('read MTH 101 tonight.spent ₦2,500 on food,call mum tomorrow. bought data for 1.5k', now);
+  assert.equal(items.length, 4);
+  assert.deepEqual(items.map(i => i.type), ['task', 'expense', 'task', 'expense']);
+  assert.equal(items[0].courseCode, 'MTH 101');
+  assert.equal(items[1].amount, 2500);
+  assert.equal(items[3].amount, 1500);
+  const [money,task] = sortDump('spent ₦1,500,000.50 on food,read MTH 101', now);
+  assert.equal(money.amount, 1500000.5);
+  assert.equal(task.courseCode, 'MTH 101');
+});

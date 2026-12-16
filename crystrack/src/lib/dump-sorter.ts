@@ -141,7 +141,9 @@ export function splitDump(text: string): string[] {
   // (e.g. i.e. etc. Dr. approx.), initials (A. Bello), domains/files
   // (unilag.edu.ng, notes.pdf). Protect, split, restore.
   const DOT = '\u0001';
+  const COMMA = '\u0003';
   const protectedText = text
+    .replace(/(?<=\d),(?=\d{3}(?:\D|$))/g, COMMA)
     .replace(/(\d)\.(\d)/g, `$1${DOT}$2`)
     .replace(/\b(?:[a-z]\.){2,}/gi, (m) => m.replace(/\./g, DOT))
     .replace(
@@ -150,13 +152,31 @@ export function splitDump(text: string): string[] {
     )
     .replace(/\b([A-Z])\.(?=\s+[A-Z])/g, `$1${DOT}`)
     .replace(
-      /([\w-])\.(com|ng|org|net|edu|gov|io|pdf|docx?|xlsx?|pptx?|jpe?g|png|html?)\b/gi,
-      `$1${DOT}$2`,
+      /\b(?:[\w-]+\.)+(?:com|ng|org|net|edu|gov|io|uk|pdf|docx?|xlsx?|pptx?|jpe?g|png|html?)\b/gi,
+      (m) => m.replace(/\./g, DOT),
     );
   const parts = protectedText
-    .split(/\n|;|,(?!\d)|\.+(?=\s|$)/)
-    .map((s) => s.split(DOT).join('.').trim())
-    .filter((s) => s.length > 1);
+    .split(/[\n;,]+|\.+/)
+    .map((s) => s.split(DOT).join('.').split(COMMA).join(',').trim())
+    .filter((s) => s.length > 1)
+    .flatMap(part => {
+      // A conjunction alone is not a new item ("bread and butter", "read
+      // chapter 1 and 2"). Split only where another independent action or
+      // assessment begins. Repayment clauses belong to the original loan.
+      if (NOTE_PREFIX.test(part)) return [part];
+      const joined = /\s+(?:and then|and also|and|then|also|plus)\s+(?=(?:(?:i\s+)?(?:spent|paid|bought|printed|photocopied|received|saved|borrowed|lent|repaid|read|study|revise|practice|call|download|upload|submit|finish|write|attend|need to|want to|have to|must|will)\b|(?:mum|mummy|dad|daddy)\s+(?:sent|gave|will send)\b|[a-z]{2,4}[\s-]?\d{3}\s+(?:test|exam|quiz|assignment|homework|practical)\b))/gi;
+      const chunks: string[] = [];
+      let start = 0;
+      for (const match of part.matchAll(joined)) {
+        const end = match.index!;
+        const after = end + match[0].length;
+        if (/^(?:i\s+)?(?:will\s+)?(?:pay\s+(?:(?:him|her|them)\s+)?back|repay|return it)\b/i.test(part.slice(after))) continue;
+        if (end > start) chunks.push(part.slice(start, end).trim());
+        start = after;
+      }
+      chunks.push(part.slice(start).trim());
+      return chunks.filter(Boolean);
+    });
   // Fragments that only complete the previous item must not become their
   // own cards: "borrowed transport money, 4 hundred" (amount fragment),
   // "Tunde gave me 5k, I will pay him back" (repayment clause),
@@ -236,8 +256,9 @@ export function extractMoney(segment: string): MoneyHit | null {
     return hit(amount, currency, `amount: ${hundred.label} read as ${CURRENCY_SYMBOL[currency]}${amount.toLocaleString('en-NG')} (hundred word)`);
   }
   // Bare number after an action = naira: "printed something about 2300".
-  const bare = segment.match(/\b(?:spent|spend|paid|pay|sent|received|bought|printed|photocopied|cost|took|entered|saved|borrowed|lent|repaid|refunded|withdrew|deposited|invested|contributed|owe|owes|budget|bill|expecting|limit|cap|rent|subscription|renews|fees)\b[^0-9]{0,24}?([\d,]{3,}(?:\.\d+)?)\b/i)
-    || segment.match(/\b(?:about|around|roughly|for)\s+([\d,]{3,}(?:\.\d+)?)\b/i);
+  const bare = segment.match(/\b(?:spent|spend|paid|pay|sent|received|bought|printed|photocopied|cost|took|entered|saved|borrowed|lent|repaid|refunded|withdrew|deposited|invested|contributed|owe|owes|budget|bill|expecting|limit|cap|rent|subscription|renews|fees)\b[^0-9]{0,24}?([\d,]{3,}(?:\.\d+)?)\b(?!\s*(?:hours?|minutes?|pages?|words?|questions?|percent|%)\b|[-/]\d)/i)
+    || segment.match(/\b(?:about|around|roughly|for)\s+([\d,]{3,}(?:\.\d+)?)\b(?!\s*(?:hours?|minutes?|pages?|words?|questions?|percent|%)\b|[-/]\d)/i)
+    || segment.match(/^\s*(?:food|transport|data|airtime|fare|lunch|dinner|breakfast|printing)\s+(?:na\s+)?([\d,]{2,}(?:\.\d+)?)\b(?!\s*(?:hours?|minutes?|pages?|words?)\b|[-/]\d)/i);
   if (bare && MONEY_CONTEXT.test(segment)) {
     const amount = parseFloat(bare[1].replace(/,/g, ''));
     if (amount >= 100) return hit(amount, 'NGN', `amount: bare number ${bare[1]} read as ₦${amount.toLocaleString('en-NG')}`);
@@ -250,11 +271,14 @@ export function extractAmount(segment: string): number | null {
 }
 
 export function extractCourseCode(segment: string): string | null {
-  const m = segment.match(/\b([A-Za-z]{2,4})[\s-]?(\d{3})\b/);
-  if (!m) return null;
-  const code = m[1].toUpperCase();
-  if (['THE', 'AND', 'FOR', 'WITH'].includes(code)) return null;
-  return `${code} ${m[2]}`;
+  // Reject common action/category/room tokens before a bare amount or
+  // quantity. Keep real compact codes such as CPE119 and MTH 101.
+  const nonCourses = new Set(['THE','AND','FOR','WITH','CAB','PAID','PAY','FOOD','DATA','FARE','COST','READ','PAGE','BOOK','BUY','SENT','OWE','RM','ROOM','FROM','CASH','FUEL','BUS','USED','SAVE','LENT','TOOK','NOTE','GOAL']);
+  for (const m of segment.matchAll(/\b([A-Za-z]{2,4})[\s-]?(\d{3})\b/g)) {
+    const code = m[1].toUpperCase();
+    if (!nonCourses.has(code)) return `${code} ${m[2]}`;
+  }
+  return null;
 }
 
 function isoDay(d: Date): string {
@@ -277,6 +301,14 @@ export function extractDate(
     certainty: (uncertain || !firm ? 'tentative' : 'confirmed') as DateCertainty,
     reason,
   });
+  const iso = s.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
+  if (iso) {
+    const d = new Date(Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3])));
+    if (isoDay(d) !== iso[0]) return { date: null, certainty: 'tentative', reason: 'invalid date — check me, not invented' };
+    return wrap(iso[0], true, 'date: explicit');
+  }
+  if (/\bday after tomorrow\b/.test(s)) return wrap(isoDay(addDays(now, 2)), true, 'date: day after tomorrow');
+  if (/\byesterday\b|\blast night\b/.test(s)) return wrap(isoDay(addDays(now, -1)), true, 'date: yesterday');
   if (/\btoday\b|\btonight\b|\bthis night\b/.test(s)) return wrap(isoDay(now), true, 'date: today');
   if (/\btomorrow\b/.test(s)) return wrap(isoDay(addDays(now, 1)), true, 'date: tomorrow');
   if (/\bnext week\b/.test(s)) return wrap(isoDay(addDays(now, 7)), false, 'date: next week (approx)');
@@ -322,7 +354,8 @@ export function extractDate(
   if (explicit && !(explicit[1].length === 1 && explicit[2].length === 1 && MONEY_CONTEXT.test(s))) {
     const year = explicit[3] ? Number(explicit[3].length === 2 ? `20${explicit[3]}` : explicit[3]) : now.getUTCFullYear();
     const d = new Date(Date.UTC(year, Number(explicit[2]) - 1, Number(explicit[1])));
-    if (!Number.isNaN(d.getTime())) return wrap(isoDay(d), true, 'date: explicit');
+    if (d.getUTCFullYear() === year && d.getUTCMonth() === Number(explicit[2]) - 1 && d.getUTCDate() === Number(explicit[1])) return wrap(isoDay(d), true, 'date: explicit');
+    return { date: null, certainty: 'tentative', reason: 'invalid date — check me, not invented' };
   }
   return { date: null, certainty: uncertain ? 'tentative' : 'unknown', reason: null };
 }
@@ -452,7 +485,8 @@ export function cleanDumpTitle(segment: string, ctx: CleanTitleContext): string 
   s = s.replace(/\b(?:daily|weekly|monthly|quarterly|yearly|annually|every ?day|each day|every (?:morning|night|evening|week|month|year|sunday|monday|tuesday|wednesday|thursday|friday|saturday)|per (?:day|week|month|year|quarter|annum))\b/gi, ' ');
   // Date phrases are metadata too (already extracted, tentative or firm).
   s = s.replace(/\b(?:before|by|on|due(?: on)?)\s+(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/gi, ' ');
-  s = s.replace(/\b(?:today|tonight|this night|tomorrow|next week|this week|next month|this month|end of (?:the )?month|month ?end|in \d{1,3} days?)\b/gi, ' ');
+  s = s.replace(/\b(?:day after tomorrow|yesterday|last night|today|tonight|this night|tomorrow|next week|this week|next month|this month|end of (?:the )?month|month ?end|in \d{1,3} days?)\b/gi, ' ');
+  s = s.replace(/\b\d{4}-\d{2}-\d{2}\b/g, ' ');
   s = s.replace(/\b(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/gi, ' ');
   s = s.replace(/\b(?:by|in|before)\s+(?:january|february|march|april|may|june|july|august|september|october|november|december)(?:\s+\d{1,2}(?:st|nd|rd|th)?)?\b/gi, ' ');
   s = s.replace(/\b\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b/g, ' ');
@@ -662,8 +696,15 @@ export function classifySegment(segment: string, now: Date = new Date(), correct
     && (frequency === 'daily' || frequency === 'weekly')
     && (HABIT_INTENT.test(segment) || HABIT_VERB_DAILY.test(segment))
     && !/\b(buy|pay|spend|send|call|submit|download|finish|assignment|homework|test|exam)\b/i.test(segment);
+  // An intention to save is not money already set aside.
+  const plannedSaving = SAVINGS.test(segment) && /\b(?:save up|(?:want|need|plan|aim|hope) to save|will save|must save|going to save|goal(?: is to)? save|target(?: is to)? save)\b/i.test(segment);
+  // Explicit future errands must not become completed expenses merely
+  // because they mention food, a price or the verb "pay".
+  const plannedErrand = !PAST_SPEND.test(segment) && !INCOME.test(segment)
+    && /\b(?:remind me to|i (?:need|want|have|plan) to|i must|i should|i will|going to)\s+(?:buy|pay|recharge|print|get|pick up)\b/i.test(segment)
+    && !BILL_WORD.test(segment) && !BUDGET.test(segment) && !EXPECTED.test(segment) && !ASSIGNMENT.test(segment);
   let category = CATEGORIES.find(([re]) => re.test(segment))?.[1] ?? null;
-  if (category === 'savings' && !SAVINGS.test(segment)) category = null;
+  if (category === 'savings' && (!SAVINGS.test(segment) || plannedSaving)) category = null;
   if (money) reasons.push(money.reason);
   const dur = segment.match(/\b(\d+(?:\.\d+)?)\s*h\b/i);
   if (dur && !/hundred/i.test(segment)) reasons.push(`${dur[1]}h read as ${dur[1]} hours, not money`);
@@ -686,6 +727,12 @@ export function classifySegment(segment: string, now: Date = new Date(), correct
     reasons.push(/\baza\b/i.test(segment) ? 'aza = account details, filed as note'
       : /\bbilling\b/i.test(segment) ? 'billing = someone asking for money, filed as note'
       : 'sapa/broke = money is tight, filed as note');
+  } else if (plannedSaving) {
+    type = 'goal'; confidence = 0.85;
+    reasons.push('future savings goal — no money moved yet');
+  } else if (plannedErrand) {
+    type = 'task'; confidence = 0.85;
+    reasons.push('future errand — not an expense already paid');
   } else if (SAVINGS.test(segment) && !WITHDREW_SAVINGS.test(segment)) {
     type = 'goal'; confidence = amount != null ? 0.9 : 0.75;
     reasons.push('savings kept aside — goal contribution, not spending');
@@ -743,6 +790,8 @@ export function classifySegment(segment: string, now: Date = new Date(), correct
   const low = segment.toLowerCase();
   const strong: DumpItemType | null =
     NOTE_PREFIX.test(segment) ? 'note'
+    : plannedSaving ? 'goal'
+    : plannedErrand ? 'task'
     : SAVINGS.test(low) && !WITHDREW_SAVINGS.test(low) ? 'goal'
     : BUDGET.test(low) && amount != null ? 'budget'
     : BILL_WORD.test(low) && (frequency != null || BILL_FUTURE.test(low)) && !(EXPECTED.test(low) && !frequency) && !/\b(paid|spent|bought)\b/.test(low) ? 'bill'
@@ -854,6 +903,17 @@ export function classifySegment(segment: string, now: Date = new Date(), correct
     reasons.push('collected from someone could be a loan, gift or repayment — asking, not defaulting');
   }
   confidence = Math.max(0.1, Math.min(0.95, Math.round(confidence * 100) / 100));
+  // A learned category must not turn a future saving plan into a
+  // contribution; new amounts and intent always come from this dump.
+  if (plannedSaving) {
+    finalType = 'goal';
+    if (finalCategory === 'savings') finalCategory = null;
+  }
+  if (plannedErrand && finalType === 'expense') {
+    finalType = 'task';
+    confidence = Math.min(confidence, 0.65);
+    question = 'Is this a future errand or money already spent? Choose the type before confirming.';
+  }
   type = finalType;
 
   const title = cleanDumpTitle(segment, {
