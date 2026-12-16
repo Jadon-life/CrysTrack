@@ -157,6 +157,106 @@ try {
   if(route==='/auth'||route==='/auth/reset-password') assert.equal(await page.locator('input[type=password]').count(),0);
   signals.push(await page.evaluate(()=>window.__previewSignals));
  }
+ // Exercise the real review dialog using read-only synthetic pending items.
+ for(const viewport of [{width:1280,height:600},{width:390,height:600}]) {
+  await page.setViewportSize(viewport);
+  // A browser-only fixture simulates acknowledgement and subsequent reads;
+  // the real preview server remains read-only and its writer audit is above.
+  const fixture=await (await page.request.get(origin+'/api/dumps')).json();
+  let remaining=[...fixture.items];
+  let rejected=false;
+  const dismissedIds=[];
+  await page.route(origin+'/api/dumps', async route => {
+   if(route.request().method()!=='GET') return route.fallback();
+   return route.fulfill({json:{...fixture,items:remaining}});
+  });
+  await page.route(origin+'/api/dumps/cancel', async route => {
+   if(!rejected) {
+    rejected=true;
+    return route.fulfill({status:503,json:{error:'Cancellation unavailable. Retry.'}});
+   }
+   const ids=route.request().postDataJSON().itemIds;
+   assert.ok(ids.every(id=>remaining.some(item=>item.id===id)));
+   dismissedIds.push(...ids);
+   remaining=remaining.filter(item=>!ids.includes(item.id));
+   return route.fulfill({json:{cancelled:true}});
+  });
+  await page.goto(origin+'/');
+  await page.getByRole('heading',{name:'Life overview',exact:true}).waitFor();
+  await page.locator('#ct-intro').waitFor({state:'hidden'});
+  const pending=page.getByRole('button',{name:/sorted items waiting.*review before saving/});
+  await pending.click();
+  const dialog=page.getByRole('dialog',{name:'Check before saving'});
+  const list=dialog.locator('.dump-review-list');
+  const footer=dialog.getByRole('button',{name:/^Confirm all/});
+  await dialog.waitFor();
+  assert.equal(await dialog.evaluate(el=>Boolean(el.closest('.arctic-topbar'))),false,'Review must escape header stacking context');
+  assert.equal(await list.locator('.proto-dump-card').count(),3);
+  assert.ok(await list.evaluate(el=>el.scrollHeight>el.clientHeight),'Long review list must overflow its independent scroll container');
+  const before=await footer.boundingBox();
+  assert.ok(before&&before.y>=0&&before.y+before.height<=viewport.height,'Confirm footer must stay within viewport');
+  await list.hover();
+  await page.mouse.wheel(0,800);
+  await page.waitForFunction(()=>document.querySelector('.dump-review-list')?.scrollTop>0);
+  const after=await footer.boundingBox();
+  assert.ok(after&&Math.abs(before.y-after.y)<2,'Footer must not move while cards scroll');
+  assert.equal(await footer.evaluate(el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));}),true,'Dashboard must not cover the confirm button');
+  await list.evaluate(el=>{el.scrollTop=0;});
+  const amount=dialog.locator('input[id^="dump-amount-"]').first();
+  await amount.fill('abc');
+  await dialog.locator('button[aria-label^="Confirm "]').first().click();
+  await dialog.getByRole('status').filter({hasText:'Enter a valid positive amount'}).waitFor();
+  // Failure must leave all items in the modal. Retry dismisses one only.
+  const dismiss=dialog.locator('button[aria-label^="Dismiss "]').first();
+  await dismiss.click();
+  await dialog.getByRole('status').filter({hasText:'Cancellation unavailable. Retry.'}).waitFor();
+  assert.equal(await list.locator('.proto-dump-card').count(),3);
+  await dismiss.click();
+  await dialog.getByRole('button',{name:'Confirm all (2)',exact:true}).waitFor();
+  assert.equal(remaining.length,2);
+  if(viewport.width>760) await page.keyboard.press('Escape');
+  else await dialog.getByRole('button',{name:'Cancel dump',exact:true}).click();
+  await dialog.waitFor({state:'hidden'});
+  assert.equal(remaining.length,0);
+  assert.equal(new Set(dismissedIds).size,3);
+  await pending.waitFor({state:'hidden'});
+  signals.push(await page.evaluate(()=>window.__previewSignals));
+  await Promise.all([page.waitForResponse(response=>response.url()===origin+'/api/dumps'&&response.request().method()==='GET'),page.reload()]);
+  await page.getByRole('heading',{name:'Life overview',exact:true}).waitFor();
+  await pending.waitFor({state:'hidden'});
+  signals.push(await page.evaluate(()=>window.__previewSignals));
+  await page.unroute(origin+'/api/dumps');
+  await page.unroute(origin+'/api/dumps/cancel');
+ }
+ await page.setViewportSize({width:1280,height:900});
+ console.log('PASS: desktop/mobile dump review scrolling, validation, acknowledged individual/batch cancellation, failure retry and reload with isolated fixture.');
+ // Verify actual desktop pointer behavior and the shared selected-control palette.
+ await page.goto(origin+'/');
+ await page.getByRole('heading',{name:'Life overview',exact:true}).waitFor();
+ await page.locator('#ct-intro').waitFor({state:'hidden'});
+ const rail=page.getByRole('navigation',{name:'Main navigation'});
+ const waitRailWidth=width=>page.waitForFunction(expected=>Math.abs(document.querySelector('.arctic-rail').getBoundingClientRect().width-expected)<1,width);
+ await page.mouse.move(1100,850);
+ await waitRailWidth(60);
+ await rail.hover();
+ await waitRailWidth(178);
+ await rail.getByRole('link',{name:'Tasks',exact:true}).click();
+ await page.waitForURL(origin+'/tasks');
+ await page.getByRole('heading',{name:'Your tasks',exact:true}).waitFor();
+ await waitRailWidth(178);
+ await page.mouse.move(1100,850);
+ await waitRailWidth(60);
+ assert.equal(await rail.getByRole('link',{name:'Tasks',exact:true}).getAttribute('aria-current'),'page');
+ assert.equal(await rail.locator('.arctic-rail-selection').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(67, 94, 107)');
+ assert.equal(await page.locator('.arctic-avatar').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(67, 94, 107)');
+ const selectedFilter=page.locator('.filter-pills button[aria-pressed=true]').first();
+ await selectedFilter.waitFor();
+ assert.equal(await selectedFilter.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(67, 94, 107)');
+ await page.keyboard.press('Tab');
+ await rail.getByRole('link',{name:'Assignments',exact:true}).focus();
+ await waitRailWidth(178);
+ signals.push(await page.evaluate(()=>window.__previewSignals));
+ console.log('PASS: desktop rail collapses after pointer exit, active route and darker filters remain visible, keyboard focus still expands the rail.');
  await page.goto(origin+'/settings');
  await page.getByText('Synthetic read-only demo',{exact:false}).first().waitFor();
  const reminderSwitch=page.getByRole('switch',{name:'Class reminders',exact:true});
@@ -189,33 +289,6 @@ try {
  assert.match(await page.getByLabel('Current automatic AI context',{exact:true}).textContent(),/Synthetic context only/);
  assert.equal(await page.evaluate(()=>localStorage.length),0,'Synthetic privacy review never persists permission');
  signals.push(await page.evaluate(()=>window.__previewSignals));
- // Verify actual desktop pointer behavior and the shared selected-control palette.
- await page.goto(origin+'/');
- await page.getByRole('heading',{name:'Life overview',exact:true}).waitFor();
- await page.locator('#ct-intro').waitFor({state:'hidden'});
- const rail=page.getByRole('navigation',{name:'Main navigation'});
- const waitRailWidth=width=>page.waitForFunction(expected=>Math.abs(document.querySelector('.arctic-rail').getBoundingClientRect().width-expected)<1,width);
- await page.mouse.move(1100,850);
- await waitRailWidth(60);
- await rail.hover();
- await waitRailWidth(178);
- await rail.getByRole('link',{name:'Tasks',exact:true}).click();
- await page.waitForURL(origin+'/tasks');
- await page.getByRole('heading',{name:'Your tasks',exact:true}).waitFor();
- await waitRailWidth(178);
- await page.mouse.move(1100,850);
- await waitRailWidth(60);
- assert.equal(await rail.getByRole('link',{name:'Tasks',exact:true}).getAttribute('aria-current'),'page');
- assert.equal(await rail.locator('.arctic-rail-selection').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(67, 94, 107)');
- assert.equal(await page.locator('.arctic-avatar').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(67, 94, 107)');
- const selectedFilter=page.locator('.filter-pills button[aria-pressed=true]').first();
- await selectedFilter.waitFor();
- assert.equal(await selectedFilter.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(67, 94, 107)');
- await page.keyboard.press('Tab');
- await rail.getByRole('link',{name:'Assignments',exact:true}).focus();
- await waitRailWidth(178);
- signals.push(await page.evaluate(()=>window.__previewSignals));
- console.log('PASS: desktop rail collapses after pointer exit, active route and darker filters remain visible, keyboard focus still expands the rail.');
  assert.deepEqual(outbound,[],'The browser attempted an external network request');
  for(const sample of signals) {
   assert.equal(sample.offlineStorage,0);assert.equal(sample.offlineLocks,0);assert.equal(sample.geolocation,0);assert.equal(sample.push,0);assert.equal(sample.worker,0);assert.deepEqual(sample.socket,[]);assert.deepEqual(sample.beacon,[]);
