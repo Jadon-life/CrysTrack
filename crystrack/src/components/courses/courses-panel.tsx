@@ -89,7 +89,7 @@ export function CoursesPanel() {
                 {materials.filter((material) => material.course_id === course.id).map((material) => (
                   <p key={material.id} className="mt-1 break-words text-xs text-white/70">
                     {material.url ? (
-                      <a href={material.url} target="_blank" rel="noreferrer" className="text-sky-300 hover:underline">{material.title}</a>
+                      <a href={material.url} target="_blank" rel="noreferrer" className="text-[#A9E4F7] hover:underline">{material.title}</a>
                     ) : material.title}{' '}
                     <span className="text-white/50">({material.kind})</span>
                   </p>

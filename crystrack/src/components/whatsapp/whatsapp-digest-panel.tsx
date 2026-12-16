@@ -28,8 +28,8 @@ import type { DigestAnnouncement, WhatsAppDigest } from '@/lib/whatsapp-digest';
 // pointers only — heavy files stay in NotebookLM/Drive.
 
 const LABEL_META: Record<string, { text: string; chip: string; icon: typeof ShieldCheck }> = {
-  confirmed: { text: 'Confirmed', chip: 'bg-emerald-400/15 text-emerald-200 border-emerald-400/25', icon: ShieldCheck },
-  likely: { text: 'Likely true', chip: 'bg-amber-400/15 text-amber-200 border-amber-400/25', icon: ShieldQuestion },
+  confirmed: { text: 'Confirmed', chip: 'bg-[#4DB6D6]/15 text-[#A9E4F7] border-[#4DB6D6]/25', icon: ShieldCheck },
+  likely: { text: 'Likely true', chip: 'bg-[#4DB6D6]/15 text-[#A9E4F7] border-[#4DB6D6]/25', icon: ShieldQuestion },
   unverified: { text: 'Unverified', chip: 'bg-white/10 text-white/80 border-white/15', icon: ShieldQuestion },
 };
 
@@ -53,7 +53,7 @@ function AnnouncementCard({ item }: { item: DigestAnnouncement }) {
     <article
       className={cn(
         'rounded-xl border bg-black/15 p-3',
-        item.urgent ? 'border-red-400/30' : 'border-white/[0.08]',
+        item.urgent ? 'border-[#4DB6D6]/30' : 'border-white/[0.08]',
         item.falseAlarm && 'opacity-100',
       )}
     >
@@ -64,12 +64,12 @@ function AnnouncementCard({ item }: { item: DigestAnnouncement }) {
           {item.courseCode ? ` · ${item.courseCode}` : ''}
         </span>
         {item.urgent && (
-          <span className="rounded-full border border-red-400/30 bg-red-500/15 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-red-200">
+          <span className="rounded-full border border-[#4DB6D6]/30 bg-[#1E7EA0]/15 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-[#A9E4F7]">
             ASAP
           </span>
         )}
         {item.falseAlarm ? (
-          <span className="rounded-full border border-red-400/30 bg-red-500/10 px-2 py-0.5 text-[11px] font-semibold text-red-200">
+          <span className="rounded-full border border-[#4DB6D6]/30 bg-[#1E7EA0]/10 px-2 py-0.5 text-[11px] font-semibold text-[#A9E4F7]">
             False alarm — corrected
           </span>
         ) : (
@@ -85,7 +85,7 @@ function AnnouncementCard({ item }: { item: DigestAnnouncement }) {
       <blockquote
         className={cn(
           'mt-2 border-l-2 border-white/15 pl-3 text-sm leading-relaxed text-white/90',
-          item.falseAlarm && 'line-through decoration-red-300/50',
+          item.falseAlarm && 'line-through decoration-[#A9E4F7]/50',
         )}
       >
         “{item.quote}”
@@ -98,7 +98,7 @@ function AnnouncementCard({ item }: { item: DigestAnnouncement }) {
         </p>
       )}
       {item.correction && (
-        <p className="mt-2 text-xs leading-relaxed text-red-200/90">
+        <p className="mt-2 text-xs leading-relaxed text-[#A9E4F7]/90">
           Correction by {item.correction.sender}: “{item.correction.quote}”
         </p>
       )}
@@ -208,7 +208,7 @@ export function WhatsAppDigestPanel() {
   };
 
   const inputClass =
-    'min-h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-sm text-white placeholder:text-white/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300';
+    'min-h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-sm text-white placeholder:text-white/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7]';
 
   return (
     <GlassCard padding="md" className="space-y-4">
@@ -232,7 +232,7 @@ export function WhatsAppDigestPanel() {
         </label>
         <label className="block">
           <span className="mb-1 block text-xs text-[var(--theme-text-muted)]">Trusted senders — class rep, admin (comma-separated)</span>
-          <input value={trusted} onChange={(e) => setTrusted(e.target.value)} placeholder="e.g. Adaeze Class Rep, Tunde" className={inputClass} />
+          <input value={trusted} onChange={(e) => setTrusted(e.target.value)} placeholder="e.g. Class Rep, Course Tutor" className={inputClass} />
         </label>
       </div>
 
@@ -252,7 +252,7 @@ export function WhatsAppDigestPanel() {
           type="button"
           disabled={busy}
           onClick={() => fileRef.current?.click()}
-          className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[var(--theme-border)] bg-white/10 px-4 text-sm font-semibold text-white hover:bg-white/15 disabled:cursor-wait disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300"
+          className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[var(--theme-border)] bg-white/10 px-4 text-sm font-semibold text-white hover:bg-white/15 disabled:cursor-wait disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7]"
         >
           {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Upload className="h-4 w-4" aria-hidden="true" />}
           {busy ? 'Digesting…' : 'Import export (.txt / .zip)'}
@@ -261,12 +261,12 @@ export function WhatsAppDigestPanel() {
           type="button"
           aria-expanded={showPaste}
           onClick={() => setShowPaste(!showPaste)}
-          className="inline-flex min-h-11 items-center rounded-xl border border-white/10 px-4 text-sm text-[var(--theme-text-muted)] hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300"
+          className="inline-flex min-h-11 items-center rounded-xl border border-white/10 px-4 text-sm text-[var(--theme-text-muted)] hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7]"
         >
           Or paste messages / export text
         </button>
         {storageReady === false && (
-          <span className="text-xs text-amber-200/90">Digest works now; saving to History is not set up on the server yet.</span>
+          <span className="text-xs text-[#A9E4F7]/90">Digest works now; saving to History is not set up on the server yet.</span>
         )}
       </div>
 
@@ -278,7 +278,7 @@ export function WhatsAppDigestPanel() {
               value={pasteText}
               onChange={(e) => setPasteText(e.target.value)}
               rows={6}
-              placeholder={'Adaeze Class Rep: Venue changed, now holding at LT2\nOr paste a whole export…'}
+              placeholder={'Class Rep: Venue changed, now holding at LT2\nOr paste a whole export…'}
               className={cn(inputClass, 'min-h-32')}
             />
           </label>
@@ -286,7 +286,7 @@ export function WhatsAppDigestPanel() {
             type="button"
             disabled={busy || !pasteText.trim()}
             onClick={onPaste}
-            className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[var(--theme-border)] bg-white/10 px-4 text-sm font-semibold text-white hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300"
+            className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[var(--theme-border)] bg-white/10 px-4 text-sm font-semibold text-white hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7]"
           >
             {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
             Digest pasted messages
@@ -295,7 +295,7 @@ export function WhatsAppDigestPanel() {
       )}
 
       {error && (
-        <div role="alert" className="rounded-xl border border-red-400/25 bg-red-500/10 px-4 py-3 text-sm text-red-200">
+        <div role="alert" className="rounded-xl border border-[#4DB6D6]/25 bg-[#1E7EA0]/10 px-4 py-3 text-sm text-[#A9E4F7]">
           {error}
         </div>
       )}
@@ -314,7 +314,7 @@ export function WhatsAppDigestPanel() {
                   setDigest(row.digest);
                   setSaveNote('');
                 }}
-                className="flex min-h-10 flex-wrap items-center gap-2 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300"
+                className="flex min-h-10 flex-wrap items-center gap-2 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7]"
               >
                 <span className="font-medium">{row.group_name || 'WhatsApp group'}</span>
                 <span className="text-xs text-[var(--theme-text-muted)]">
@@ -327,7 +327,7 @@ export function WhatsAppDigestPanel() {
                 type="button"
                 aria-label={`Delete saved digest for ${row.group_name || 'WhatsApp group'}`}
                 onClick={() => void deleteSaved(row.id)}
-                className="ml-auto inline-flex min-h-10 items-center rounded-lg border border-white/10 px-3 text-xs text-[var(--theme-text-muted)] hover:bg-white/5 hover:text-red-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300"
+                className="ml-auto inline-flex min-h-10 items-center rounded-lg border border-white/10 px-3 text-xs text-[var(--theme-text-muted)] hover:bg-white/5 hover:text-[#A9E4F7] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7]"
               >
                 Delete
               </button>
@@ -351,7 +351,7 @@ export function WhatsAppDigestPanel() {
             {digest.window && (
               <p className="mt-1 text-xs leading-relaxed text-[var(--theme-text-muted)]">🕒 {digest.window.label}</p>
             )}
-            {saveNote && <p className="mt-1 text-xs text-emerald-200/90">{saveNote}</p>}
+            {saveNote && <p className="mt-1 text-xs text-[#A9E4F7]/90">{saveNote}</p>}
             {digest.authoritativeSenders.length > 0 && (
               <p className="mt-1 text-xs text-[var(--theme-text-muted)]">
                 Trusted for labels: {digest.authoritativeSenders.map((a) => `${a.sender} (${a.why})`).join('; ')}
@@ -364,7 +364,7 @@ export function WhatsAppDigestPanel() {
               <h3 className="text-sm font-semibold text-white">✅ What you need to do</h3>
               <ul className="space-y-1.5">
                 {digest.actions.map((action, i) => (
-                  <li key={i} className="rounded-lg border border-emerald-400/20 bg-emerald-400/5 px-3 py-2 text-sm text-white/90">
+                  <li key={i} className="rounded-lg border border-[#4DB6D6]/20 bg-[#4DB6D6]/5 px-3 py-2 text-sm text-white/90">
                     {action.text}
                     <span className="block text-xs text-[var(--theme-text-muted)]">
                       {action.sender ? `${action.sender} · ` : ''}{action.atText} — “{action.quote}”
@@ -377,7 +377,7 @@ export function WhatsAppDigestPanel() {
 
           {digest.urgent.length > 0 && (
             <div className="space-y-2">
-              <h3 className="flex items-center gap-2 text-sm font-bold text-red-200">
+              <h3 className="flex items-center gap-2 text-sm font-bold text-[#A9E4F7]">
                 <AlertTriangle className="h-4 w-4" aria-hidden="true" /> Urgent — venue / cancellation
               </h3>
               {digest.urgent.map((item, i) => (

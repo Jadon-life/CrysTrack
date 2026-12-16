@@ -94,21 +94,21 @@ export function OfflineWorkspaceControls() {
   };
 
   return (
-    <section aria-label="Offline and sync" className="rounded-2xl border border-cyan-100/20 bg-cyan-950/20 p-4 space-y-3">
+    <section aria-label="Offline and sync" className="rounded-2xl border border-[#E6F8FF]/20 bg-[#0B2A3D]/20 p-4 space-y-3">
       <h3 className="text-lg font-semibold text-white">Offline &amp; sync</h3>
-      <p className="text-sm text-slate-200">
+      <p className="text-sm text-[#A9E4F7]">
         CrysTrack works offline automatically — no setup and no passphrase.
         Routines, money entries and dumps you save without a connection are
         kept on this device and sync by themselves when the connection
         returns. Your last saved copy also opens offline.
       </p>
-      <p className="text-sm text-slate-200" role="status">
+      <p className="text-sm text-[#A9E4F7]" role="status">
         {pending > 0
           ? `${pending} change${pending === 1 ? '' : 's'} waiting to sync.`
           : 'Everything on this device is synced.'}
         {lastSync ? ` Last synced ${new Date(lastSync).toLocaleString()}.` : ''}
       </p>
-      <p className="text-xs text-slate-300">
+      <p className="text-xs text-[#A9E4F7]">
         The device copy belongs to your account only: signing out or
         switching accounts removes it. On a shared device, clear it below
         when you finish.
@@ -117,16 +117,16 @@ export function OfflineWorkspaceControls() {
         {pending > 0 && (
           <button type="button" disabled={busy || preview}
             onClick={() => void syncOutbox()}
-            className="min-h-11 rounded-xl border border-cyan-300/50 px-4 text-cyan-100 disabled:opacity-40">
+            className="min-h-11 rounded-xl border border-[#A9E4F7]/50 px-4 text-[#E6F8FF] disabled:opacity-40">
             Sync now
           </button>
         )}
         <button type="button" disabled={busy || preview} onClick={() => void clear()}
-          className="min-h-11 rounded-xl border border-red-300/40 px-4 text-sm text-red-200 disabled:opacity-40">
+          className="min-h-11 rounded-xl border border-[#A9E4F7]/40 px-4 text-sm text-[#A9E4F7] disabled:opacity-40">
           Clear device copy
         </button>
       </div>
-      {message && <p role="status" className="text-sm text-cyan-100">{message}</p>}
+      {message && <p role="status" className="text-sm text-[#E6F8FF]">{message}</p>}
     </section>
   );
 }

@@ -46,7 +46,7 @@ const initialPrefs = {
 export default function SettingsPage() {
   const { user, refreshUser } = useAuth();
   const supabase = useMemo(() => isRestrictedPreview() ? null : createSupabaseClient(), []);
-  const { preference, setPreference, reducedMotion, setReducedMotion } = useTheme();
+  const { preference, setPreference, palette, setPalette, reducedMotion, setReducedMotion } = useTheme();
   const [active, setActive] = useState('profile');
   useEffect(()=>{const privacy=()=>{if(window.location.hash==='#ai-privacy')setActive('privacy')};privacy();window.addEventListener('hashchange',privacy);return()=>window.removeEventListener('hashchange',privacy)},[]);
   const [prefs, setPrefs] = useState(initialPrefs);
@@ -54,6 +54,7 @@ export default function SettingsPage() {
   const [status, setStatus] = useState('');
   const [pushSetup, setPushSetup] = useState<PushSetupStatus>('permission-required');
   const [avatarUploading, setAvatarUploading] = useState(false);
+  const [displayCurrency, setDisplayCurrency] = useState<'NGN'|'USD'>('NGN');
 
   const load = useCallback(async () => {
     const [prefsResponse, profileResponse] = await Promise.all([
@@ -301,12 +302,55 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="scenic-readable-copy px-4 py-3"><p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--theme-primary)]">CrysTrack</p><h1 className="text-2xl font-bold text-white mt-1">Settings</h1><p className="text-sm text-[var(--theme-text-muted)] mt-1">Preferences now persist and drive the real adaptive experience.</p></div>
+      <div className="page-head">
+        <span className="proto-eyebrow">Make room for your way</span>
+        <h1>Settings.</h1>
+        <p>A little space for your own rhythm.</p>
+      </div>
       {status && <div className="rounded-xl border border-[var(--theme-border)] bg-black/20 px-4 py-3 text-sm text-white">{status}</div>}
+
+      <section className="panel" aria-label="A familiar face">
+        <h2>A familiar face</h2>
+        <p className="sub">What should CrysTrack call you?</p>
+        <div className="mt-5 flex items-end gap-3">
+          <span aria-hidden="true" className="grid h-[52px] w-[52px] shrink-0 place-items-center rounded-2xl border text-xl" style={{borderColor:'var(--line)',fontFamily:'var(--font-instrument-serif),Georgia,serif'}}>{String(profile?.display_name || 'there').slice(0,1).toUpperCase()}</span>
+          <label className="min-w-0 flex-1">
+            <span className="sub block">Your name</span>
+            <input value={profile?.display_name || ''} onChange={(e) => setProfile((c: any) => ({ ...(c || {}), display_name: e.target.value }))}
+              className="mt-1 min-h-[52px] w-full rounded-2xl border bg-transparent px-4 text-[15px]" style={{borderColor:'var(--line)'}} aria-label="Your name" />
+          </label>
+          <button type="button" onClick={() => void saveProfile()} className="min-h-[52px] shrink-0 rounded-2xl px-5 text-sm font-semibold" style={{background:'var(--accent)',color:'var(--accent-ink)'}}>Save</button>
+        </div>
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t pt-6" style={{borderColor:'var(--line)'}}>
+          <div><h3 className="text-[15px] font-semibold">Currency</h3><p className="sub">Choose how amounts are displayed.</p></div>
+          <div className="proto-segmented" role="group" aria-label="Display currency">
+            <button type="button" aria-pressed={displayCurrency==='NGN'} className={displayCurrency==='NGN'?'is-active':''} onClick={() => setDisplayCurrency('NGN')}>₦ NGN</button>
+            <button type="button" aria-pressed={displayCurrency==='USD'} className={displayCurrency==='USD'?'is-active':''} onClick={() => setDisplayCurrency('USD')}>$ USD</button>
+          </div>
+        </div>
+        <p className="sub mt-4">The dollar preview uses a fixed demo rate of ₦1,550 per $1. Amounts are entered in naira.</p>
+      </section>
+
+      <section className="panel" aria-label="In your own rhythm">
+        <h2>In your own rhythm</h2>
+        <p className="sub">Preferences for this demo.</p>
+        <div className="mt-4 flex items-center justify-between gap-3 py-3">
+          <div><p className="text-[15px] font-medium">Class reminders</p><p className="sub">A quiet nudge before class.</p></div>
+          <button type="button" role="switch" aria-checked={!prefs.dnd_enabled} aria-label="Class reminders"
+            onClick={() => setPrefs((c: any) => ({ ...c, dnd_enabled: !c.dnd_enabled }))}
+            className="relative h-8 w-14 shrink-0 rounded-full transition-colors" style={{background: prefs.dnd_enabled ? 'var(--surface-3)' : 'var(--accent)'}}>
+            <span className="absolute top-1 h-6 w-6 rounded-full bg-white transition-all" style={{left: prefs.dnd_enabled ? 4 : 24}} />
+          </button>
+        </div>
+        <div className="flex items-center justify-between gap-3 border-t py-3" style={{borderColor:'var(--line)'}}>
+          <div><p className="text-[15px] font-medium">Deadline alerts</p><p className="sub">Before an assignment is due.</p></div>
+          <button type="button" className="arctic-btn" onClick={() => setActive('reminders')}>Manage</button>
+        </div>
+      </section>
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-5">
         <GlassCard padding="sm" className="lg:col-span-1 h-fit">
-          <div className="space-y-1">{sections.map(({ id, label, icon: Icon }) => <button key={id} onClick={() => setActive(id)} className={cn('w-full flex items-center gap-3 px-3 py-3 rounded-xl text-sm font-medium transition-all', active === id ? 'bg-white/10 text-white' : 'text-[var(--theme-text-muted)] hover:text-white hover:bg-white/5')}><Icon className="w-4 h-4" /><span className="flex-1 text-left">{label}</span><ChevronRight className="w-4 h-4 opacity-90" /></button>)}</div>
+          <div className="space-y-1">{sections.map(({ id, label, icon: Icon }) => <button key={id} onClick={() => setActive(id)} className={cn('w-full flex items-center gap-3 px-3 py-3 rounded-xl text-sm font-medium transition-all', active === id ? 'bg-gradient-to-r from-[rgba(169,228,247,.9)] to-[rgba(77,182,214,.9)] text-[#0B2A3D] font-bold' : 'text-[var(--theme-text-muted)] hover:text-white hover:bg-white/5')}><Icon className="w-4 h-4" /><span className="flex-1 text-left">{label}</span><ChevronRight className="w-4 h-4 opacity-90" /></button>)}</div>
         </GlassCard>
 
         <div className="lg:col-span-3">
@@ -366,7 +410,7 @@ export default function SettingsPage() {
                           type="button"
                           disabled={avatarUploading}
                           onClick={() => void removeAvatar()}
-                          className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-red-300 hover:bg-red-500/10 disabled:opacity-50"
+                          className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-[#A9E4F7] hover:bg-[#1E7EA0]/10 disabled:opacity-50"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                           Remove
@@ -399,7 +443,7 @@ export default function SettingsPage() {
                   <input
                     value={user?.email || ''}
                     disabled
-                    className="w-full bg-white/[0.025] border border-white/10 rounded-lg px-4 py-2.5 text-sm text-slate-500"
+                    className="w-full bg-white/[0.025] border border-white/10 rounded-lg px-4 py-2.5 text-sm text-[#1E7EA0]"
                   />
                 </div>
 
@@ -428,10 +472,11 @@ export default function SettingsPage() {
 
           {active === 'reminders' && <div className="space-y-4">
             <GlassCard padding="lg"><h2 className="text-lg font-semibold text-white">Notification channels</h2><p className="text-xs text-[var(--theme-text-muted)] mt-1 mb-5">Reminders use Web Push and Telegram.</p><div className="grid sm:grid-cols-2 gap-3"><div className="rounded-xl border border-white/10 bg-black/10 p-4"><div className="flex items-center gap-2"><Zap className="w-4 h-4 text-[var(--theme-primary)]" /><p className="text-sm font-semibold text-white">Web Push</p></div><p className="text-xs text-[var(--theme-text-muted)] mt-2">{pushCopy[pushSetup]}</p>{pushSetup !== 'subscribed' && <button onClick={() => void enablePush()} className="text-xs font-semibold text-[var(--theme-primary)] mt-3">{pushSetup === 'permission-required' ? 'Enable reminders' : 'Retry setup'}</button>}</div><TelegramConnectPanel /></div></GlassCard>
-            <GlassCard padding="lg"><h2 className="text-lg font-semibold text-white mb-5">Reminder defaults</h2><div className="space-y-5"><div><label className="block text-xs text-[var(--theme-text-muted)] mb-1.5">Default channel</label><select value={defaultChannel} onChange={(e) => setDefaultChannel(e.target.value)} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2.5 text-sm text-white"><option value="push" className="bg-slate-950">Web Push</option></select></div><div className="grid sm:grid-cols-2 gap-4"><div><label className="block text-xs text-[var(--theme-text-muted)] mb-1.5">Untimed task reminder</label><input type="time" value={prefs.untimed_task_reminder_time} onChange={(e) => setPrefs((current: any) => ({ ...current, untimed_task_reminder_time: e.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2.5 text-sm text-white" /></div><div><label className="block text-xs text-[var(--theme-text-muted)] mb-1.5">Incomplete task reminder</label><input type="time" value={prefs.incomplete_task_reminder_time} onChange={(e) => setPrefs((current: any) => ({ ...current, incomplete_task_reminder_time: e.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2.5 text-sm text-white" /></div></div><div className="border-t border-white/10 pt-4"><div className="flex items-center justify-between"><div><p className="text-sm font-medium text-white">Do Not Disturb</p><p className="text-xs text-[var(--theme-text-muted)]">Urgent assignments may bypass DND; ordinary alerts wait.</p></div><button type="button" onClick={() => setPrefs((current: any) => ({ ...current, dnd_enabled: !current.dnd_enabled }))} className={cn('w-11 h-6 rounded-full relative transition-colors', prefs.dnd_enabled ? 'bg-[var(--theme-primary)]' : 'bg-white/10')}><span className={cn('absolute top-1 w-4 h-4 rounded-full bg-white transition-all', prefs.dnd_enabled ? 'left-6' : 'left-1')} /></button></div>{prefs.dnd_enabled && <div className="grid grid-cols-2 gap-3 mt-3"><input type="time" value={prefs.dnd_start_time} onChange={(e) => setPrefs((current: any) => ({ ...current, dnd_start_time: e.target.value }))} className="bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white" /><input type="time" value={prefs.dnd_end_time} onChange={(e) => setPrefs((current: any) => ({ ...current, dnd_end_time: e.target.value }))} className="bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white" /></div>}</div><Button variant="primary" onClick={() => void savePrefs()}>Save reminder settings</Button></div></GlassCard>
+            <GlassCard padding="lg"><h2 className="text-lg font-semibold text-white mb-5">Reminder defaults</h2><div className="space-y-5"><div><label className="block text-xs text-[var(--theme-text-muted)] mb-1.5">Default channel</label><select value={defaultChannel} onChange={(e) => setDefaultChannel(e.target.value)} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2.5 text-sm text-white"><option value="push" className="bg-[#0B2A3D]">Web Push</option></select></div><div className="grid sm:grid-cols-2 gap-4"><div><label className="block text-xs text-[var(--theme-text-muted)] mb-1.5">Untimed task reminder</label><input type="time" value={prefs.untimed_task_reminder_time} onChange={(e) => setPrefs((current: any) => ({ ...current, untimed_task_reminder_time: e.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2.5 text-sm text-white" /></div><div><label className="block text-xs text-[var(--theme-text-muted)] mb-1.5">Incomplete task reminder</label><input type="time" value={prefs.incomplete_task_reminder_time} onChange={(e) => setPrefs((current: any) => ({ ...current, incomplete_task_reminder_time: e.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2.5 text-sm text-white" /></div></div><div className="border-t border-white/10 pt-4"><div className="flex items-center justify-between"><div><p className="text-sm font-medium text-white">Do Not Disturb</p><p className="text-xs text-[var(--theme-text-muted)]">Urgent assignments may bypass DND; ordinary alerts wait.</p></div><button type="button" onClick={() => setPrefs((current: any) => ({ ...current, dnd_enabled: !current.dnd_enabled }))} className={cn('w-11 h-6 rounded-full relative transition-colors', prefs.dnd_enabled ? 'bg-[var(--theme-primary)]' : 'bg-white/10')}><span className={cn('absolute top-1 w-4 h-4 rounded-full bg-white transition-all', prefs.dnd_enabled ? 'left-6' : 'left-1')} /></button></div>{prefs.dnd_enabled && <div className="grid grid-cols-2 gap-3 mt-3"><input type="time" value={prefs.dnd_start_time} onChange={(e) => setPrefs((current: any) => ({ ...current, dnd_start_time: e.target.value }))} className="bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white" /><input type="time" value={prefs.dnd_end_time} onChange={(e) => setPrefs((current: any) => ({ ...current, dnd_end_time: e.target.value }))} className="bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white" /></div>}</div><Button variant="primary" onClick={() => void savePrefs()}>Save reminder settings</Button></div></GlassCard>
           </div>}
 
-          {active === 'appearance' && <GlassCard padding="lg"><h2 className="text-lg font-semibold text-white mb-2">Appearance</h2><p className="mb-5 text-sm text-[var(--theme-text-muted)]">The physical switch in the top bar controls Light and Dark. Choose Adaptive here to restore automatic time-of-day appearance.</p><div className="grid grid-cols-3 gap-3">{[{ id: 'adaptive', label: 'Adaptive', icon: Monitor }, { id: 'light', label: 'Light', icon: Sun }, { id: 'dark', label: 'Dark', icon: Moon }].map(({ id, label, icon: Icon }) => <button key={id} onClick={() => void setPreference(id as any)} className={cn('rounded-xl border p-4 flex flex-col items-center gap-2', preference === id ? 'border-[var(--theme-primary)] bg-white/10 text-white' : 'border-white/10 text-[var(--theme-text-muted)]')}><Icon className="w-5 h-5" /><span className="text-xs font-medium">{label}</span></button>)}</div><div className="flex items-center justify-between mt-6 pt-5 border-t border-white/10"><div><p className="text-sm font-medium text-white">Reduced motion</p><p className="text-xs text-[var(--theme-text-muted)]">Reduce environmental and interface motion.</p></div><button type="button" onClick={() => setReducedMotion(!reducedMotion)} className={cn('w-11 h-6 rounded-full relative transition-colors', reducedMotion ? 'bg-[var(--theme-primary)]' : 'bg-white/10')}><span className={cn('absolute top-1 w-4 h-4 rounded-full bg-white transition-all', reducedMotion ? 'left-6' : 'left-1')} /></button></div><ImmersiveIntroToggle /></GlassCard>}
+          {active === 'appearance' && <GlassCard padding="lg"><h2 className="text-lg font-semibold text-white mb-2">Appearance</h2><p className="mb-5 text-sm text-[var(--theme-text-muted)]">Arctic Dark is the CrysTrack theme.</p><div className="flex items-center justify-between mt-6 pt-5 border-t border-white/10"><div><p className="text-sm font-medium text-white">Reduced motion</p><p className="text-xs text-[var(--theme-text-muted)]">Reduce environmental and interface motion.</p></div><button type="button" aria-pressed={reducedMotion} onClick={() => setReducedMotion(!reducedMotion)} className={cn('w-11 h-6 rounded-full relative transition-colors', reducedMotion ? 'bg-[var(--theme-primary)]' : 'bg-white/10')}><span className={cn('absolute top-1 w-4 h-4 rounded-full bg-white transition-all', reducedMotion ? 'left-6' : 'left-1')} /></button></div><ImmersiveIntroToggle /></GlassCard>}
+          
 
 
           {active === 'data-tools' && <CsvTools onChange={async () => {}} />}

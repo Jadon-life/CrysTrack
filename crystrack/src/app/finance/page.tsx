@@ -47,6 +47,9 @@ import { nextDailyBoundary } from '@/lib/today-streak';
 import { useWealthCurrency } from '@/lib/wealth-currency';
 import { sourceAmountToNgn, type InputMoneyCurrency } from '@/lib/wealth-input-currency';
 import { isRestrictedPreview } from '@/lib/preview/mode';
+import { AnimatePresence, motion } from 'framer-motion';
+import { X } from 'lucide-react';
+import { Gauge } from '@/components/prototype/scene';
 
 const emptyData = {
   entries: [] as any[],
@@ -62,6 +65,7 @@ export default function WealthPage() {
   const [data, setData] = useState(emptyData);
   const [ledgerRevision,setLedgerRevision] = useState(0);
   const [showRecent, setShowRecent] = useState(false);
+  const [flowTab, setFlowTab] = useState<'expense'|'income'|'saving'>('expense');
   const readGeneration=useRef(0);
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState('');
@@ -75,6 +79,7 @@ export default function WealthPage() {
   const [showExpected, setShowExpected] = useState(false);
   const [repayingDebt, setRepayingDebt] = useState<any>(null);
   const [confirmingFlow, setConfirmingFlow] = useState<any>(null);
+  const [selectedTarget, setSelectedTarget] = useState<any>(null);
 
   const [entry, setEntry] = useState({
     flowKind: 'expense',
@@ -255,58 +260,95 @@ export default function WealthPage() {
     </GlassCard>
   );
 
-  const headlineCards = [
-    { label: 'Money available', value: summary?.availableBalance || 0, icon: WalletCards, tone: 'text-emerald-300', note: 'Cash you can use now' },
-    { label: 'Safe to spend', value: summary?.safeToSpend || 0, icon: Banknote, tone: 'text-amber-300', note: 'After bills, expected spending & due debt' },
-    { label: 'Saved', value: summary?.savedBalance || 0, icon: ShieldCheck, tone: 'text-sky-300', note: 'Set aside, not in available cash' },
-  ];
-
   const detailCards = [
-    { label: 'Net cashflow', value: summary?.netSpendableFlow || 0, icon: summary?.netSpendableFlow >= 0 ? TrendingUp : TrendingDown, tone: summary?.netSpendableFlow >= 0 ? 'text-emerald-300' : 'text-red-300', note: 'Income − expenses − savings' },
-    { label: 'Net position', value: summary?.netPosition || 0, icon: CircleDollarSign, tone: 'text-violet-300', note: 'Available + saved + owed to you − owed' },
+    { label: 'Net cashflow', value: summary?.netSpendableFlow || 0, icon: summary?.netSpendableFlow >= 0 ? TrendingUp : TrendingDown, tone: summary?.netSpendableFlow >= 0 ? 'text-[#A9E4F7]' : 'text-[#A9E4F7]', note: 'Income − expenses − savings' },
+    { label: 'Net position', value: summary?.netPosition || 0, icon: CircleDollarSign, tone: 'text-[#A9E4F7]', note: 'Available + saved + owed to you − owed' },
   ];
 
+  const anchorDay = data.reporting?.today || new Date().toISOString().slice(0, 10);
+  const barDays = Array.from({ length: 7 }, (_, i) => {
+    const day = new Date(`${anchorDay}T12:00:00Z`); day.setUTCDate(day.getUTCDate() - (6 - i));
+    const key = day.toISOString().slice(0, 10);
+    const total = (data.entries || [])
+      .filter((item: any) => String(item.date || '').slice(0, 10) === key && (item.flow_kind || item.type) === flowTab)
+      .reduce((sum: number, item: any) => sum + Math.abs(Number(item.amount || 0)), 0);
+    return { label: i === 6 ? 'Today' : ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][day.getUTCDay()], total, key };
+  });
+  const flowTotal = barDays.reduce((sum, d) => sum + d.total, 0);
+  const flowRange = `${new Date(`${barDays[0].key}T12:00:00Z`).toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'})} – ${new Date(`${anchorDay}T12:00:00Z`).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})}`;
   return (
-    <div className="space-y-5 pb-8">
-      <section className="scenic-readable-copy flex flex-col xl:flex-row xl:items-end justify-between gap-3">
-        <div>
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-[var(--theme-primary)]">CrysTrack</p>
-          <h1 className="dashboard-hero-title text-3xl sm:text-4xl font-semibold mt-1">Wealth</h1>
-          <p className="dashboard-hero-copy text-sm mt-2">What you have, what is safe to spend, and what you have saved.</p>
-        </div>
+    <div className="space-y-4 pb-8">
+      <div className="page-head">
+        <span className="proto-eyebrow">Know where it goes</span>
+        <h1>Money, counted.</h1>
+        <p>Balance, spending and savings. Clear enough to make the next decision.</p>
+      </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="wealth-segmented" aria-label="Wealth display currency">
-            <button type="button" onClick={() => setCurrency('NGN')} className={currency === 'NGN' ? 'is-active' : ''}>₦ NGN</button>
-            <button type="button" onClick={() => setCurrency('USD')} className={currency === 'USD' ? 'is-active' : ''}>$ USD</button>
+      {summary && (
+      <div className="ref-grid ref-grid--wealth">
+        <section className="panel" aria-label="Spendable balance">
+          <div className="flex items-start justify-between gap-3">
+            <p className="proto-eyebrow">Spendable balance</p>
+            <div className="proto-segmented" aria-label="Wealth display currency">
+              <button type="button" onClick={() => setCurrency('NGN')} aria-pressed={currency==='NGN'} className={currency === 'NGN' ? 'is-active' : ''}>₦</button>
+              <button type="button" onClick={() => setCurrency('USD')} aria-pressed={currency==='USD'} className={currency === 'USD' ? 'is-active' : ''}>$</button>
+            </div>
           </div>
-        </div>
-      </section>
+          <p className="big-num mt-4"><MoneyAmount amount={summary.availableBalance || 0} currency={currency} rate={rate?.usdNgn} mode="summary" /></p>
+          <p className="sub mt-2">{new Date(`${anchorDay}T12:00:00Z`).toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'})} · {currency}</p>
+          <p className="mt-5 text-sm"><span style={{color:'var(--muted)'}}>Safe to spend</span>&nbsp; <strong className="tabular-nums">{money(summary.safeToSpend || 0)}</strong></p>
+          <p className="sub">After bills, expected spending &amp; due debt</p>
+          <div className="mt-6 flex flex-wrap gap-3">
+            <button type="button" onClick={() => openEntry('income')} className="flex min-h-[52px] flex-1 items-center justify-center gap-2 rounded-2xl text-sm font-semibold" style={{background:'var(--accent)',color:'var(--accent-ink)'}}><Plus className="w-4 h-4" /> Add money</button>
+            <button type="button" className="arctic-btn min-h-[52px]" onClick={() => openEntry('expense')}>Spent</button>
+            <button type="button" className="arctic-btn min-h-[52px]" onClick={() => openEntry('saving')}>Save</button>
+          </div>
+          <div className="mt-6 flex items-center justify-between border-t pt-5 text-sm" style={{borderColor:'var(--line)'}}>
+            <span style={{color:'var(--muted)'}}>Saved separately</span>
+            <strong className="text-lg tabular-nums">{money(summary.savedBalance || 0)}</strong>
+          </div>
+        </section>
+
+        <section className="panel" aria-label="Money moved">
+          <div className="flex items-start justify-between gap-3">
+            <div><h2>Money moved</h2><p className="sub">Last seven days</p><p className="sub">{flowRange}</p></div>
+            <p className="text-2xl font-medium tabular-nums">{money(flowTotal)}</p>
+          </div>
+          <div className="filter-pills mt-5" role="group" aria-label="Money moved type">
+            {([['expense','Spending'],['income','Income'],['saving','Savings']] as const).map(([key,label]) => (
+              <button key={key} type="button" aria-pressed={flowTab===key} className={flowTab===key?'is-active':''} onClick={() => setFlowTab(key)}>{label}</button>
+            ))}
+          </div>
+          <div className="bar-chart" role="img" aria-label={barDays.map(d => `${d.label} ${money(d.total)}`).join(', ')}>
+            {barDays.map(d => (
+              <div key={d.key} className="col">
+                <div className="bar" style={{height:`${Math.max(4, d.total / Math.max(1, ...barDays.map(x => x.total)) * 104)}px`}} />
+                <span className="lab">{d.label}</span>
+              </div>
+            ))}
+          </div>
+          <div className="mt-2 flex items-center justify-between text-xs" style={{color:'var(--muted)'}}>
+            <span>Whole week&nbsp; <strong style={{color:'var(--text)'}}>{money(flowTotal)}</strong></span>
+            <span>Tap a bar to inspect</span>
+          </div>
+        </section>
+      </div>
+      )}
 
       {status && <div className="rounded-xl border border-[var(--theme-border)] bg-black/25 px-4 py-3 text-sm text-white">{status}</div>}
 
-      {isRestrictedPreview() && <p role="status" className="rounded-xl border border-cyan-400/30 bg-slate-950/80 px-3 py-2 text-xs text-cyan-100">Synthetic demonstration: $1 = ₦1,600 is an example only, not a real or tradeable exchange rate. All demo finances are read-only.</p>}
-      {rate?.stale && <p role="status" className="rounded-xl bg-slate-950/75 px-3 py-2 text-xs text-white">Using a cached USD reference rate. NGN records stay exact.</p>}
-      {!rate && <p role="status" className="rounded-xl bg-slate-950/75 px-3 py-2 text-xs text-white">{loadingRate ? 'Loading reference exchange rate…' : 'USD conversion unavailable; NGN ledger remains intact.'}</p>}
+      {isRestrictedPreview() && <p role="status" className="rounded-xl border border-[#4DB6D6]/30 bg-[#0B2A3D]/80 px-3 py-2 text-xs text-[#E6F8FF]">Synthetic demonstration: the USD preview uses a fixed demo rate of ₦1,550 per $1, not a real or tradeable exchange rate. Amounts are entered in naira; demo finances are read-only.</p>}
+      {rate?.stale && <p role="status" className="rounded-xl bg-[#0B2A3D]/75 px-3 py-2 text-xs text-white">Using a cached USD reference rate. NGN records stay exact.</p>}
+      {!rate && <p role="status" className="rounded-xl bg-[#0B2A3D]/75 px-3 py-2 text-xs text-white">{loadingRate ? 'Loading reference exchange rate…' : 'USD conversion unavailable; NGN ledger remains intact.'}</p>}
 
       {!summary ? <GlassCard padding="md"><div role="status" className="text-sm text-white">{loading?'Verifying the complete ledger…':'Wealth is temporarily unavailable. Refresh to verify your balances; no records were changed.'}</div><Button className="mt-3" disabled={loading} onClick={()=>void load(false)}>Refresh Wealth</Button></GlassCard> : <>
-      <section aria-label="Your money" className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-        {headlineCards.map((card, index) => balanceCard(card, index === 0 ? 'col-span-2 sm:col-span-1' : undefined))}
-      </section>
-
-      <section aria-label="Quick actions" className="grid grid-cols-3 gap-3">
-        <Button variant="primary" className="min-h-12" onClick={() => openEntry('income')}><Plus className="w-4 h-4 mr-1.5" />Add money</Button>
-        <Button variant="outline" className="min-h-12" onClick={() => openEntry('expense')}><ArrowDownRight className="w-4 h-4 mr-1.5" />Spent</Button>
-        <Button variant="outline" className="min-h-12" onClick={() => openEntry('saving')}><PiggyBank className="w-4 h-4 mr-1.5" />Save</Button>
-      </section>
-
       <GlassCard padding="md">
         <div className="flex items-center justify-between mb-3">
           <div>
-            <h2 className="dashboard-panel-title text-sm">Recent</h2>
-            <p className="text-xs text-[var(--theme-text-muted)] mt-1">{Math.min(showRecent ? data.entries.length : 4, data.entries.length)} of {data.entries.length} recent · full history under More, in CSV tools.</p>
+            <h2 className="dashboard-panel-title text-base">The weekly record</h2>
+            <p className="text-xs text-[var(--theme-text-muted)] mt-1">Spending · {data.entries.filter((e: any) => (e.flow_kind || e.type) === 'expense').length} entries · full history under More, in CSV tools.</p>
           </div>
-          <button type="button" onClick={() => openEntry('expense')} className="inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-[var(--theme-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200">+ Add</button>
+          <button type="button" onClick={() => openEntry('expense')} className="inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-[var(--theme-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]">+ Add</button>
         </div>
 
         <div id="recent-money-rows" className="grid lg:grid-cols-2 gap-x-5">
@@ -318,7 +360,7 @@ export default function WealthPage() {
               <div key={item.id} className="flex items-center gap-3 py-3 border-b border-white/[0.08]">
                 <div className={cn(
                   'w-9 h-9 rounded-xl grid place-items-center border border-white/10',
-                  positive ? 'bg-emerald-500/10 text-emerald-300' : neutral ? 'bg-white/5 text-white/60' : 'bg-red-500/10 text-red-300',
+                  positive ? 'bg-[#1E7EA0]/10 text-[#A9E4F7]' : neutral ? 'bg-white/5 text-white/60' : 'bg-[#1E7EA0]/10 text-[#A9E4F7]',
                 )}>
                   {positive ? <ArrowUpRight className="w-4 h-4" /> : <ArrowDownRight className="w-4 h-4" />}
                 </div>
@@ -326,7 +368,7 @@ export default function WealthPage() {
                   <p className="text-xs font-medium text-white truncate">{item.source || item.category || kind.replaceAll('_', ' ')}</p>
                   <p className="text-xs text-[var(--theme-text-muted)] mt-1">{item.category || 'Uncategorised'} · {formatDate(item.date, data.reporting.timezone)}</p>
                 </div>
-                <p className={cn('wealth-number text-xs font-semibold', positive ? 'text-emerald-300' : neutral ? 'text-white/70' : 'text-red-300')}>
+                <p className={cn('wealth-number text-xs font-semibold', positive ? 'text-[#A9E4F7]' : neutral ? 'text-white/70' : 'text-[#A9E4F7]')}>
                   {positive ? '+' : neutral ? '' : '-'}{money(item.amount)}
                 </p>
               </div>
@@ -334,16 +376,16 @@ export default function WealthPage() {
           })}
         </div>
         {!data.entries.length && <p className="text-xs text-[var(--theme-text-muted)] py-6 text-center">Nothing recorded yet. Use Add money or Spent above.</p>}
-        {data.entries.length > 4 && <button type="button" aria-expanded={showRecent} aria-controls="recent-money-rows" onClick={()=>setShowRecent(value=>!value)} className="mt-3 inline-flex min-h-10 items-center rounded-lg px-3 text-sm font-semibold text-cyan-200 hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200">{showRecent ? 'Show fewer transactions' : `Show all ${data.entries.length} recent transactions`}</button>}
+        {data.entries.length > 4 && <button type="button" aria-expanded={showRecent} aria-controls="recent-money-rows" onClick={()=>setShowRecent(value=>!value)} className="mt-3 inline-flex min-h-10 items-center rounded-lg px-3 text-sm font-semibold text-[#A9E4F7] hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]">{showRecent ? 'Show fewer transactions' : `Show all ${data.entries.length} recent transactions`}</button>}
       </GlassCard>
 
       <GlassCard padding="md">
         <div className="flex items-center justify-between mb-3">
           <div>
-            <h2 className="dashboard-panel-title text-sm">Savings goals</h2>
-            <p className="text-xs text-[var(--theme-text-muted)] mt-1">Money set aside for a goal. It is not part of Money available.</p>
+            <h2 className="dashboard-panel-title text-base">Savings goals</h2>
+            <p className="text-xs text-[var(--theme-text-muted)] mt-1">Kept separate from spending.</p>
           </div>
-          <button type="button" onClick={() => setShowTarget(true)} className="inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-[var(--theme-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200">+ New goal</button>
+          <button type="button" onClick={() => setShowTarget(true)} className="inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-[var(--theme-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]">+ New goal</button>
         </div>
 
         <div className="grid md:grid-cols-2 gap-3">
@@ -352,7 +394,9 @@ export default function WealthPage() {
             const targetAmount = Number(item.target_amount || 0);
             const percent = targetAmount > 0 ? Math.max(0, Math.min(100, Math.round((current / targetAmount) * 100))) : 0;
             return (
-              <div key={item.id} className="rounded-xl border border-white/10 bg-black/10 p-4">
+              <motion.button type="button" layoutId={`target-${item.id}`} key={item.id} onClick={() => setSelectedTarget(item)}
+                className="rounded-3xl border border-white/10 bg-black/25 p-5 text-left transition-colors hover:border-[rgba(77,182,214,.5)]"
+                aria-label={`${item.title}, ${percent}% saved. View details`}>
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-xs font-semibold text-white truncate">{item.title}</p>
@@ -361,13 +405,13 @@ export default function WealthPage() {
                   <Target className="w-4 h-4 text-[var(--theme-primary)]" />
                 </div>
                 <div className="h-2 rounded-full bg-white/10 overflow-hidden mt-4">
-                  <div className="h-full bg-[var(--theme-primary)] rounded-full" style={{ width: `${percent}%` }} />
+                  <div className="h-full rounded-full" style={{ width: `${percent}%`, background: 'linear-gradient(90deg,#A9E4F7,#4DB6D6,#A9E4F7)', boxShadow: '0 0 16px rgba(77,182,214,.55)', transition: 'width 1s cubic-bezier(.22,1,.36,1)' }} />
                 </div>
                 <div className="flex justify-between gap-3 mt-2">
                   <p className="wealth-number text-xs text-white">{money(item.current_amount || 0)}</p>
                   <p className="text-xs text-[var(--theme-text-muted)]">{percent}% of {money(item.target_amount || 0)}</p>
                 </div>
-              </div>
+              </motion.button>
             );
           })}
           {!data.targets.length && <p className="md:col-span-2 text-xs text-[var(--theme-text-muted)] py-6 text-center">No savings goals yet. Add one, then use Save to put money aside.</p>}
@@ -376,7 +420,7 @@ export default function WealthPage() {
 
       <GlassCard padding="md">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl grid place-items-center bg-amber-500/10 text-amber-300">
+          <div className="w-9 h-9 rounded-xl grid place-items-center bg-[#1E7EA0]/10 text-[#A9E4F7]">
             <ReceiptText className="w-4 h-4" />
           </div>
           <div className="flex-1 min-w-0">
@@ -399,13 +443,13 @@ export default function WealthPage() {
             <h2 id="wealth-debts" tabIndex={-1} className="dashboard-panel-title text-sm">Debts</h2>
               <p className="text-xs text-[var(--theme-text-muted)] mt-1">Who owes you, and who you owe. Kept separate from income and spending.</p>
             </div>
-            <button type="button" onClick={() => setShowDebt(true)} className="inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-[var(--theme-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200">+ Add debt</button>
+            <button type="button" onClick={() => setShowDebt(true)} className="inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-[var(--theme-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]">+ Add debt</button>
           </div>
 
           <div className="space-y-2 mt-4">
             {data.debts.filter((item: any) => item.status === 'open').slice(0, 8).map((item: any) => (
               <div key={item.id} className="flex items-center gap-3 rounded-xl border border-white/10 bg-black/10 p-3">
-                <div className={cn('w-9 h-9 rounded-xl grid place-items-center', item.kind === 'receivable' ? 'bg-sky-500/10 text-sky-300' : 'bg-orange-500/10 text-orange-300')}>
+                <div className={cn('w-9 h-9 rounded-xl grid place-items-center', item.kind === 'receivable' ? 'bg-[#1E7EA0]/10 text-[#A9E4F7]' : 'bg-[#1E7EA0]/10 text-[#A9E4F7]')}>
                   <HandCoins className="w-4 h-4" />
                 </div>
                 <div className="flex-1 min-w-0">
@@ -415,7 +459,7 @@ export default function WealthPage() {
                     {item.due_date ? ` · ${formatDate(item.due_date, data.reporting.timezone)}` : ''}
                   </p>
                 </div>
-                <button type="button" onClick={() => { setRepayingDebt(item); setRepaymentAmount(editableMoney(String(item.outstanding_amount))); }} className="inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-[var(--theme-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200">Repay</button>
+                <button type="button" onClick={() => { setRepayingDebt(item); setRepaymentAmount(editableMoney(String(item.outstanding_amount))); }} className="inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-[var(--theme-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]">Repay</button>
               </div>
             ))}
             {!data.debts.some((item: any) => item.status === 'open') && <p className="text-xs text-[var(--theme-text-muted)] py-6 text-center">No debts. Nobody owes you, and you owe nobody.</p>}
@@ -435,13 +479,13 @@ export default function WealthPage() {
               <p className="dashboard-panel-title text-sm">Expected money</p>
               <p className="text-xs text-[var(--theme-text-muted)] mt-1">Exact amount or range; exact date is optional.</p>
             </div>
-            <button type="button" onClick={() => setShowExpected(true)} className="inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-[var(--theme-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200">+ Add expected</button>
+            <button type="button" onClick={() => setShowExpected(true)} className="inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-[var(--theme-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]">+ Add expected</button>
           </div>
 
           <div className="space-y-2 mt-4">
             {data.expectedFlows.filter((item: any) => item.status === 'active').slice(0, 8).map((flow: any) => (
               <div key={flow.id} className="flex items-center gap-3 rounded-xl border border-white/10 bg-black/10 p-3">
-                <div className={cn('w-9 h-9 rounded-xl grid place-items-center', flow.direction === 'income' ? 'bg-emerald-500/10 text-emerald-300' : 'bg-red-500/10 text-red-300')}>
+                <div className={cn('w-9 h-9 rounded-xl grid place-items-center', flow.direction === 'income' ? 'bg-[#1E7EA0]/10 text-[#A9E4F7]' : 'bg-[#1E7EA0]/10 text-[#A9E4F7]')}>
                   {flow.direction === 'income' ? <ArrowUpRight className="w-4 h-4" /> : <ArrowDownRight className="w-4 h-4" />}
                 </div>
                 <div className="flex-1 min-w-0">
@@ -452,7 +496,7 @@ export default function WealthPage() {
                     {' · '}{flow.timing_hint || flow.frequency.replace('_', ' ')}
                   </p>
                 </div>
-                <button type="button" onClick={() => { setConfirmingFlow(flow); setActualAmount(editableMoney(String(flow.amount_min))); }} className="inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-[var(--theme-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200">
+                <button type="button" onClick={() => { setConfirmingFlow(flow); setActualAmount(editableMoney(String(flow.amount_min))); }} className="inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-[var(--theme-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]">
                   {flow.direction === 'income' ? 'Received' : 'Paid'}
                 </button>
               </div>
@@ -475,23 +519,23 @@ export default function WealthPage() {
               <AreaChart data={series} aria-label="Six-month recorded income and expenses; exact NGN amounts are in the accompanying table">
                 <defs>
                   <linearGradient id="incomeFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#4ade80" stopOpacity={0.32} />
-                    <stop offset="100%" stopColor="#4ade80" stopOpacity={0} />
+                    <stop offset="0%" stopColor="#4DB6D6" stopOpacity={0.32} />
+                    <stop offset="100%" stopColor="#4DB6D6" stopOpacity={0} />
                   </linearGradient>
                   <linearGradient id="expenseFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#fb7185" stopOpacity={0.28} />
-                    <stop offset="100%" stopColor="#fb7185" stopOpacity={0} />
+                    <stop offset="0%" stopColor="#A9E4F7" stopOpacity={0.28} />
+                    <stop offset="100%" stopColor="#A9E4F7" stopOpacity={0} />
                   </linearGradient>
                 </defs>
                 <CartesianGrid stroke="rgba(255,255,255,.07)" vertical={false} />
                 <XAxis dataKey="label" stroke="rgba(255,255,255,.5)" fontSize={12} tickLine={false} axisLine={false} />
                 <YAxis hide />
                 <Tooltip
-                  contentStyle={{ background: 'rgba(4,10,20,.94)', border: '1px solid rgba(255,255,255,.15)', borderRadius: 12 }}
+                  contentStyle={{ background: 'rgba(11,42,61,.94)', border: '1px solid rgba(255,255,255,.15)', borderRadius: 12 }}
                   formatter={(_value: any, name: any, info: any) => money(info.payload[name+'Exact'])}
                 />
-                <Area isAnimationActive={false} type="monotone" dataKey="income" stroke="#4ade80" fill="url(#incomeFill)" strokeWidth={2} />
-                <Area isAnimationActive={false} type="monotone" dataKey="expenses" stroke="#fb7185" fill="url(#expenseFill)" strokeWidth={2} />
+                <Area isAnimationActive={false} type="monotone" dataKey="income" stroke="#4DB6D6" fill="url(#incomeFill)" strokeWidth={2} />
+                <Area isAnimationActive={false} type="monotone" dataKey="expenses" stroke="#A9E4F7" fill="url(#expenseFill)" strokeWidth={2} />
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -528,11 +572,11 @@ export default function WealthPage() {
                   <PieChart aria-label="Expenses by category this month; exact amounts are listed beside the chart">
                     <Pie isAnimationActive={false} data={categoryData} innerRadius={58} outerRadius={82} paddingAngle={2} dataKey="value">
                       {categoryData.map((item: any, index: number) => (
-                        <Cell key={index} aria-label={`${item.name}: NGN ${item.exact} recorded expenses this month`} fill={['#60a5fa', '#4ade80', '#f59e0b', '#a78bfa', '#fb7185'][index % 5]} />
+                        <Cell key={index} aria-label={`${item.name}: NGN ${item.exact} recorded expenses this month`} fill={['#A9E4F7', '#4DB6D6', '#4DB6D6', '#A9E4F7', '#A9E4F7'][index % 5]} />
                       ))}
                     </Pie>
                     <Tooltip
-                      contentStyle={{ background: 'rgba(4,10,20,.94)', border: '1px solid rgba(255,255,255,.15)', borderRadius: 12 }}
+                      contentStyle={{ background: 'rgba(11,42,61,.94)', border: '1px solid rgba(255,255,255,.15)', borderRadius: 12 }}
                       formatter={(_value: any, _name: any, info: any) => money(info.payload.exact)}
                     />
                   </PieChart>
@@ -554,7 +598,7 @@ export default function WealthPage() {
                   </div>
                   <div className="text-right">
                     <p className="wealth-number text-xs font-semibold text-white">{money(item.current)}</p>
-                    <p className={cn('text-xs mt-1', (item.vsBaselinePct ?? 0) > 15 ? 'text-red-300' : (item.vsBaselinePct ?? 0) < -15 ? 'text-emerald-300' : 'text-[var(--theme-text-muted)]')}>
+                    <p className={cn('text-xs mt-1', (item.vsBaselinePct ?? 0) > 15 ? 'text-[#A9E4F7]' : (item.vsBaselinePct ?? 0) < -15 ? 'text-[#A9E4F7]' : 'text-[var(--theme-text-muted)]')}>
                       {item.vsBaselinePct == null ? 'learning' : `${item.vsBaselinePct > 0 ? '+' : ''}${Math.round(item.vsBaselinePct)}% vs baseline`}
                     </p>
                   </div>
@@ -579,11 +623,11 @@ export default function WealthPage() {
           <div className="grid grid-cols-2 gap-3 mt-3">
             <div className="rounded-xl border border-white/10 bg-black/10 p-3">
               <p className="text-xs text-[var(--theme-text-muted)]">Owed to you</p>
-              <p className="wealth-number text-lg font-semibold text-sky-300 mt-1">{money(summary?.receivables || 0)}</p>
+              <p className="wealth-number text-lg font-semibold text-[#A9E4F7] mt-1">{money(summary?.receivables || 0)}</p>
             </div>
             <div className="rounded-xl border border-white/10 bg-black/10 p-3">
               <p className="text-xs text-[var(--theme-text-muted)]">You owe</p>
-              <p className="wealth-number text-lg font-semibold text-orange-300 mt-1">{money(summary?.liabilities || 0)}</p>
+              <p className="wealth-number text-lg font-semibold text-[#A9E4F7] mt-1">{money(summary?.liabilities || 0)}</p>
             </div>
           </div>
         </GlassCard>
@@ -597,7 +641,7 @@ export default function WealthPage() {
           </section>
         </CalmDisclosure>
       <CalmDisclosure title="Currency & reporting help" description="NGN source amounts, reference rate and saved timezone" testId="wealth-report-help">
-      <section className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-100">
+      <section className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#E6F8FF]">
         <span className="font-semibold text-white/90">Canonical ledger: NGN</span>
         {rate ? (
           <>
@@ -608,7 +652,7 @@ export default function WealthPage() {
           </>
         ) : <span>{loadingRate ? 'Loading reference exchange rate…' : 'USD conversion unavailable; NGN ledger remains intact.'}</span>}
       </section>
-      <p className="text-xs leading-relaxed text-slate-100">Saved timezone changes re-bucket history without changing records. Approximate amounts offer exact details; plans never change actual balances until confirmed.</p>
+      <p className="text-xs leading-relaxed text-[#E6F8FF]">Saved timezone changes re-bucket history without changing records. Approximate amounts offer exact details; plans never change actual balances until confirmed.</p>
       </CalmDisclosure>
 
       </CalmDisclosure>
@@ -620,10 +664,10 @@ export default function WealthPage() {
           <div>
             <label className="block text-xs font-semibold text-white/85 mb-1.5">Type</label>
             <select value={entry.flowKind} onChange={(event) => setEntry((current) => ({ ...current, flowKind: event.target.value, category: event.target.value.includes('saving') ? 'Savings' : current.category }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white">
-              <option value="income" className="bg-slate-950">Income received</option>
-              <option value="expense" className="bg-slate-950">Expense</option>
-              <option value="saving" className="bg-slate-950">Move to savings</option>
-              <option value="savings_release" className="bg-slate-950">Release from savings</option>
+              <option value="income" className="bg-[#0B2A3D]">Income received</option>
+              <option value="expense" className="bg-[#0B2A3D]">Expense</option>
+              <option value="saving" className="bg-[#0B2A3D]">Move to savings</option>
+              <option value="savings_release" className="bg-[#0B2A3D]">Release from savings</option>
             </select>
           </div>
           <div>
@@ -655,16 +699,16 @@ export default function WealthPage() {
           <div>
             <label className="block text-xs font-semibold text-white/85 mb-1.5">Category</label>
             <select value={entry.category} onChange={(event) => setEntry((current) => ({ ...current, category: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white">
-              <option value="" className="bg-slate-950">Select category</option>
-              {categories.map((category) => <option key={category} value={category} className="bg-slate-950">{category}</option>)}
+              <option value="" className="bg-[#0B2A3D]">Select category</option>
+              {categories.map((category) => <option key={category} value={category} className="bg-[#0B2A3D]">{category}</option>)}
             </select>
           </div>
           {(entry.flowKind === 'saving' || entry.flowKind === 'savings_release') && data.targets.length > 0 && (
             <div>
               <label className="block text-xs font-semibold text-white/85 mb-1.5">Savings goal (optional)</label>
               <select value={entry.targetId} onChange={(event) => setEntry((current) => ({ ...current, targetId: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white">
-                <option value="" className="bg-slate-950">General savings</option>
-                {data.targets.map((item: any) => <option key={item.id} value={item.id} className="bg-slate-950">{item.title}</option>)}
+                <option value="" className="bg-[#0B2A3D]">General savings</option>
+                {data.targets.map((item: any) => <option key={item.id} value={item.id} className="bg-[#0B2A3D]">{item.title}</option>)}
               </select>
             </div>
           )}
@@ -689,8 +733,8 @@ export default function WealthPage() {
         <div className="space-y-4">
           <p className="text-xs text-[var(--theme-text-muted)]">{manualMoneyHint}</p>
           <select value={debt.kind} onChange={(event) => setDebt((current) => ({ ...current, kind: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white">
-            <option value="receivable" className="bg-slate-950">Someone owes me</option>
-            <option value="liability" className="bg-slate-950">I owe someone</option>
+            <option value="receivable" className="bg-[#0B2A3D]">Someone owes me</option>
+            <option value="liability" className="bg-[#0B2A3D]">I owe someone</option>
           </select>
           <input value={debt.counterparty} onChange={(event) => setDebt((current) => ({ ...current, counterparty: event.target.value }))} placeholder="Name" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
           <input type="number" step="0.01" inputMode="decimal" value={debt.amount} onChange={(event) => setDebt((current) => ({ ...current, amount: event.target.value }))} placeholder="Amount in NGN" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
@@ -710,8 +754,8 @@ export default function WealthPage() {
         <div className="space-y-4">
           <p className="text-xs text-[var(--theme-text-muted)]">{manualMoneyHint}</p>
           <select value={expected.direction} onChange={(event) => setExpected((current) => ({ ...current, direction: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white">
-            <option value="income" className="bg-slate-950">Expected income</option>
-            <option value="expense" className="bg-slate-950">Expected expense</option>
+            <option value="income" className="bg-[#0B2A3D]">Expected income</option>
+            <option value="expense" className="bg-[#0B2A3D]">Expected expense</option>
           </select>
           <input value={expected.title} onChange={(event) => setExpected((current) => ({ ...current, title: event.target.value }))} placeholder="e.g. Salary, Rent, Freelance payment" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
           <div className="grid grid-cols-2 gap-3">
@@ -719,18 +763,18 @@ export default function WealthPage() {
             <input type="number" step="0.01" inputMode="decimal" value={expected.amountMax} onChange={(event) => setExpected((current) => ({ ...current, amountMax: event.target.value }))} placeholder="Maximum NGN (optional)" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" />
           </div>
           <select value={expected.frequency} onChange={(event) => setExpected((current) => ({ ...current, frequency: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white">
-            <option value="one_off" className="bg-slate-950">One off</option>
-            <option value="weekly" className="bg-slate-950">Weekly</option>
-            <option value="monthly" className="bg-slate-950">Monthly</option>
-            <option value="quarterly" className="bg-slate-950">Quarterly</option>
-            <option value="yearly" className="bg-slate-950">Yearly</option>
-            <option value="irregular" className="bg-slate-950">Irregular / no fixed schedule</option>
+            <option value="one_off" className="bg-[#0B2A3D]">One off</option>
+            <option value="weekly" className="bg-[#0B2A3D]">Weekly</option>
+            <option value="monthly" className="bg-[#0B2A3D]">Monthly</option>
+            <option value="quarterly" className="bg-[#0B2A3D]">Quarterly</option>
+            <option value="yearly" className="bg-[#0B2A3D]">Yearly</option>
+            <option value="irregular" className="bg-[#0B2A3D]">Irregular / no fixed schedule</option>
           </select>
           <input type="date" value={expected.expectedOn} onChange={(event) => setExpected((current) => ({ ...current, expectedOn: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" />
           <input value={expected.timingHint} onChange={(event) => setExpected((current) => ({ ...current, timingHint: event.target.value }))} placeholder="Timing hint, e.g. last week of the month" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" />
           <select value={expected.category} onChange={(event) => setExpected((current) => ({ ...current, category: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white">
-            <option value="" className="bg-slate-950">Category (optional)</option>
-            {categories.map((category) => <option key={category} value={category} className="bg-slate-950">{category}</option>)}
+            <option value="" className="bg-[#0B2A3D]">Category (optional)</option>
+            {categories.map((category) => <option key={category} value={category} className="bg-[#0B2A3D]">{category}</option>)}
           </select>
         </div>
       </CreateModal>
@@ -745,6 +789,37 @@ export default function WealthPage() {
           <input type="number" step="0.01" inputMode="decimal" value={actualAmount} onChange={(event) => setActualAmount(event.target.value)} placeholder="Actual amount received / paid" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
         </div>
       </CreateModal>
+      <AnimatePresence>
+        {selectedTarget && (() => {
+          const current = Number(selectedTarget.current_amount || 0);
+          const targetAmount = Number(selectedTarget.target_amount || 0);
+          const percent = targetAmount > 0 ? Math.max(0, Math.min(100, Math.round((current / targetAmount) * 100))) : 0;
+          return (
+            <motion.div className="proto-sheet-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+              onClick={() => setSelectedTarget(null)} role="dialog" aria-modal="true" aria-label={`${selectedTarget.title} savings goal`}>
+              <motion.div layoutId={`target-${selectedTarget.id}`} className="proto-sheet"
+                transition={{ type: 'spring', stiffness: 300, damping: 32 }} onClick={(event) => event.stopPropagation()}>
+                <div className="proto-hero__stream" aria-hidden="true" />
+                <div className="relative">
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="proto-pin is-live">Savings goal</span>
+                    <button type="button" onClick={() => setSelectedTarget(null)} aria-label="Close savings goal"
+                      className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/15 bg-white/5 text-white"><X className="h-4 w-4" /></button>
+                  </div>
+                  <p className="proto-hero-title mt-4 break-words" style={{ fontSize: 'clamp(2.2rem,8vw,3.4rem)' }}>{selectedTarget.title}</p>
+                  <p className="mt-1 text-sm text-[var(--theme-text-muted)]">{selectedTarget.deadline ? `Target ${formatDate(selectedTarget.deadline, data.reporting.timezone)}` : 'No fixed deadline'}</p>
+                  <div className="mt-6"><Gauge percent={percent} label="Saved" sub={`${money(current)} of ${money(targetAmount)}`} /></div>
+                  <button type="button" className="glass-button-primary mt-6 flex min-h-12 w-full items-center justify-center gap-2"
+                    onClick={() => { setSelectedTarget(null); openEntry('saving'); }}>
+                    <PiggyBank className="h-4 w-4" /> Save towards this
+                  </button>
+                </div>
+              </motion.div>
+            </motion.div>
+          );
+        })()}
+      </AnimatePresence>
+
     </div>
   );
 }

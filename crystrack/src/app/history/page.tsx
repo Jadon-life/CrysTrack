@@ -21,9 +21,9 @@ type PageResult = { items: HistoryEvent[]; hasMore: boolean; nextPage: number };
 const categories: Category[] = ['task', 'goal', 'assignment', 'finance'];
 
 function taskOutcome(item: HistoryEvent) {
-  if (item.type === 'task_completed') return { label: 'Completed', icon: <CheckCircle2 className="h-3.5 w-3.5" />, tone: 'text-emerald-300 bg-emerald-500/10 border-emerald-500/20' };
-  if (item.type === 'task_missed') return { label: 'Missed', icon: <XCircle className="h-3.5 w-3.5" />, tone: 'text-red-300 bg-red-500/10 border-red-500/20' };
-  if (item.type === 'task_skipped') return { label: 'Skipped', icon: <CircleSlash2 className="h-3.5 w-3.5" />, tone: 'text-amber-300 bg-amber-500/10 border-amber-500/20' };
+  if (item.type === 'task_completed') return { label: 'Completed', icon: <CheckCircle2 className="h-3.5 w-3.5" />, tone: 'text-[#A9E4F7] bg-[#1E7EA0]/10 border-[#1E7EA0]/20' };
+  if (item.type === 'task_missed') return { label: 'Missed', icon: <XCircle className="h-3.5 w-3.5" />, tone: 'text-[#A9E4F7] bg-[#1E7EA0]/10 border-[#1E7EA0]/20' };
+  if (item.type === 'task_skipped') return { label: 'Skipped', icon: <CircleSlash2 className="h-3.5 w-3.5" />, tone: 'text-[#A9E4F7] bg-[#1E7EA0]/10 border-[#1E7EA0]/20' };
   return null;
 }
 
@@ -123,10 +123,13 @@ export default function HistoryPage() {
 
   return (
     <div className="space-y-6">
-      <header className="scenic-readable-strip max-w-3xl">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--theme-primary)]">Insights · Record</p>
-        <h1 className="mt-1 text-2xl font-bold text-white">History</h1>
-        <p className="mt-1 text-sm text-white/85">Open a month, then a day, to see your recorded activities.</p>
+      <header className="proto-hero p-6 sm:p-8">
+        <div className="proto-hero__stream" aria-hidden="true" />
+        <span className="proto-ghost" style={{ right: 8, top: -20, fontSize: 'clamp(4rem,11vw,8rem)' }} aria-hidden="true">RECORD</span>
+        <div className="relative">
+          <h1 className="proto-hero-title mt-4">History, <span className="proto-serif">as recorded.</span></h1>
+          <p className="mt-3 max-w-xl text-sm leading-relaxed text-[var(--theme-text-muted)]">Open a month, then a day, to see your recorded activities.</p>
+        </div>
       </header>
       {/* WhatsApp digest lives in History: no ninth door in the nav. */}
       <WhatsAppDigestPanel />
@@ -148,11 +151,11 @@ export default function HistoryPage() {
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" aria-pressed={filterType === null} onClick={() => setFilterType(null)}
-            className={cn('min-h-10 rounded-full border px-3 py-1.5 text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300', !filterType ? 'border-white/20 bg-white/10 text-white' : 'border-white/10 text-[var(--theme-text-muted)] hover:bg-white/5')}>All</button>
+            className={cn('min-h-10 rounded-full border px-3 py-1.5 text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7]', !filterType ? 'border-white/20 bg-white/10 text-white' : 'border-white/10 text-[var(--theme-text-muted)] hover:bg-white/5')}>All</button>
           {categories.map((category) => (
             <button key={category} type="button" aria-pressed={filterType === category}
               onClick={() => setFilterType(filterType === category ? null : category)}
-              className={cn('min-h-10 rounded-full border px-3 py-1.5 text-xs capitalize focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300', filterType === category ? 'border-[var(--theme-border)] bg-white/10 text-white' : 'border-white/10 text-[var(--theme-text-muted)] hover:bg-white/5')}>{category}</button>
+              className={cn('min-h-10 rounded-full border px-3 py-1.5 text-xs capitalize focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7]', filterType === category ? 'border-[var(--theme-border)] bg-white/10 text-white' : 'border-white/10 text-[var(--theme-text-muted)] hover:bg-white/5')}>{category}</button>
           ))}
         </div>
       </GlassCard>
@@ -162,7 +165,7 @@ export default function HistoryPage() {
         <span className="sr-only">Loading history</span>
       </div>}
 
-      {!loading && error && <div role="alert" className="rounded-xl border border-red-400/25 bg-red-500/10 px-4 py-3 text-sm text-red-200">{error}</div>}
+      {!loading && error && <div role="alert" className="rounded-xl border border-[#4DB6D6]/25 bg-[#1E7EA0]/10 px-4 py-3 text-sm text-[#A9E4F7]">{error}</div>}
 
       {!loading && history.length === 0 && !error && (
         <GlassCard padding="lg" className="py-8 text-center">
@@ -174,9 +177,9 @@ export default function HistoryPage() {
             {filterType ? 'Choose another category or show all records.' : 'Completed routines, goal check-ins and other recorded progress will appear here.'}
           </p>
           {filterType ? (
-            <button type="button" onClick={() => setFilterType(null)} className="mt-4 inline-flex min-h-10 items-center rounded-lg border border-[var(--theme-border)] bg-white/10 px-4 text-sm font-semibold text-white hover:bg-white/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300">Show all activity</button>
+            <button type="button" onClick={() => setFilterType(null)} className="mt-4 inline-flex min-h-10 items-center rounded-lg border border-[var(--theme-border)] bg-white/10 px-4 text-sm font-semibold text-white hover:bg-white/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7]">Show all activity</button>
           ) : (
-            <Link href="/tasks" className="mt-4 inline-flex min-h-10 items-center rounded-lg border border-[var(--theme-border)] bg-white/10 px-4 text-sm font-semibold text-white hover:bg-white/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300">Explore Tasks</Link>
+            <Link href="/tasks" className="mt-4 inline-flex min-h-10 items-center rounded-lg border border-[var(--theme-border)] bg-white/10 px-4 text-sm font-semibold text-white hover:bg-white/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7]">Explore Tasks</Link>
           )}
         </GlassCard>
       )}
@@ -187,8 +190,8 @@ export default function HistoryPage() {
             {history.length} activit{history.length === 1 ? 'y' : 'ies'} loaded · Open a month, then a day
           </p>
           {months.map((month) => (
-            <details key={month.key} className="history-accordion overflow-hidden rounded-[22px] border border-[var(--theme-border)] bg-black/20 backdrop-blur-lg">
-              <summary className="flex min-h-16 cursor-pointer list-none items-center gap-3 px-4 py-4 text-white transition-colors hover:bg-white/[0.05] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300 [&::-webkit-details-marker]:hidden">
+            <details key={month.key} className="history-accordion overflow-hidden rounded-[22px] border border-[var(--theme-border)] bg-black/20">
+              <summary className="flex min-h-16 cursor-pointer list-none items-center gap-3 px-4 py-4 text-white transition-colors hover:bg-white/[0.05] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7] [&::-webkit-details-marker]:hidden">
                 <Calendar className="h-5 w-5 shrink-0 text-[var(--theme-primary)]" aria-hidden="true" />
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-semibold">{month.label}</span>
@@ -201,7 +204,7 @@ export default function HistoryPage() {
               <div className="space-y-2 border-t border-white/10 p-2 sm:p-3">
                 {month.days.map((day) => (
                   <details key={day.key} className="history-accordion overflow-hidden rounded-xl border border-white/10 bg-black/15">
-                    <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 px-3 py-3 text-white transition-colors hover:bg-white/[0.05] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300 [&::-webkit-details-marker]:hidden">
+                    <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 px-3 py-3 text-white transition-colors hover:bg-white/[0.05] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7] [&::-webkit-details-marker]:hidden">
                       <span className="min-w-0 flex-1 text-sm font-medium">{day.label}</span>
                       <span className="shrink-0 text-xs text-[var(--theme-text-muted)]">{day.items.length} event{day.items.length === 1 ? '' : 's'}</span>
                       <ChevronDown className="history-chevron h-4 w-4 shrink-0 text-[var(--theme-text-muted)]" aria-hidden="true" />
@@ -240,7 +243,7 @@ export default function HistoryPage() {
           ))}
           {hasMore && (
             <button type="button" disabled={loadingMore} onClick={() => void loadOlder()}
-              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[var(--theme-border)] bg-white/[0.06] px-4 text-sm font-semibold text-white hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300 disabled:cursor-wait disabled:opacity-60">
+              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[var(--theme-border)] bg-white/[0.06] px-4 text-sm font-semibold text-white hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7] disabled:cursor-wait disabled:opacity-60">
               {loadingMore && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
               {loadingMore ? 'Loading older activity...' : 'Load older activity'}
             </button>

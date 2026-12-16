@@ -24,7 +24,7 @@ import { moneyPresentation, editableMoney, manualMoneyHint } from '@/lib/money-p
 import { sourceAmountToNgn, type InputMoneyCurrency } from '@/lib/wealth-input-currency';
 import type { ExchangeRateSnapshot } from '@/lib/wealth';
 const input =
-  'mt-1 min-h-10 w-full [color-scheme:dark] rounded-xl border border-white/25 bg-slate-950/90 px-3 py-2 text-sm text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200';
+  'mt-1 min-h-10 w-full [color-scheme:dark] rounded-xl border border-white/25 bg-[#0B2A3D]/90 px-3 py-2 text-sm text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]';
 const states = {
   due_soon: 'Due soon · payment not confirmed',
   overdue: 'Overdue · payment not confirmed',
@@ -321,7 +321,7 @@ function OwnedBills({ currency, rate, ledgerRevision, onChange }: Props) {
       <GlassCard padding="md">
         <div
           data-testid="bill-reading-surface"
-          className="rounded-xl border border-white/15 bg-slate-950/80 p-4"
+          className="rounded-xl border border-white/15 bg-[#0B2A3D]/80 p-4"
         >
           <div className="flex flex-wrap justify-between gap-3">
             <div>
@@ -342,7 +342,7 @@ function OwnedBills({ currency, rate, ledgerRevision, onChange }: Props) {
               </Button>
             </div>
           </div>
-          <p className="mt-3 text-sm text-slate-100">Bills never auto-charge. Mark as paid opens a confirmation; only confirmed payments record an expense.</p>
+          <p className="mt-3 text-sm text-[#E6F8FF]">Bills never auto-charge. Mark as paid opens a confirmation; only confirmed payments record an expense.</p>
           {view && (
             <>
               <p className="mt-2 text-sm text-white">
@@ -365,25 +365,25 @@ function OwnedBills({ currency, rate, ledgerRevision, onChange }: Props) {
             </>
           )}
           <CalmDisclosure title="How bill plans work" description="Forecasts, month-end dates and payment history" className="mt-3" testId="bill-planning-help">
-          <p className="mt-3 text-sm text-slate-100">
+          <p className="mt-3 text-sm text-[#E6F8FF]">
             No automatic charges. Pending bills due by month-end (overdue included) now count against
             Overview’s safe-to-spend and month-end forecast, alongside Expected money. Keep one
             planning source for each obligation; don’t also add the same payment as Expected money,
             or it will be counted twice.
           </p>
-          <p className="mt-3 text-xs text-slate-200">
+          <p className="mt-3 text-xs text-[#A9E4F7]">
             Due records extend 30 days ahead. Month-end dates clamp then return to the original day.
             Missed payments stay open. Cancel is permanent; paid entries stay recorded. Record only
             actual refunds separately in Wealth.
           </p>
           </CalmDisclosure>
-          <p role="status" className="mt-2 text-sm text-cyan-100">
+          <p role="status" className="mt-2 text-sm text-[#E6F8FF]">
             {busy ? 'Checking authoritative plans and payment proof…' : notice}
           </p>
           {(error || writeError) && (
             <p
               role="alert"
-              className="mt-3 rounded-xl border border-amber-200/30 bg-slate-950/90 p-3 text-sm text-amber-100"
+              className="mt-3 rounded-xl border border-[#A9E4F7]/30 bg-[#0B2A3D]/90 p-3 text-sm text-[#E6F8FF]"
             >
               {error || writeError}
             </p>
@@ -429,13 +429,13 @@ function OwnedBills({ currency, rate, ledgerRevision, onChange }: Props) {
               <GlassCard key={b.id} padding="md">
                 <article
                   aria-label={b.title + ' bill'}
-                  className="rounded-xl border border-white/15 bg-slate-950/80 p-4 text-white"
+                  className="rounded-xl border border-white/15 bg-[#0B2A3D]/80 p-4 text-white"
                 >
                   <div className="flex flex-wrap justify-between gap-2">
                     <h3 className="text-base font-semibold break-words">{b.title}</h3>
                     <span className="text-xs">{b.status}</span>
                   </div>
-                  <p className="mt-1 text-sm text-slate-200 break-words">
+                  <p className="mt-1 text-sm text-[#A9E4F7] break-words">
                     {b.category} · {b.frequency}
                     {b.merchant ? ' · ' + b.merchant : ''}
                   </p>
@@ -455,7 +455,7 @@ function OwnedBills({ currency, rate, ledgerRevision, onChange }: Props) {
                       ? 'Next due ' + b.next.dueDay + ' · ' + states[b.next.status]
                       : 'No further due plans in this window.'}
                   </p>
-                  <p className="mt-1 text-xs text-slate-200">
+                  <p className="mt-1 text-xs text-[#A9E4F7]">
                     {b.paidCount} confirmed payments ·{' '}
                     {b.reminderEnabled
                       ? 'Reminders requested; delivery not confirmed'
@@ -532,7 +532,7 @@ function OwnedBills({ currency, rate, ledgerRevision, onChange }: Props) {
           )}
           {selected && (
             <GlassCard padding="md">
-              <div className="rounded-xl bg-slate-950/85 p-4 text-white">
+              <div className="rounded-xl bg-[#0B2A3D]/85 p-4 text-white">
                 <h3 className="text-lg font-semibold">Due & payment history</h3>
                 <ul className="mt-3 divide-y divide-white/15">
                   {view.occurrences.map((o) => (
@@ -541,7 +541,7 @@ function OwnedBills({ currency, rate, ledgerRevision, onChange }: Props) {
                         {o.dueDay} · {states[o.status]} ·{' '}
                         <span className="tabular-nums">{money(o.actual ?? o.expected)}</span>
                       </p>
-                      <p className="text-xs text-slate-200">
+                      <p className="text-xs text-[#A9E4F7]">
                         {o.title} · {o.timezone}
                         {o.paidAt
                           ? ' · Recorded ' +
@@ -596,7 +596,7 @@ function OwnedBills({ currency, rate, ledgerRevision, onChange }: Props) {
           }}
         >
           <Dialog.Portal>
-            <Dialog.Overlay className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-sm" />
+            <Dialog.Overlay className="fixed inset-0 z-[70] bg-black/60" />
             <Dialog.Content
               onEscapeKeyDown={(e) => {
                 if (writing) e.preventDefault();
@@ -609,7 +609,7 @@ function OwnedBills({ currency, rate, ledgerRevision, onChange }: Props) {
                 if (returnFocus.current?.isConnected) returnFocus.current.focus();
                 else document.getElementById('bill-refresh')?.focus();
               }}
-              className="fixed left-1/2 top-1/2 z-[71] max-h-[90dvh] w-[calc(100vw_-_2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-white/25 bg-slate-950/95 p-6 text-white shadow-xl focus:outline-none"
+              className="fixed left-1/2 top-1/2 z-[71] max-h-[90dvh] w-[calc(100vw_-_2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-white/25 bg-[#0B2A3D]/95 p-6 text-white shadow-xl focus:outline-none"
             >
               <Dialog.Title className="text-lg font-semibold">
                 {editor.action === 'create'
@@ -624,7 +624,7 @@ function OwnedBills({ currency, rate, ledgerRevision, onChange }: Props) {
                           ? 'Pause bill plans'
                           : 'Resume bill plans'}
               </Dialog.Title>
-              <Dialog.Description className="mt-2 text-sm text-slate-200">
+              <Dialog.Description className="mt-2 text-sm text-[#A9E4F7]">
                 {editor.action === 'pay'
                   ? 'Confirm only money you have actually paid. One expense will be recorded at server payment time. No spending shards.'
                   : editor.action === 'cancel'
@@ -684,7 +684,7 @@ function OwnedBills({ currency, rate, ledgerRevision, onChange }: Props) {
                         className={input + ' tabular-nums'}
                       />
                     </label>
-                    <p className="text-xs text-slate-200">
+                    <p className="text-xs text-[#A9E4F7]">
                       {billCurrency === 'NGN' ? manualMoneyHint : 'USD plans are converted to exact NGN at the current reference rate when saved.'}
                       {billCurrency === 'USD' && fields.amount ? ` ${sourceAmountToNgn(fields.amount, 'USD', rate?.usdNgn, rate?.stale)?.ngn ?? 'No current rate'} NGN` : ''}
                     </p>
@@ -738,7 +738,7 @@ function OwnedBills({ currency, rate, ledgerRevision, onChange }: Props) {
                       />
                       Remind me at 09:00 on the due day via my default Push/Telegram channels
                     </label>
-                    <p className="text-xs text-slate-200">
+                    <p className="text-xs text-[#A9E4F7]">
                       DND applies. Missing or ambiguous delivery is not confirmed and is not
                       automatically retried. Schedule changes must start tomorrow or later; past due
                       snapshots stay intact.
@@ -765,19 +765,19 @@ function OwnedBills({ currency, rate, ledgerRevision, onChange }: Props) {
                         className={input + ' tabular-nums'}
                       />
                     </label>
-                    <p className="text-xs text-slate-200">{paymentCurrency === 'USD' ? 'USD is converted to NGN at the reference rate before the paid expense is recorded.' : 'Recorded exactly in NGN.'}</p>
+                    <p className="text-xs text-[#A9E4F7]">{paymentCurrency === 'USD' ? 'USD is converted to NGN at the reference rate before the paid expense is recorded.' : 'Recorded exactly in NGN.'}</p>
                     <label className="flex min-h-10 items-center gap-3 text-sm">
                       <input type="checkbox" required className="h-5 w-5" />I have actually paid
                       this bill
                     </label>
-                    <p className="text-xs text-slate-200">
+                    <p className="text-xs text-[#A9E4F7]">
                       Payment history cannot be undone here. Record only a genuine refund
                       separately; do not confirm the same payment in Expected money.
                     </p>
                   </>
                 )}
                 {writeError && (
-                  <p role="alert" className="text-sm text-amber-100">
+                  <p role="alert" className="text-sm text-[#E6F8FF]">
                     {writeError}
                   </p>
                 )}

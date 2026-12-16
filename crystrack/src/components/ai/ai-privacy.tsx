@@ -85,7 +85,7 @@ export function AiPrivacyNotice({ wealth = false }: { wealth?: boolean }) {
   return (
     <div
       role="status"
-      className="rounded-xl border border-white/20 bg-slate-950/85 p-3 text-sm leading-relaxed text-slate-100"
+      className="rounded-xl border border-white/20 bg-[#0B2A3D]/85 p-3 text-sm leading-relaxed text-[#E6F8FF]"
       data-testid="ai-privacy-notice"
     >
       {error ||
@@ -99,7 +99,7 @@ export function AiPrivacyNotice({ wealth = false }: { wealth?: boolean }) {
                 ? 'AI is enabled, but no provider is configured on this server.'
                 : 'AI is enabled for permitted context. Requests use OpenRouter and its selected model providers.')}
       <Link
-        className="mt-1 inline-flex min-h-10 items-center rounded-md px-1 text-cyan-200 underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200"
+        className="mt-1 inline-flex min-h-10 items-center rounded-md px-1 text-[#A9E4F7] underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]"
         href="/settings#ai-privacy"
       >
         Review AI & Privacy
@@ -241,7 +241,7 @@ export function AiPrivacyControls() {
       id="ai-privacy"
       tabIndex={-1}
       data-testid="ai-privacy-controls"
-      className="space-y-4 rounded-2xl border border-white/20 bg-slate-950/85 p-4 text-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200"
+      className="space-y-4 rounded-2xl border border-white/20 bg-[#0B2A3D]/85 p-4 text-[#E6F8FF] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]"
     >
       <h3 className="text-lg font-semibold text-white">AI & Privacy</h3>
       <p className="text-sm leading-relaxed">
@@ -251,7 +251,7 @@ export function AiPrivacyControls() {
         permission. Do not enter private information or credentials.
       </p>
       {error && (
-        <p role="alert" className="text-sm text-amber-100">
+        <p role="alert" className="text-sm text-[#E6F8FF]">
           {error}
         </p>
       )}
@@ -259,7 +259,7 @@ export function AiPrivacyControls() {
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/15 p-3">
           <div>
             <p className="font-semibold">Use external AI</p>
-            <p className="text-xs text-slate-200">Off by default, including existing accounts.</p>
+            <p className="text-xs text-[#A9E4F7]">Off by default, including existing accounts.</p>
           </div>
           <button
             type="button"
@@ -270,7 +270,7 @@ export function AiPrivacyControls() {
             onClick={(e) =>
               state?.enabled ? void change(false, false) : open('ai', e.currentTarget)
             }
-            className="inline-flex min-h-10 min-w-16 items-center justify-center rounded-lg border border-cyan-200/50 px-3 text-sm font-semibold text-cyan-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200 disabled:opacity-50"
+            className="inline-flex min-h-10 min-w-16 items-center justify-center rounded-lg border border-[#A9E4F7]/50 px-3 text-sm font-semibold text-[#E6F8FF] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7] disabled:opacity-50"
           >
             {state?.enabled ? 'On' : 'Off'}
           </button>
@@ -278,7 +278,7 @@ export function AiPrivacyControls() {
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/15 p-3">
           <div>
             <p className="font-semibold">Include my Wealth data</p>
-            <p className="text-xs text-slate-200">
+            <p className="text-xs text-[#A9E4F7]">
               Optional aggregate money context; defaults off.
             </p>
           </div>
@@ -291,20 +291,20 @@ export function AiPrivacyControls() {
             onClick={(e) =>
               state?.wealthEnabled ? void change(true, false) : open('wealth', e.currentTarget)
             }
-            className="inline-flex min-h-10 min-w-16 items-center justify-center rounded-lg border border-cyan-200/50 px-3 text-sm font-semibold text-cyan-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200 disabled:opacity-50"
+            className="inline-flex min-h-10 min-w-16 items-center justify-center rounded-lg border border-[#A9E4F7]/50 px-3 text-sm font-semibold text-[#E6F8FF] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7] disabled:opacity-50"
           >
             {state?.wealthEnabled ? 'On' : 'Off'}
           </button>
         </div>
       </div>
       <details className="rounded-xl border border-white/15 px-3">
-        <summary className="min-h-10 cursor-pointer list-inside py-3 text-sm font-semibold text-cyan-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200">
+        <summary className="min-h-10 cursor-pointer list-inside py-3 text-sm font-semibold text-[#E6F8FF] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]">
           How context and providers work
         </summary>
         <div className="space-y-3 pb-3 text-sm leading-relaxed">{explanation}</div>
       </details>
       {state?.enabled && !state.configured && (
-        <p role="status" className="text-sm text-amber-100">
+        <p role="status" className="text-sm text-[#E6F8FF]">
           AI is not configured on this server. Permission does not mean a provider request
           succeeded.
         </p>
@@ -325,7 +325,7 @@ export function AiPrivacyControls() {
           <pre
             aria-label="Current automatic AI context"
             tabIndex={0}
-            className="max-h-80 max-w-full overflow-auto whitespace-pre-wrap break-words rounded-xl bg-black/50 p-3 text-xs text-slate-100"
+            className="max-h-80 max-w-full overflow-auto whitespace-pre-wrap break-words rounded-xl bg-black/50 p-3 text-xs text-[#E6F8FF]"
           >
             {JSON.stringify(preview.data, null, 2)}
           </pre>
@@ -348,7 +348,7 @@ export function AiPrivacyControls() {
         </Button>
       </div>
       {status && (
-        <p role="status" className="rounded-xl bg-black/40 p-3 text-sm text-cyan-100">
+        <p role="status" className="rounded-xl bg-black/40 p-3 text-sm text-[#E6F8FF]">
           {status}
         </p>
       )}
@@ -359,7 +359,7 @@ export function AiPrivacyControls() {
         }}
       >
         <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-sm" />
+          <Dialog.Overlay className="fixed inset-0 z-[100] bg-black/60" />
           <Dialog.Content
             onCloseAutoFocus={(e) => {
               e.preventDefault();
@@ -371,7 +371,7 @@ export function AiPrivacyControls() {
             onInteractOutside={(e) => {
               if (busy) e.preventDefault();
             }}
-            className="fixed left-1/2 top-1/2 z-[101] max-h-[90dvh] w-[min(92vw,560px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-white/25 bg-slate-950 p-5 text-slate-100 shadow-2xl"
+            className="fixed left-1/2 top-1/2 z-[101] max-h-[90dvh] w-[min(92vw,560px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-white/25 bg-[#0B2A3D] p-5 text-[#E6F8FF] shadow-2xl"
           >
             <Dialog.Title className="text-lg font-semibold text-white">
               {dialog === 'clear'
@@ -405,7 +405,7 @@ export function AiPrivacyControls() {
                   required
                   checked={confirmed}
                   onChange={(e) => setConfirmed(e.target.checked)}
-                  className="h-5 w-5 accent-cyan-400"
+                  className="h-5 w-5 accent-[#4DB6D6]"
                 />
                 {dialog === 'clear'
                   ? 'Remove my local AI conversations and saved insights'

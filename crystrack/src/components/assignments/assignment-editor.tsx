@@ -8,7 +8,7 @@ import { patch, post } from '@/lib/api';
 import { AssignmentRow, localInput, resolveLocalDeadline } from '@/lib/assignments';
 
 const fieldClass =
-  '[color-scheme:dark] min-h-10 w-full rounded-lg border border-white/20 bg-slate-950/40 px-3 py-2 text-sm text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300';
+  '[color-scheme:dark] min-h-10 w-full rounded-lg border border-white/20 bg-[#0B2A3D]/40 px-3 py-2 text-sm text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]';
 export function AssignmentEditor({
   assignment,
   timezone,
@@ -81,7 +81,7 @@ export function AssignmentEditor({
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-sm" />
+        <Dialog.Overlay className="fixed inset-0 z-[70] bg-black/60" />
         <Dialog.Content
           onCloseAutoFocus={(event) => {
             event.preventDefault();
@@ -104,19 +104,19 @@ export function AssignmentEditor({
               <Dialog.Close
                 disabled={busy}
                 aria-label="Close assignment editor"
-                className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-white hover:bg-white/10 focus-visible:outline focus-visible:outline-cyan-300"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-white hover:bg-white/10 focus-visible:outline focus-visible:outline-[#A9E4F7]"
               >
                 <X className="h-5 w-5" />
               </Dialog.Close>
             </div>
-            <Dialog.Description id="assignment-editor-description" className="mt-2 text-sm text-slate-200">
+            <Dialog.Description id="assignment-editor-description" className="mt-2 text-sm text-[#A9E4F7]">
               Deadline times use your saved scheduling timezone: <strong>{timezone}</strong>. Existing
               finished work keeps its recorded deadline.
             </Dialog.Description>
             {error && (
               <p
                 role="alert"
-                className="mt-4 rounded-lg border border-amber-300/30 bg-black/30 p-3 text-sm text-amber-100"
+                className="mt-4 rounded-lg border border-[#A9E4F7]/30 bg-black/30 p-3 text-sm text-[#E6F8FF]"
               >
                 {error}
               </p>
@@ -124,7 +124,7 @@ export function AssignmentEditor({
             <form onSubmit={submit} className="mt-5 space-y-4">
               <fieldset disabled={busy} className="space-y-4">
                 <div>
-                  <label htmlFor="assignment-title" className="mb-1 block text-sm text-slate-200">
+                  <label htmlFor="assignment-title" className="mb-1 block text-sm text-[#A9E4F7]">
                     Title *
                   </label>
                   <input
@@ -138,7 +138,7 @@ export function AssignmentEditor({
                   />
                 </div>
                 <div>
-                  <label htmlFor="assignment-description" className="mb-1 block text-sm text-slate-200">
+                  <label htmlFor="assignment-description" className="mb-1 block text-sm text-[#A9E4F7]">
                     Description
                   </label>
                   <textarea
@@ -150,7 +150,7 @@ export function AssignmentEditor({
                   />
                 </div>
                 <div>
-                  <label htmlFor="assignment-deadline" className="mb-1 block text-sm text-slate-200">
+                  <label htmlFor="assignment-deadline" className="mb-1 block text-sm text-[#A9E4F7]">
                     Deadline ({timezone}) *
                   </label>
                   <input
@@ -164,7 +164,7 @@ export function AssignmentEditor({
                 </div>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
-                    <label htmlFor="assignment-priority" className="mb-1 block text-sm text-slate-200">
+                    <label htmlFor="assignment-priority" className="mb-1 block text-sm text-[#A9E4F7]">
                       Priority
                     </label>
                     <select
@@ -174,14 +174,14 @@ export function AssignmentEditor({
                       className={fieldClass}
                     >
                       {['low', 'medium', 'high', 'urgent'].map((p) => (
-                        <option key={p} value={p} className="bg-slate-950">
+                        <option key={p} value={p} className="bg-[#0B2A3D]">
                           {p}
                         </option>
                       ))}
                     </select>
                   </div>
                   <div>
-                    <label htmlFor="assignment-category" className="mb-1 block text-sm text-slate-200">
+                    <label htmlFor="assignment-category" className="mb-1 block text-sm text-[#A9E4F7]">
                       Subject / category
                     </label>
                     <input
@@ -199,16 +199,16 @@ export function AssignmentEditor({
                       type="checkbox"
                       checked={enabled}
                       onChange={(e) => setEnabled(e.target.checked)}
-                      className="h-5 w-5 accent-cyan-400"
+                      className="h-5 w-5 accent-[#4DB6D6]"
                     />{' '}
                     Assignment reminders
                   </label>
-                  <p className="text-xs text-slate-200">
+                  <p className="text-xs text-[#A9E4F7]">
                     Delivery needs configured Push or connected Telegram. Your selection is saved even if a
                     channel is unavailable.
                   </p>
                   <fieldset className="flex flex-wrap gap-4">
-                    <legend className="mb-1 text-sm text-slate-200">Channels</legend>
+                    <legend className="mb-1 text-sm text-[#A9E4F7]">Channels</legend>
                     {['push', 'telegram'].map((c) => (
                       <label key={c} className="flex min-h-10 items-center gap-2 text-sm text-white">
                         <input
@@ -223,7 +223,7 @@ export function AssignmentEditor({
                     ))}
                   </fieldset>
                   <fieldset className="grid grid-cols-2 gap-2">
-                    <legend className="mb-2 text-sm text-slate-200">Remind me before the deadline</legend>
+                    <legend className="mb-2 text-sm text-[#A9E4F7]">Remind me before the deadline</legend>
                     {choices.map((offset) => (
                       <label
                         key={offset}
@@ -244,7 +244,7 @@ export function AssignmentEditor({
                       </label>
                     ))}
                   </fieldset>
-                  <label htmlFor="assignment-custom-offset" className="block text-xs text-slate-200">
+                  <label htmlFor="assignment-custom-offset" className="block text-xs text-[#A9E4F7]">
                     Custom offset in minutes (0–43200, up to 12 selected)
                   </label>
                   <div className="flex gap-2">
@@ -271,7 +271,7 @@ export function AssignmentEditor({
                     </Button>
                   </div>
                   {priority === 'urgent' && (
-                    <p className="text-xs text-amber-100">
+                    <p className="text-xs text-[#E6F8FF]">
                       Urgent reminders may bypass Do Not Disturb, as before.
                     </p>
                   )}

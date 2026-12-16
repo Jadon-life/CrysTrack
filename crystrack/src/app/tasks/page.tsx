@@ -40,6 +40,8 @@ export default function TasksPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [filterDay, setFilterDay] = useState<number | null>(null);
+  const [listFilter, setListFilter] = useState<'all'|'open'|'watchlist'|'done'>('all');
+  const [focusId, setFocusId] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [archiveTarget, setArchiveTarget] = useState<any>(null);
   const [archiving, setArchiving] = useState(false);
@@ -196,24 +198,86 @@ export default function TasksPage() {
   const completedToday = progress.completed;
   const completionPercent = progress.percent;
 
+  const openList = tasks.filter((t: any) => t.today_status !== 'completed');
+  const doneList = tasks.filter((t: any) => t.today_status === 'completed');
+  const watchList = tasks.filter((t: any) => !(t.task_schedules || []).length);
+  const focusTask = tasks.find((t: any) => t.id === focusId) || openList.find((t: any) => t.scheduled_today) || openList[0] || tasks[0] || null;
+  const listedTasks = listFilter === 'open' ? openList : listFilter === 'done' ? doneList : listFilter === 'watchlist' ? watchList : tasks;
+  const taskLabel = (t: any) => t.today_status === 'completed' ? 'Complete' : t.today_status === 'skipped' ? 'Skipped today' : t.due_label || (t.scheduled_today ? 'Today' : 'Upcoming');
+  const nextFocus = () => { if (!openList.length) return; const i = openList.findIndex((t: any) => t.id === focusTask?.id); setFocusId(openList[(i + 1) % openList.length].id); };
   const filteredTasks = filterDay !== null
     ? tasks.filter((task: any) => task.task_schedules?.some((schedule: any) => schedule.weekday === filterDay))
     : tasks;
 
   return (
-    <div className="space-y-8">
-      <div className="flex flex-col items-start sm:flex-row sm:items-center justify-between gap-4 scenic-readable-copy">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-blue-400">Plan · Routines</p>
-          <h1 className="text-2xl font-bold text-white mt-1">Tasks</h1>
-          <p className="text-sm text-[var(--theme-text-muted)] mt-1">Do today first; manage the recurring schedule second.</p>
-        </div>
-        <Button variant="primary" onClick={() => setShowCreate(true)}>
-          <Plus className="w-4 h-4 mr-1.5" /> New task
-        </Button>
+    <div className="space-y-5">
+<div className="page-head">
+        <span className="proto-eyebrow">One thing at a time</span>
+        <h1>Tasks, dated or not.</h1>
+        <p>One thing gets your attention. The rest can wait.</p>
       </div>
 
-      {error && <div className="rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-300">{error}</div>}
+      {error && <div className="rounded-xl border border-[#1E7EA0]/20 bg-[#1E7EA0]/10 px-4 py-3 text-sm text-[#A9E4F7]">{error}</div>}
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="filter-pills" role="group" aria-label="Filter tasks">
+          {([['all','All',tasks.length],['open','Open',openList.length],['watchlist','Watchlist',watchList.length],['done','Done',doneList.length]] as const).map(([key,label,count]) => (
+            <button key={key} type="button" aria-pressed={listFilter===key} className={listFilter===key?'is-active':''} onClick={() => setListFilter(key)}>{label}<small>{count}</small></button>
+          ))}
+        </div>
+        <button type="button" className="arctic-btn" onClick={() => setShowCreate(true)}><Plus className="w-4 h-4" /> Add task</button>
+      </div>
+
+      <div className="ref-grid ref-grid--tasks">
+        <section className="panel" aria-label="Task in focus">
+          <div className="flex items-center justify-between"><p className="sub">Doing now</p><p className="sub">In focus</p></div>
+          {focusTask ? <>
+            <h2 className="mt-6 text-4xl font-medium tracking-tight">{focusTask.title}</h2>
+            <p className="sub mt-2">{taskLabel(focusTask)}</p>
+            <button type="button" disabled={!focusTask.scheduled_today || focusTask.today_status==='skipped'}
+              onClick={() => void toggleTaskCompletion(focusTask.id)}
+              className="mt-8 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl text-sm font-semibold disabled:opacity-50"
+              style={{background:'var(--accent)',color:'var(--accent-ink)'}}>
+              {focusTask.today_status==='completed' ? 'Mark incomplete' : '✓ Mark complete'}
+            </button>
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              <button type="button" className="arctic-btn justify-center" onClick={() => setTaskView('week')}>Change date</button>
+              <button type="button" className="arctic-btn justify-center" onClick={nextFocus}>› Next task</button>
+            </div>
+            {focusTask.scheduled_today && focusTask.today_status!=='completed' && (
+              <button type="button" className="skip-btn mt-2" onClick={() => void toggleTaskSkip(focusTask.id)}>{focusTask.today_status==='skipped' ? 'Unskip today' : 'Skip today'}</button>
+            )}
+          </> : <p className="mt-6 text-sm" style={{color:'var(--muted)'}}>No tasks yet. Add one when you are ready.</p>}
+          <div className="mt-8 border-t pt-5" style={{borderColor:'var(--line)'}}>
+            <div className="flex items-center justify-between text-sm"><span style={{color:'var(--muted)'}}>Your progress</span><span className="tabular-nums">{doneList.length} / {tasks.length}</span></div>
+            <div className="progress mt-3" role="progressbar" aria-valuenow={tasks.length?Math.round(doneList.length/tasks.length*100):0} aria-valuemin={0} aria-valuemax={100} aria-label="Task progress"><i style={{width:`${tasks.length?doneList.length/tasks.length*100:0}%`}} /></div>
+            <p className="mt-4 text-sm"><strong>{openList.length}</strong> <span style={{color:'var(--muted)'}}>still open</span>&nbsp;&nbsp;<strong>{watchList.length}</strong> <span style={{color:'var(--muted)'}}>on Watchlist</span></p>
+            <p className="sub mt-2">{schedulingDay ? new Date(`${schedulingDay}T12:00:00Z`).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'}) : ''}</p>
+          </div>
+        </section>
+
+        <section className="panel" aria-label="Your tasks">
+          <h2>Your tasks</h2>
+          <p className="sub">Select a task to bring it into focus.</p>
+          <div className="mt-4">
+            {listedTasks.map((task: any) => (
+              <div key={task.id} className={`task-row${focusTask?.id===task.id?' is-selected':''}`}>
+                <button type="button" className={`task-check${task.today_status==='completed'?' done':''}`}
+                  disabled={!task.scheduled_today || task.today_status==='skipped'}
+                  aria-label={task.today_status==='completed' ? `Mark ${task.title} incomplete` : `Complete ${task.title}`}
+                  aria-pressed={task.today_status==='completed'}
+                  onClick={() => void toggleTaskCompletion(task.id)}>{task.today_status==='completed' ? '✓' : ''}</button>
+                <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setFocusId(task.id)} aria-label={`Bring ${task.title} into focus`}>
+                  <span className={`block truncate text-[15px] ${task.today_status==='completed'?'line-through opacity-60':''}`}>{task.title}</span>
+                  <span className="sub block">{taskLabel(task)}</span>
+                </button>
+                <button type="button" className="skip-btn" aria-label={`Archive ${task.title}`} onClick={() => setArchiveTarget(task)}>×</button>
+              </div>
+            ))}
+            {listedTasks.length===0 && <p className="py-6 text-sm" style={{color:'var(--muted)'}}>Nothing here. A little space to focus.</p>}
+          </div>
+        </section>
+      </div>
 
       <DomainInsightCard domain="tasks" />
 
@@ -257,7 +321,7 @@ export default function TasksPage() {
           </GlassCard>
         )}
         {!loading && progress.allDone && (
-          <div className="flex items-center gap-2 rounded-xl border border-emerald-400/25 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-100" role="status">
+          <div className="flex items-center gap-2 rounded-xl border border-[#4DB6D6]/25 bg-[#1E7EA0]/10 px-3 py-2 text-sm text-[#E6F8FF]" role="status">
             <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" /> All scheduled routines are complete
           </div>
         )}
@@ -274,7 +338,7 @@ export default function TasksPage() {
                         disabled={task.today_status === 'skipped' || task.today_status === 'missed'}
                         aria-label={task.today_status === 'completed' ? 'Mark ' + task.title + ' incomplete' : 'Complete ' + task.title}
                         onCheckedChange={() => void toggleTaskCompletion(task.id)}
-                        className="h-10 w-10 shrink-0 rounded-full border-white/25 data-[state=checked]:border-emerald-500 data-[state=checked]:bg-emerald-500"
+                        className="h-10 w-10 shrink-0 rounded-full border-white/25 data-[state=checked]:border-[#1E7EA0] data-[state=checked]:bg-[#1E7EA0]"
                       />
                       <div className="min-w-0 flex-1">
                         <p className={cn('break-words text-sm font-medium', task.today_status === 'completed' ? 'text-white/55 line-through' : 'text-white')}>{task.title}</p>
@@ -291,7 +355,7 @@ export default function TasksPage() {
                           type="button"
                           aria-label={(task.today_status === 'skipped' ? 'Undo skip for ' : 'Skip ') + task.title}
                           onClick={() => void toggleTaskSkip(task.id)}
-                          className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-medium text-[var(--theme-text-muted)] hover:bg-white/10 hover:text-amber-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300"
+                          className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-medium text-[var(--theme-text-muted)] hover:bg-white/10 hover:text-[#A9E4F7] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7]"
                         >
                           <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
                           {task.today_status === 'skipped' ? 'Unskip' : 'Skip'}
@@ -325,7 +389,7 @@ export default function TasksPage() {
                       {(task.task_schedules || []).map((schedule: any) => weekdays[schedule.weekday]).join(', ') || 'Schedule pending'}
                     </p>
                   </div>
-                  <span className="shrink-0 rounded-md border border-emerald-400/20 bg-emerald-500/10 px-2 py-1 text-xs font-medium text-emerald-200">Saved</span>
+                  <span className="shrink-0 rounded-md border border-[#4DB6D6]/20 bg-[#1E7EA0]/10 px-2 py-1 text-xs font-medium text-[#A9E4F7]">Saved</span>
                 </li>
               ))}
             </ul>
@@ -335,7 +399,7 @@ export default function TasksPage() {
 
       <section className="routine-readable-section">
         <details className="group overflow-hidden rounded-2xl border border-[var(--theme-border)] bg-black/15">
-          <summary className="flex min-h-16 cursor-pointer list-none items-center gap-3 px-4 py-4 text-white hover:bg-white/[0.05] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-sky-300 [&::-webkit-details-marker]:hidden">
+          <summary className="flex min-h-16 cursor-pointer list-none items-center gap-3 px-4 py-4 text-white hover:bg-white/[0.05] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-[#A9E4F7] [&::-webkit-details-marker]:hidden">
             <Calendar className="h-5 w-5 shrink-0 text-[var(--theme-primary)]" aria-hidden="true" />
             <span className="min-w-0 flex-1">
               <span className="block text-base font-semibold">All routines</span>
@@ -347,11 +411,11 @@ export default function TasksPage() {
           </summary>
           <div className="space-y-4 border-t border-white/10 px-3 py-4 sm:px-4">
         <div className="flex flex-wrap items-center gap-2 pb-1">
-          <button onClick={() => setFilterDay(null)} className={cn('flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium whitespace-nowrap transition-all border', filterDay === null ? 'bg-blue-500/15 text-blue-300 border-blue-500/30' : 'bg-white/[0.025] text-slate-400 border-white/10 hover:bg-white/5')}>
+          <button onClick={() => setFilterDay(null)} className={cn('flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium whitespace-nowrap transition-all border', filterDay === null ? 'bg-[#1E7EA0]/15 text-[#A9E4F7] border-[#1E7EA0]/30' : 'bg-white/[0.025] text-[#4DB6D6] border-white/10 hover:bg-white/5')}>
             <Filter className="w-3.5 h-3.5" /> All
           </button>
           {weekdays.map((day, i) => (
-            <button key={day} onClick={() => setFilterDay(i)} className={cn('px-3 py-1.5 rounded-full text-sm font-medium whitespace-nowrap transition-all border', filterDay === i ? 'bg-blue-500/15 text-blue-300 border-blue-500/30' : i === today ? 'bg-white/[0.06] text-white border-white/15' : 'bg-white/[0.025] text-slate-400 border-white/10 hover:bg-white/5')}>
+            <button key={day} onClick={() => setFilterDay(i)} className={cn('px-3 py-1.5 rounded-full text-sm font-medium whitespace-nowrap transition-all border', filterDay === i ? 'bg-[#1E7EA0]/15 text-[#A9E4F7] border-[#1E7EA0]/30' : i === today ? 'bg-white/[0.06] text-white border-white/15' : 'bg-white/[0.025] text-[#4DB6D6] border-white/10 hover:bg-white/5')}>
               {day}
             </button>
           ))}
@@ -370,7 +434,7 @@ export default function TasksPage() {
                 <Plus className="w-4 h-4 mr-1.5" /> Create your first routine
               </Button>
             ) : (
-              <button type="button" onClick={() => setFilterDay(null)} className="mt-4 inline-flex min-h-10 items-center rounded-lg border border-[var(--theme-border)] bg-white/10 px-4 text-sm font-semibold text-white hover:bg-white/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300">
+              <button type="button" onClick={() => setFilterDay(null)} className="mt-4 inline-flex min-h-10 items-center rounded-lg border border-[var(--theme-border)] bg-white/10 px-4 text-sm font-semibold text-white hover:bg-white/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7]">
                 Show all routines
               </button>
             )}
@@ -383,8 +447,8 @@ export default function TasksPage() {
             return (
               <GlassCard key={task.id} padding="md">
                 <div className="flex items-start gap-4">
-                  <div className="mt-0.5 w-9 h-9 rounded-lg bg-blue-500/10 flex items-center justify-center shrink-0">
-                    <Calendar className="w-4 h-4 text-blue-400" />
+                  <div className="mt-0.5 w-9 h-9 rounded-lg bg-[#1E7EA0]/10 flex items-center justify-center shrink-0">
+                    <Calendar className="w-4 h-4 text-[#4DB6D6]" />
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
@@ -392,18 +456,18 @@ export default function TasksPage() {
                       <StatusBadge status={task.scheduled_today ? task.today_status : 'not_scheduled'} />
                     </div>
                     {task.description && <p className="text-sm text-[var(--theme-text-muted)] mt-1">{task.description}</p>}
-                    <div className="flex items-center gap-4 mt-3 flex-wrap text-xs text-slate-500">
+                    <div className="flex items-center gap-4 mt-3 flex-wrap text-xs text-[#1E7EA0]">
                       <div className="flex items-center gap-1.5"><Calendar className="w-3.5 h-3.5" /><span>{schedules.map((day: number) => weekdays[day]).join(', ')}</span></div>
                       {task.preferred_time && <div className="flex items-center gap-1.5"><Clock className="w-3.5 h-3.5" /><span>{task.preferred_time}</span></div>}
-                      <div className="flex items-center gap-1.5 text-amber-400"><Flame className="w-3.5 h-3.5" /><span>{task.streak || 0} streak</span></div>
+                      <div className="flex items-center gap-1.5 text-[#4DB6D6]"><Flame className="w-3.5 h-3.5" /><span>{task.streak || 0} streak</span></div>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    {task.category && <span className="text-xs px-2 py-1 rounded-full bg-white/[0.035] text-slate-400 border border-white/10 shrink-0">{task.category}</span>}
+                    {task.category && <span className="text-xs px-2 py-1 rounded-full bg-white/[0.035] text-[#4DB6D6] border border-white/10 shrink-0">{task.category}</span>}
                     <button
                       type="button"
                       onClick={() => setArchiveTarget(task)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.045] px-2.5 py-1.5 text-xs font-medium text-slate-100 transition-colors hover:border-amber-400/35 hover:bg-amber-500/12 hover:text-amber-100"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.045] px-2.5 py-1.5 text-xs font-medium text-[#E6F8FF] transition-colors hover:border-[#4DB6D6]/35 hover:bg-[#1E7EA0]/12 hover:text-[#E6F8FF]"
                       title="Archive routine"
                     >
                       <Archive className="w-3.5 h-3.5" />
@@ -412,7 +476,7 @@ export default function TasksPage() {
                     <button
                       type="button"
                       onClick={() => void deleteTask(task)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/20 bg-red-500/10 px-2.5 py-1.5 text-xs font-semibold text-red-200 transition-colors hover:bg-red-500/20"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#1E7EA0]/20 bg-[#1E7EA0]/10 px-2.5 py-1.5 text-xs font-semibold text-[#A9E4F7] transition-colors hover:bg-[#1E7EA0]/20"
                       title="Remove routine from future days"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -433,20 +497,20 @@ export default function TasksPage() {
           <button
             type="button"
             aria-label="Close archive confirmation"
-            className="absolute inset-0 bg-black/65 backdrop-blur-sm"
+            className="absolute inset-0 bg-black/65"
             onClick={() => !archiving && setArchiveTarget(null)}
           />
           <GlassCard padding="lg" className="relative w-full max-w-md">
             <div className="flex items-start gap-3">
-              <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-400/20 bg-amber-500/10">
-                <Archive className="h-5 w-5 text-amber-300" />
+              <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#4DB6D6]/20 bg-[#1E7EA0]/10">
+                <Archive className="h-5 w-5 text-[#A9E4F7]" />
               </div>
               <div className="min-w-0">
                 <h2 className="text-lg font-semibold text-white">Archive routine?</h2>
-                <p className="mt-2 text-sm leading-relaxed text-slate-100">
+                <p className="mt-2 text-sm leading-relaxed text-[#E6F8FF]">
                   <span className="font-medium text-white">{archiveTarget.title}</span> will disappear from Tasks and stop generating future routine reminders.
                 </p>
-                <p className="mt-2 text-xs leading-relaxed text-slate-200">
+                <p className="mt-2 text-xs leading-relaxed text-[#A9E4F7]">
                   Your completion history will be preserved. This is not a permanent delete.
                 </p>
               </div>
@@ -465,7 +529,7 @@ export default function TasksPage() {
                 type="button"
                 disabled={archiving}
                 onClick={() => void archiveRoutine()}
-                className="inline-flex items-center justify-center gap-2 rounded-lg border border-amber-400/20 bg-amber-500/15 px-4 py-2 text-sm font-semibold text-amber-100 transition-colors hover:bg-amber-500/25 disabled:cursor-wait disabled:opacity-60"
+                className="inline-flex items-center justify-center gap-2 rounded-lg border border-[#4DB6D6]/20 bg-[#1E7EA0]/15 px-4 py-2 text-sm font-semibold text-[#E6F8FF] transition-colors hover:bg-[#1E7EA0]/25 disabled:cursor-wait disabled:opacity-60"
               >
                 {archiving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Archive className="h-4 w-4" />}
                 {archiving ? 'Archiving...' : 'Archive routine'}
@@ -479,28 +543,28 @@ export default function TasksPage() {
 
       <CreateModal isOpen={showCreate} onClose={() => setShowCreate(false)} title="Create recurring task" onSubmit={handleCreate}>
         <div className="space-y-4">
-          <div><label className="block text-sm font-medium text-slate-300 mb-1.5">Task name *</label><input value={newTask.title} onChange={(e) => setNewTask({ ...newTask, title: e.target.value })} placeholder="e.g. Morning workout" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-blue-500/50" required /></div>
-          <div><label className="block text-sm font-medium text-slate-300 mb-1.5">Description</label><textarea value={newTask.description} onChange={(e) => setNewTask({ ...newTask, description: e.target.value })} placeholder="What does this routine involve?" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-blue-500/50 resize-none h-20" /></div>
-          <div><label className="block text-sm font-medium text-slate-300 mb-1.5">Days *</label><div className="flex gap-2 flex-wrap">{weekdays.map((day, i) => <button key={day} type="button" onClick={() => toggleDay(i)} className={cn('px-3 py-1.5 rounded-lg text-xs font-medium transition-all border', newTask.schedules.includes(i) ? 'bg-blue-500/15 text-blue-300 border-blue-500/30' : 'bg-white/[0.035] text-slate-400 border-white/10 hover:bg-white/5')}>{day}</button>)}</div></div>
+          <div><label className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Task name *</label><input value={newTask.title} onChange={(e) => setNewTask({ ...newTask, title: e.target.value })} placeholder="e.g. Morning workout" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white placeholder:text-[#104E6F] focus:outline-none focus:border-[#1E7EA0]/50" required /></div>
+          <div><label className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Description</label><textarea value={newTask.description} onChange={(e) => setNewTask({ ...newTask, description: e.target.value })} placeholder="What does this routine involve?" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white placeholder:text-[#104E6F] focus:outline-none focus:border-[#1E7EA0]/50 resize-none h-20" /></div>
+          <div><label className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Days *</label><div className="flex gap-2 flex-wrap">{weekdays.map((day, i) => <button key={day} type="button" onClick={() => toggleDay(i)} className={cn('px-3 py-1.5 rounded-lg text-xs font-medium transition-all border', newTask.schedules.includes(i) ? 'bg-[#1E7EA0]/15 text-[#A9E4F7] border-[#1E7EA0]/30' : 'bg-white/[0.035] text-[#4DB6D6] border-white/10 hover:bg-white/5')}>{day}</button>)}</div></div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div><label className="block text-sm font-medium text-slate-300 mb-1.5">Preferred time</label><input type="time" value={newTask.preferredTime} onChange={(e) => setNewTask({ ...newTask, preferredTime: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500/50" /></div>
-            <div><label className="block text-sm font-medium text-slate-300 mb-1.5">Category</label><input value={newTask.category} onChange={(e) => setNewTask({ ...newTask, category: e.target.value })} placeholder="e.g. Health" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-blue-500/50" /></div>
+            <div><label className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Preferred time</label><input type="time" value={newTask.preferredTime} onChange={(e) => setNewTask({ ...newTask, preferredTime: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white focus:outline-none focus:border-[#1E7EA0]/50" /></div>
+            <div><label className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Category</label><input value={newTask.category} onChange={(e) => setNewTask({ ...newTask, category: e.target.value })} placeholder="e.g. Health" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white placeholder:text-[#104E6F] focus:outline-none focus:border-[#1E7EA0]/50" /></div>
           </div>
           <div className="rounded-xl border border-white/10 bg-black/10 p-4 space-y-4">
             <div className="flex items-center justify-between gap-4">
-              <div className="flex items-start gap-2"><Bell className="w-4 h-4 text-[var(--theme-primary)] mt-0.5" /><div><p className="text-sm font-medium text-white">Reminders</p><p className="text-xs text-slate-400 mt-0.5">Time helps CrysTrack prompt you; completion still counts any time that day.</p></div></div>
+              <div className="flex items-start gap-2"><Bell className="w-4 h-4 text-[var(--theme-primary)] mt-0.5" /><div><p className="text-sm font-medium text-white">Reminders</p><p className="text-xs text-[#4DB6D6] mt-0.5">Time helps CrysTrack prompt you; completion still counts any time that day.</p></div></div>
               <button type="button" onClick={() => setNewTask({ ...newTask, remindersEnabled: !newTask.remindersEnabled })} className={cn('w-11 h-6 rounded-full relative transition-colors shrink-0', newTask.remindersEnabled ? 'bg-[var(--theme-primary)]' : 'bg-white/10')}><span className={cn('absolute top-1 w-4 h-4 rounded-full bg-white transition-all', newTask.remindersEnabled ? 'left-6' : 'left-1')} /></button>
             </div>
             {newTask.remindersEnabled && (
               <>
-                <div><label className="block text-xs text-slate-400 mb-1.5">Delivery channel</label><select value={newTask.reminderChannel} onChange={(e) => setNewTask({ ...newTask, reminderChannel: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white"><option value="push" className="bg-slate-950">Web Push</option><option value="telegram" className="bg-slate-950">Telegram</option><option value="both" className="bg-slate-950">Web Push + Telegram</option></select></div>
+                <div><label className="block text-xs text-[#4DB6D6] mb-1.5">Delivery channel</label><select value={newTask.reminderChannel} onChange={(e) => setNewTask({ ...newTask, reminderChannel: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white"><option value="push" className="bg-[#0B2A3D]">Web Push</option><option value="telegram" className="bg-[#0B2A3D]">Telegram</option><option value="both" className="bg-[#0B2A3D]">Web Push + Telegram</option></select></div>
                 {newTask.preferredTime && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div><label className="block text-xs text-slate-400 mb-1.5">Before preferred time</label><select value={newTask.beforeMinutes} onChange={(e) => setNewTask({ ...newTask, beforeMinutes: Number(e.target.value) })} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white"><option value={0} className="bg-slate-950">No early reminder</option><option value={10} className="bg-slate-950">10 minutes before</option><option value={15} className="bg-slate-950">15 minutes before</option><option value={30} className="bg-slate-950">30 minutes before</option><option value={60} className="bg-slate-950">1 hour before</option></select></div>
-                    <label className="flex items-center gap-2 text-xs text-slate-300 mt-6"><input type="checkbox" checked={newTask.atPreferredTime} onChange={(e) => setNewTask({ ...newTask, atPreferredTime: e.target.checked })} /> Remind me at the preferred time</label>
+                    <div><label className="block text-xs text-[#4DB6D6] mb-1.5">Before preferred time</label><select value={newTask.beforeMinutes} onChange={(e) => setNewTask({ ...newTask, beforeMinutes: Number(e.target.value) })} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white"><option value={0} className="bg-[#0B2A3D]">No early reminder</option><option value={10} className="bg-[#0B2A3D]">10 minutes before</option><option value={15} className="bg-[#0B2A3D]">15 minutes before</option><option value={30} className="bg-[#0B2A3D]">30 minutes before</option><option value={60} className="bg-[#0B2A3D]">1 hour before</option></select></div>
+                    <label className="flex items-center gap-2 text-xs text-[#A9E4F7] mt-6"><input type="checkbox" checked={newTask.atPreferredTime} onChange={(e) => setNewTask({ ...newTask, atPreferredTime: e.target.checked })} /> Remind me at the preferred time</label>
                   </div>
                 )}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-slate-300"><label className="flex items-center gap-2"><input type="checkbox" checked={newTask.followUp} onChange={(e) => setNewTask({ ...newTask, followUp: e.target.checked })} /> Follow up later if still incomplete</label><label className="flex items-center gap-2"><input type="checkbox" checked={newTask.endOfDayReminder} onChange={(e) => setNewTask({ ...newTask, endOfDayReminder: e.target.checked })} /> End-of-day reminder if still incomplete</label></div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-[#A9E4F7]"><label className="flex items-center gap-2"><input type="checkbox" checked={newTask.followUp} onChange={(e) => setNewTask({ ...newTask, followUp: e.target.checked })} /> Follow up later if still incomplete</label><label className="flex items-center gap-2"><input type="checkbox" checked={newTask.endOfDayReminder} onChange={(e) => setNewTask({ ...newTask, endOfDayReminder: e.target.checked })} /> End-of-day reminder if still incomplete</label></div>
               </>
             )}
           </div>

@@ -16,7 +16,7 @@ export type ClassEvent = {
   weekday: number;
 };
 
-export const CLASS_TONE = 'bg-cyan-300';
+export const CLASS_TONE = 'bg-[#A9E4F7]';
 export const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
 export const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 

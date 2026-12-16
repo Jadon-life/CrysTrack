@@ -90,22 +90,22 @@ function LiveResetPasswordPage() {
       ) : (
         <>
           <p className="mt-2 text-sm text-white/80">Choose a new password for your signed-in account.</p>
-          {error && <p role="alert" className="mt-3 text-sm text-rose-300">{error}</p>}
-          {message && <p role="status" className="mt-3 text-sm text-emerald-300">{message}</p>}
+          {error && <p role="alert" className="mt-3 text-sm text-[#A9E4F7]">{error}</p>}
+          {message && <p role="status" className="mt-3 text-sm text-[#A9E4F7]">{message}</p>}
           <form onSubmit={save} className="mt-6 space-y-4">
             <div>
               <label htmlFor="crys-new-password" className="mb-2 block text-sm text-white">New password</label>
               <input id="crys-new-password" type="password" autoComplete="new-password"
                 value={password} onChange={event => setPassword(event.target.value)}
                 minLength={8} maxLength={128} required
-                className="w-full rounded-xl border border-white/20 bg-white/10 p-3 text-sm text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300" />
+                className="w-full rounded-xl border border-white/20 bg-white/10 p-3 text-sm text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]" />
             </div>
             <div>
               <label htmlFor="crys-confirm-password" className="mb-2 block text-sm text-white">Confirm new password</label>
               <input id="crys-confirm-password" type="password" autoComplete="new-password"
                 value={confirm} onChange={event => setConfirm(event.target.value)}
                 minLength={8} maxLength={128} required
-                className="w-full rounded-xl border border-white/20 bg-white/10 p-3 text-sm text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300" />
+                className="w-full rounded-xl border border-white/20 bg-white/10 p-3 text-sm text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]" />
             </div>
             <Button type="submit" disabled={working} variant="primary" className="w-full">
               {working ? 'Updating password…' : 'Change password'}

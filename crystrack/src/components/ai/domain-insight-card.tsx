@@ -82,20 +82,20 @@ export function AiDomainContent({ domain, fallback }: { domain: Domain; fallback
           aria-label={domain === 'wealth' ? 'Refresh Wealth Intelligence' : 'Refresh AI insight'}
           disabled={!enabled || !privacy.state?.configured || busy}
           onClick={() => void refresh(true)}
-          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/25 text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200 disabled:opacity-40"
+          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/25 text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7] disabled:opacity-40"
         >
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
         </button>
       </div>
       <AiPrivacyNotice wealth={domain === 'wealth'} />
       {error && (
-        <p role="alert" className="rounded-lg bg-slate-950/80 p-3 text-sm text-amber-100">
+        <p role="alert" className="rounded-lg bg-[#0B2A3D]/80 p-3 text-sm text-[#E6F8FF]">
           {error}
         </p>
       )}
       {insight ? (
-        <div className="space-y-2 rounded-xl bg-slate-950/75 p-3 text-sm text-slate-100">
-          <p className="text-xs text-slate-200">
+        <div className="space-y-2 rounded-xl bg-[#0B2A3D]/75 p-3 text-sm text-[#E6F8FF]">
+          <p className="text-xs text-[#A9E4F7]">
             Saved AI-generated commentary ·{' '}
             {data.generatedAt ? new Date(data.generatedAt).toLocaleString() : 'date unavailable'}.
             May be incomplete or incorrect; not current approval.
@@ -113,8 +113,8 @@ export function AiDomainContent({ domain, fallback }: { domain: Domain; fallback
           )}
         </div>
       ) : fallback ? (
-        <div className="rounded-xl bg-slate-950/75 p-3 text-sm text-slate-100">
-          <p className="mb-1 text-xs font-semibold text-cyan-100">
+        <div className="rounded-xl bg-[#0B2A3D]/75 p-3 text-sm text-[#E6F8FF]">
+          <p className="mb-1 text-xs font-semibold text-[#E6F8FF]">
             Local calculation · not AI-generated
           </p>
           {fallback}

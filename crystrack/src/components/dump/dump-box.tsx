@@ -19,7 +19,6 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { GlassCard } from '@/components/shared/glass-card';
 import { fetcher, isQueued, post } from '@/lib/api';
 
 // Dump brain UI: one box, dump anything in your own words (one item or many
@@ -65,71 +64,71 @@ const TYPE_META: Record<
     label: 'Task',
     destination: 'Tasks / Today',
     icon: ListTodo,
-    chip: 'bg-emerald-400/15 text-emerald-200',
-    edge: 'border-l-4 border-l-emerald-400',
+    chip: 'bg-[#4DB6D6]/15 text-[#A9E4F7]',
+    edge: 'border-l-4 border-l-[#4DB6D6]',
   },
   assignment: {
     label: 'Assignment / test',
     destination: 'Assignments / Calendar',
     icon: GraduationCap,
-    chip: 'bg-amber-400/15 text-amber-200',
-    edge: 'border-l-4 border-l-amber-400',
+    chip: 'bg-[#4DB6D6]/15 text-[#A9E4F7]',
+    edge: 'border-l-4 border-l-[#4DB6D6]',
   },
   expense: {
     label: 'Expense',
     destination: 'Wealth · money out',
     icon: Receipt,
-    chip: 'bg-rose-400/15 text-rose-200',
-    edge: 'border-l-4 border-l-rose-400',
+    chip: 'bg-[#4DB6D6]/15 text-[#A9E4F7]',
+    edge: 'border-l-4 border-l-[#4DB6D6]',
   },
   income: {
     label: 'Income',
     destination: 'Wealth · money in',
     icon: Wallet,
-    chip: 'bg-teal-400/15 text-teal-200',
-    edge: 'border-l-4 border-l-teal-300',
+    chip: 'bg-[#4DB6D6]/15 text-[#A9E4F7]',
+    edge: 'border-l-4 border-l-[#A9E4F7]',
   },
   goal: {
     label: 'Goal',
     destination: 'Goals',
     icon: Target,
-    chip: 'bg-violet-400/15 text-violet-200',
-    edge: 'border-l-4 border-l-violet-400',
+    chip: 'bg-[#4DB6D6]/15 text-[#A9E4F7]',
+    edge: 'border-l-4 border-l-[#4DB6D6]',
   },
   note: {
     label: 'Note',
     destination: 'Notes (searchable)',
     icon: StickyNote,
-    chip: 'bg-sky-400/15 text-sky-200',
-    edge: 'border-l-4 border-l-sky-300',
+    chip: 'bg-[#4DB6D6]/15 text-[#A9E4F7]',
+    edge: 'border-l-4 border-l-[#A9E4F7]',
   },
   bill: {
     label: 'Bill',
     destination: 'Wealth · recurring bill',
     icon: Repeat,
-    chip: 'bg-orange-400/15 text-orange-200',
-    edge: 'border-l-4 border-l-orange-400',
+    chip: 'bg-[#4DB6D6]/15 text-[#A9E4F7]',
+    edge: 'border-l-4 border-l-[#4DB6D6]',
   },
   budget: {
     label: 'Budget',
     destination: 'Wealth · monthly limit',
     icon: Gauge,
-    chip: 'bg-cyan-400/15 text-cyan-200',
-    edge: 'border-l-4 border-l-cyan-300',
+    chip: 'bg-[#4DB6D6]/15 text-[#A9E4F7]',
+    edge: 'border-l-4 border-l-[#A9E4F7]',
   },
   expected: {
     label: 'Expected money',
     destination: 'Wealth · expected',
     icon: CalendarClock,
-    chip: 'bg-lime-400/15 text-lime-200',
-    edge: 'border-l-4 border-l-lime-300',
+    chip: 'bg-[#4DB6D6]/15 text-[#A9E4F7]',
+    edge: 'border-l-4 border-l-[#A9E4F7]',
   },
   debt: {
     label: 'Debt',
     destination: 'Wealth · debts',
     icon: HandCoins,
-    chip: 'bg-fuchsia-400/15 text-fuchsia-200',
-    edge: 'border-l-4 border-l-fuchsia-400',
+    chip: 'bg-[#4DB6D6]/15 text-[#A9E4F7]',
+    edge: 'border-l-4 border-l-[#4DB6D6]',
   },
 };
 
@@ -163,7 +162,8 @@ function confidenceLabel(item: Item): string {
 }
 const isNotSure = (item: Item) => confidenceLabel(item).startsWith('Not sure');
 
-export function DumpBox() {
+export function DumpBox({ variant = 'hero' }: { variant?: 'hero' | 'command' } = {}) {
+  const command = variant === 'command';
   const [text, setText] = useState('');
   const [items, setItems] = useState<Item[]>([]);
   const [edits, setEdits] = useState<Record<string, string>>({});
@@ -233,7 +233,7 @@ export function DumpBox() {
   async function act(item: Item, action: 'confirm' | 'dismiss'): Promise<boolean> {
     const correctedType = edits[item.id];
     // Always-ask cards (e.g. bare "collected 3k from Faith") cannot file
-    // on a default: Emmanuel must choose the type first.
+    // on a default: the owner must choose the type first.
     if (action === 'confirm' && item.extracted?.question && !correctedType) {
       setMessage(item.extracted.question);
       return false;
@@ -299,53 +299,54 @@ export function DumpBox() {
   }
 
   return (
-    <GlassCard padding="md" className="min-w-0">
-      <div className="flex items-center gap-2">
-        <Sparkles className="h-4 w-4 text-[var(--theme-primary)]" aria-hidden="true" />
-        <p className="text-sm font-semibold text-white">Dump it here</p>
+    <section className={command ? 'dump-command-wrap' : 'proto-hero min-w-0 p-6 sm:p-7'} aria-label="Dump it here">
+      {!command && <div className="proto-hero__stream" aria-hidden="true" />}
+      <div className="relative">
+      {!command && <>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="proto-pin is-live"><Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> Dump brain</span>
+        <span className="proto-pin">Nothing saved until you confirm</span>
       </div>
-      <p className="mt-1 text-xs text-[var(--theme-text-muted)]">
-        Type anything in your own words — one thing or many at once, separated by full stops, commas or new lines. CrysTrack sorts it, shows you
-        the cards, and saves nothing until you confirm.
-      </p>
-      <label className="sr-only" htmlFor="dump-box-input">
-        Dump anything
-      </label>
-      <textarea
-        id="dump-box-input"
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        rows={3}
-        placeholder="Dump it here"
-        className="mt-3 w-full rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-sm text-white placeholder:text-white/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300"
-      />
-      <div className="mt-2 flex items-center justify-between gap-3">
-        <p className="text-xs text-[var(--theme-text-muted)]" aria-live="polite">
-          {message ?? 'No date? It stays tentative — nothing is invented.'}
-        </p>
-        <button
-          type="button"
-          onClick={submit}
-          disabled={busy || !text.trim()}
-          className="glass-button-primary inline-flex min-h-10 items-center gap-2 disabled:opacity-50"
-        >
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
-          Sort it
+      <p className="mt-4 text-3xl font-extrabold tracking-tight text-white">Dump it <span className="proto-serif">here.</span></p>
+      <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[var(--theme-text-muted)]">
+        Type anything in your own words. CrysTrack sorts it, shows you the cards, and saves nothing until you confirm.
+      </p></>}
+      <form className={command ? 'dump-command' : ''} onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+      <label className="sr-only" htmlFor="dump-box-input">Dump it here.</label>
+      {command && <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>}
+      {command ? (
+        <input id="dump-box-input" type="text" value={text} onChange={(e) => setText(e.target.value)} placeholder="Dump it here." autoComplete="off" maxLength={2000} aria-describedby="dump-help" />
+      ) : (
+        <textarea id="dump-box-input" value={text} onChange={(e) => setText(e.target.value)} rows={3} placeholder="Dump it here." className="mt-4 w-full rounded-3xl border border-white/15 bg-black/40 px-5 py-4 text-base text-white placeholder:text-white/40" />
+      )}
+      <span id="dump-help" className="sr-only">Type tasks, assignments or money in plain words. Review and confirm before anything saves.</span>
+      {command ? (
+        <button type="submit" disabled={busy || !text.trim()} className="dump-read" title="Check my reading" aria-label="Check my reading">
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 4H6a2 2 0 0 0-2 2v2m12-4h2a2 2 0 0 1 2 2v2M4 16v2a2 2 0 0 0 2 2h2m12-4v2a2 2 0 0 1-2 2h-2M8 10h8m-8 4h5"/></svg>}
+          <span>Check my reading</span>
         </button>
-      </div>
+      ) : (
+      <div className="mt-2 flex items-center justify-between gap-3">
+        <p className="text-xs text-[var(--theme-text-muted)]" aria-live="polite">{message ?? 'No date? It stays tentative — nothing is invented.'}</p>
+        <button type="submit" disabled={busy || !text.trim()} className="glass-button-primary inline-flex min-h-12 shrink-0 items-center gap-2 px-6 disabled:opacity-50">
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null} Check my reading
+        </button>
+      </div>)}
+      </form>
+      {command && message && <p className="dump-command-msg" aria-live="polite">{message}</p>}
 
-      {items.length > 0 && !sheetOpen && (
+      {!command && items.length > 0 && !sheetOpen && (
         <button
           type="button"
           onClick={() => setSheetOpen(true)}
-          className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-lg bg-amber-400/15 px-3 text-xs font-semibold text-amber-100"
+          className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#4DB6D6]/15 px-3 text-xs font-semibold text-[#E6F8FF]"
         >
           {items.length} sorted item{items.length === 1 ? '' : 's'} waiting — review before saving
         </button>
       )}
 
-      {watchlist.length > 0 && (
-        <div className="mt-3 rounded-lg bg-sky-400/10 px-3 py-2 text-xs text-sky-100" aria-label="Watchlist, no date announced yet">
+      {!command && watchlist.length > 0 && (
+        <div className="mt-3 rounded-lg bg-[#4DB6D6]/10 px-3 py-2 text-xs text-[#E6F8FF]" aria-label="Watchlist, no date announced yet">
           <p className="font-semibold">Watchlist — no date announced yet</p>
           <ul className="mt-1 list-disc pl-4">
             {watchlist.map((w) => <li key={w.id}>{w.title}{w.course_code ? ` (${w.course_code})` : ''}</li>)}
@@ -353,7 +354,7 @@ export function DumpBox() {
         </div>
       )}
 
-      <button
+      {!command && <button
         type="button"
         aria-expanded={historyOpen}
         onClick={async () => {
@@ -371,7 +372,7 @@ export function DumpBox() {
         className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-lg bg-white/5 px-3 text-xs font-semibold text-white/80"
       >
         <History className="h-3.5 w-3.5" aria-hidden="true" /> Dump inbox &amp; history
-      </button>
+      </button>}
       {historyOpen && (
         <div className="mt-2 rounded-lg bg-black/20 px-3 py-2 text-xs text-white/85" aria-label="Dump history">
           {history === null ? (
@@ -414,7 +415,7 @@ export function DumpBox() {
 
       {sheetOpen && items.length > 0 && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-sm sm:items-center sm:p-5"
+          className="proto-sheet-backdrop"
           role="dialog"
           aria-modal="true"
           aria-labelledby="dump-sheet-title"
@@ -422,10 +423,10 @@ export function DumpBox() {
             if (e.target === e.currentTarget) setSheetOpen(false);
           }}
         >
-          <div className="max-h-[92dvh] w-full max-w-xl overflow-y-auto rounded-t-3xl border border-white/15 bg-[#0a1d33]/95 p-4 shadow-2xl sm:rounded-3xl">
+          <div className="proto-sheet" style={{ maxWidth: 640 }}>
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 id="dump-sheet-title" className="text-base font-bold text-white">
+                <h2 id="dump-sheet-title" className="text-2xl font-extrabold tracking-tight text-white">
                   Check before saving
                 </h2>
                 <p className="mt-0.5 text-xs text-[var(--theme-text-muted)]">
@@ -445,7 +446,7 @@ export function DumpBox() {
             </div>
 
             <ul className="mt-3 space-y-2">
-              {items.map((item) => {
+              {items.map((item, itemIndex) => {
                 const notSure = isNotSure(item);
                 const effectiveType = edits[item.id] ?? item.proposed_type;
                 const meta = typeMeta(item, effectiveType);
@@ -453,9 +454,10 @@ export function DumpBox() {
                 return (
                   <li
                     key={item.id}
-                    className={`flex flex-wrap items-center gap-2 rounded-xl border bg-black/20 px-3 py-2 ${meta.edge} ${
+                    style={{ animationDelay: `${itemIndex * 90}ms` }}
+                    className={`proto-dump-card flex flex-wrap items-center gap-2 rounded-2xl border bg-black/30 px-4 py-3 ${meta.edge} ${
                       notSure
-                        ? 'border-amber-300/70 shadow-[0_0_0_2px_rgba(255,196,107,0.35)]'
+                        ? 'border-[#A9E4F7]/70 shadow-[0_0_0_2px_rgba(169,228,247,0.35)]'
                         : 'border-white/10'
                     }`}
                   >
@@ -486,7 +488,7 @@ export function DumpBox() {
                         {` · ${confidenceLabel(item)}`}
                       </p>
                       {item.extracted?.question && (
-                        <p className="mt-1 rounded-lg bg-amber-300/15 px-2 py-1 text-xs font-semibold leading-snug text-amber-100">
+                        <p className="mt-1 rounded-lg bg-[#A9E4F7]/15 px-2 py-1 text-xs font-semibold leading-snug text-[#E6F8FF]">
                           {item.extracted.question}
                         </p>
                       )}
@@ -526,7 +528,7 @@ export function DumpBox() {
                       </div>
                       <p className="mt-1 text-[11px] text-white/45">Fix anything wrong — CrysTrack learns from your correction.</p>
                       {notSure && (
-                        <span className="mt-1 inline-block rounded-full bg-amber-300 px-2 py-0.5 text-[11px] font-bold text-amber-950">
+                        <span className="mt-1 inline-block rounded-full bg-[#A9E4F7] px-2 py-0.5 text-[11px] font-bold text-[#0B2A3D]">
                           Not sure — check me
                         </span>
                       )}
@@ -572,7 +574,7 @@ export function DumpBox() {
                       onClick={() => act(item, 'confirm')}
                       disabled={Boolean(item.extracted?.question && !edits[item.id])}
                       aria-label={`Confirm ${item.title}`}
-                      className="inline-flex min-h-10 items-center gap-1 rounded-lg bg-emerald-500/20 px-3 text-xs font-semibold text-emerald-100 disabled:opacity-40"
+                      className="inline-flex min-h-10 items-center gap-1 rounded-lg bg-[#1E7EA0]/20 px-3 text-xs font-semibold text-[#E6F8FF] disabled:opacity-40"
                     >
                       <Check className="h-3.5 w-3.5" aria-hidden="true" /> Confirm
                     </button>
@@ -589,7 +591,7 @@ export function DumpBox() {
               })}
             </ul>
 
-            <div className="sticky bottom-0 mt-4 bg-[#0a1d33]/95 pb-1 pt-2">
+            <div className="sticky bottom-0 mt-4 bg-transparent pb-1 pt-2">
               <button
                 type="button"
                 onClick={confirmAll}
@@ -610,6 +612,7 @@ export function DumpBox() {
           </div>
         </div>
       )}
-    </GlassCard>
+      </div>
+    </section>
   );
 }

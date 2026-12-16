@@ -9,19 +9,19 @@ interface StatusBadgeProps {
 }
 
 const statusStyles: Record<string, string> = {
-  pending: 'bg-amber-500/10 text-amber-400 border-amber-500/20',
-  completed: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
-  missed: 'bg-red-500/10 text-red-400 border-red-500/20',
-  not_scheduled: 'bg-slate-500/10 text-slate-400 border-slate-500/20',
-  upcoming: 'bg-blue-500/10 text-blue-400 border-blue-500/20',
-  due_soon: 'bg-amber-500/10 text-amber-400 border-amber-500/20',
-  due_today: 'bg-orange-500/10 text-orange-400 border-orange-500/20',
-  overdue: 'bg-red-500/10 text-red-400 border-red-500/20',
-  active: 'bg-blue-500/10 text-blue-400 border-blue-500/20',
-  low: 'bg-slate-500/10 text-slate-400 border-slate-500/20',
-  medium: 'bg-amber-500/10 text-amber-400 border-amber-500/20',
-  high: 'bg-orange-500/10 text-orange-400 border-orange-500/20',
-  urgent: 'bg-red-500/10 text-red-400 border-red-500/20',
+  pending: 'bg-[#1E7EA0]/10 text-[#4DB6D6] border-[#1E7EA0]/20',
+  completed: 'bg-[#1E7EA0]/10 text-[#4DB6D6] border-[#1E7EA0]/20',
+  missed: 'bg-[#1E7EA0]/10 text-[#4DB6D6] border-[#1E7EA0]/20',
+  not_scheduled: 'bg-[#1E7EA0]/10 text-[#4DB6D6] border-[#1E7EA0]/20',
+  upcoming: 'bg-[#1E7EA0]/10 text-[#4DB6D6] border-[#1E7EA0]/20',
+  due_soon: 'bg-[#1E7EA0]/10 text-[#4DB6D6] border-[#1E7EA0]/20',
+  due_today: 'bg-[#1E7EA0]/10 text-[#4DB6D6] border-[#1E7EA0]/20',
+  overdue: 'bg-[#1E7EA0]/10 text-[#4DB6D6] border-[#1E7EA0]/20',
+  active: 'bg-[#1E7EA0]/10 text-[#4DB6D6] border-[#1E7EA0]/20',
+  low: 'bg-[#1E7EA0]/10 text-[#4DB6D6] border-[#1E7EA0]/20',
+  medium: 'bg-[#1E7EA0]/10 text-[#4DB6D6] border-[#1E7EA0]/20',
+  high: 'bg-[#1E7EA0]/10 text-[#4DB6D6] border-[#1E7EA0]/20',
+  urgent: 'bg-[#1E7EA0]/10 text-[#4DB6D6] border-[#1E7EA0]/20',
 };
 
 export function StatusBadge({ status, className }: StatusBadgeProps) {

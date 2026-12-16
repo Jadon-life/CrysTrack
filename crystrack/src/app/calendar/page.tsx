@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Loader2, X } from 'lucide-react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { HighlightBars, Reveal } from '@/components/prototype/scene';
 import { GlassCard } from '@/components/shared/glass-card';
 import { fetcher } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -24,6 +26,7 @@ export default function CalendarPage() {
   const [selected, setSelected] = useState(() => dateKey(new Date()));
   const [timezone, setTimezone] = useState('UTC');
   const [hovered, setHovered] = useState<string | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [tasks, setTasks] = useState<any[]>([]);
   const [goals, setGoals] = useState<any[]>([]);
   const [assignments, setAssignments] = useState<any[]>([]);
@@ -121,12 +124,12 @@ export default function CalendarPage() {
     // browser's current clock or interpreting a deadline in browser local time.
     const weekday = new Date(`${key}T12:00:00Z`).getUTCDay();
     const classEvents = classesForWeekday(weekday, timetable, courses);
-    const taskEvents = tasks.filter((task: any) => task.task_schedules?.some((schedule: any) => schedule.weekday === weekday && (!schedule.start_date || (eventDay(schedule.start_date) ?? '') <= key) && (!schedule.end_date || (eventDay(schedule.end_date) ?? '9999') >= key))).map((task: any) => ({ type: 'task', title: task.title, tone: 'bg-emerald-400' }));
-    const assignmentEvents = assignments.filter((item: any) => eventDay(item.deadline) === key).map((item: any) => ({ type: 'assignment', title: item.title, tone: 'bg-amber-400' }));
-    const goalEvents = goals.filter((goal: any) => eventDay(goal.deadline) === key).map((goal: any) => ({ type: 'goal', title: goal.title, tone: 'bg-violet-400' }));
-    const billEvents = (feed.bills ?? []).filter((b: any) => b.day === key).map((b: any) => ({ type: 'bill', title: `${b.title} · ₦${Number(b.amount).toLocaleString('en-NG')} due`, tone: 'bg-orange-400' }));
-    const expectedEvents = (feed.expected ?? []).filter((f: any) => eventDay(f.expectedOn) === key).map((f: any) => ({ type: 'expected', title: `${f.direction === 'income' ? 'Expected in' : 'Expected out'}: ${f.title} · ₦${Number(f.amount).toLocaleString('en-NG')}`, tone: 'bg-lime-300' }));
-    const tentativeEvents = (feed.tentative ?? []).filter((t: any) => t.day === key).map((t: any) => ({ type: 'tentative', title: `${t.title} (tentative — not confirmed)`, tone: 'bg-sky-300' }));
+    const taskEvents = tasks.filter((task: any) => task.task_schedules?.some((schedule: any) => schedule.weekday === weekday && (!schedule.start_date || (eventDay(schedule.start_date) ?? '') <= key) && (!schedule.end_date || (eventDay(schedule.end_date) ?? '9999') >= key))).map((task: any) => ({ type: 'task', title: task.title, tone: 'bg-[#4DB6D6]' }));
+    const assignmentEvents = assignments.filter((item: any) => eventDay(item.deadline) === key).map((item: any) => ({ type: 'assignment', title: item.title, tone: 'bg-[#4DB6D6]' }));
+    const goalEvents = goals.filter((goal: any) => eventDay(goal.deadline) === key).map((goal: any) => ({ type: 'goal', title: goal.title, tone: 'bg-[#4DB6D6]' }));
+    const billEvents = (feed.bills ?? []).filter((b: any) => b.day === key).map((b: any) => ({ type: 'bill', title: `${b.title} · ₦${Number(b.amount).toLocaleString('en-NG')} due`, tone: 'bg-[#4DB6D6]' }));
+    const expectedEvents = (feed.expected ?? []).filter((f: any) => eventDay(f.expectedOn) === key).map((f: any) => ({ type: 'expected', title: `${f.direction === 'income' ? 'Expected in' : 'Expected out'}: ${f.title} · ₦${Number(f.amount).toLocaleString('en-NG')}`, tone: 'bg-[#A9E4F7]' }));
+    const tentativeEvents = (feed.tentative ?? []).filter((t: any) => t.day === key).map((t: any) => ({ type: 'tentative', title: `${t.title} (tentative — not confirmed)`, tone: 'bg-[#A9E4F7]' }));
     return [...classEvents, ...assignmentEvents, ...goalEvents, ...taskEvents, ...billEvents, ...expectedEvents, ...tentativeEvents];
   };
 
@@ -134,16 +137,41 @@ export default function CalendarPage() {
   const selectedEvents = eventsFor(selectedDate);
   const groupsForSelected = [
     { type: 'class', label: 'Classes', tone: CLASS_TONE },
-    { type: 'task', label: 'Routines', tone: 'bg-emerald-400' },
-    { type: 'assignment', label: 'Assignments', tone: 'bg-amber-400' },
-    { type: 'goal', label: 'Goals', tone: 'bg-violet-400' },
-    { type: 'bill', label: 'Bills due', tone: 'bg-orange-400' },
-    { type: 'expected', label: 'Expected money', tone: 'bg-lime-300' },
-    { type: 'tentative', label: 'Tentative (not confirmed)', tone: 'bg-sky-300' },
+    { type: 'task', label: 'Routines', tone: 'bg-[#4DB6D6]' },
+    { type: 'assignment', label: 'Assignments', tone: 'bg-[#4DB6D6]' },
+    { type: 'goal', label: 'Goals', tone: 'bg-[#4DB6D6]' },
+    { type: 'bill', label: 'Bills due', tone: 'bg-[#4DB6D6]' },
+    { type: 'expected', label: 'Expected money', tone: 'bg-[#A9E4F7]' },
+    { type: 'tentative', label: 'Tentative (not confirmed)', tone: 'bg-[#A9E4F7]' },
   ].map((category) => ({
     ...category,
     events: selectedEvents.filter((event) => event.type === category.type),
   })).filter((category) => category.events.length > 0);
+
+  const selectedClasses = selectedEvents.filter((event) => event.type === 'class').length;
+  const monthEvents = cells.filter(({ inMonth }) => inMonth).flatMap(({ date }) => eventsFor(date));
+  const tentativeCount = monthEvents.filter((event) => event.type === 'tentative').length;
+  const weekStart = new Date(`${selected}T12:00:00`);
+  weekStart.setDate(weekStart.getDate() - weekStart.getDay());
+  const weekCells = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(weekStart);
+    date.setDate(weekStart.getDate() + index);
+    return { date, key: dateKey(date), count: eventsFor(date).length };
+  });
+  const mixColors: Record<string, string> = {
+    class: '#A9E4F7', task: '#4DB6D6', assignment: '#4DB6D6', goal: '#A9E4F7',
+    bill: '#4DB6D6', expected: '#A9E4F7', tentative: '#A9E4F7',
+  };
+  let mixCursor = 0;
+  const selectedMix = groupsForSelected.map((category) => {
+    const percent = selectedEvents.length ? Math.round((category.events.length / selectedEvents.length) * 100) : 0;
+    const start = mixCursor;
+    mixCursor += selectedEvents.length ? (category.events.length / selectedEvents.length) * 100 : 0;
+    return { ...category, percent, start, end: mixCursor, color: mixColors[category.type] ?? '#E6F8FF' };
+  });
+  const mixGradient = selectedMix.length
+    ? `conic-gradient(${selectedMix.map((item) => `${item.color} ${item.start}% ${item.end}%`).join(', ')})`
+    : 'conic-gradient(rgba(255,255,255,.14) 0% 100%)';
 
   const monthLabel = cursor.toLocaleDateString([], { month: 'long', year: 'numeric' });
 
@@ -151,14 +179,102 @@ export default function CalendarPage() {
 
   return (
     <div className="space-y-6">
-      <header className="scenic-readable-strip max-w-3xl">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--theme-primary)]">Plan · Time</p>
-        <h1 className="text-2xl font-bold text-white mt-1">Calendar</h1>
-        <p className="text-sm text-white/85 mt-1">Classes, routines, deadlines, bills due, expected money and tentative dates in one place. Tentative means not confirmed yet.</p>
-      </header>
-      <div className="grid xl:grid-cols-[1fr_330px] gap-4">
+      <section className="pinea-canvas" aria-label="Calendar overview">
+        <div className="pinea-canvas__scene" aria-hidden="true">
+          <div className="proto-hero__stream" />
+          <span className="proto-ghost" style={{ right: 8, top: -20, fontSize: 'clamp(4rem,11vw,8rem)' }}>{monthLabel.split(' ')[0].toUpperCase()}</span>
+        </div>
+        <div className="pinea-canvas__main">
+          <h1 className="proto-hero-title mt-4">Calendar, <span className="proto-serif">with the timetable.</span></h1>
+          <p className="mt-3 max-w-xl text-sm leading-relaxed text-[var(--theme-text-muted)]">Classes, routines, deadlines, bills due, expected money and tentative dates in one place. Tentative means not confirmed yet.</p>
+          <div className="mt-5 flex gap-2 overflow-x-auto pb-1" aria-label="This week">
+            {cells.filter(({ date }) => {
+              const start = new Date(`${selected}T12:00:00`); start.setDate(start.getDate() - start.getDay());
+              const startKey = dateKey(start);
+              const end = new Date(start); end.setDate(end.getDate() + 6);
+              const key = dateKey(date);
+              return key >= startKey && key <= dateKey(end);
+            }).map(({ date }) => {
+              const key = dateKey(date);
+              return (
+                <button key={key} type="button" onClick={() => { setSelected(key); setSheetOpen(true); }}
+                  className={`proto-pin shrink-0 ${key === selected ? 'is-live' : ''}`} aria-pressed={key === selected}>
+                  {weekdayNames[date.getDay()]} {date.getDate()}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <aside className="pinea-kpi" aria-label="Calendar summary">
+          {[
+            { label: 'Selected day items', value: selectedEvents.length, note: selectedDate.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }) },
+            { label: 'Classes that day', value: selectedClasses, note: 'From your timetable' },
+            { label: 'Items this month', value: monthEvents.length, note: 'Approx. across ' + monthLabel },
+            { label: 'Tentative this month', value: tentativeCount, note: 'Not confirmed yet' },
+          ].map((tile) => (
+            <div key={tile.label} className="pinea-kpi__tile">
+              <p className="pinea-kpi__label text-xs font-semibold text-white">{tile.label}</p>
+              <p className="pinea-kpi__value mt-1 text-3xl font-extrabold text-white">{tile.value}</p>
+              <p className="mt-1 text-xs leading-relaxed text-[var(--theme-text-muted)]">{tile.note}</p>
+            </div>
+          ))}
+        </aside>
+        <div className="pinea-bottom">
+          <GlassCard padding="md" className="pinea-card">
+            <p className="proto-eyebrow">Week density</p>
+            <h2 className="mt-1 text-sm font-semibold text-white">Items per day this week</h2>
+            <HighlightBars values={weekCells.map((day) => day.count)} labels={weekCells.map((day) => weekdayNames[day.date.getDay()])} highlight={weekCells.findIndex((day) => day.key === selected)} />
+            <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--theme-text-muted)]">
+              {weekCells.map((day) => (
+                <li key={day.key} className={day.key === selected ? 'font-semibold text-white' : undefined}>
+                  {weekdayNames[day.date.getDay()]} {day.date.getDate()}: {day.count}
+                </li>
+              ))}
+            </ul>
+          </GlassCard>
+          <GlassCard padding="md" className="pinea-card">
+            <p className="proto-eyebrow">Selected-day mix</p>
+            <h2 className="mt-1 text-sm font-semibold text-white">
+              {selectedDate.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}
+            </h2>
+            <div className="mt-3 flex items-center gap-4">
+              <div aria-hidden="true" className="grid h-24 w-24 shrink-0 place-items-center rounded-full" style={{ background: mixGradient }}>
+                <div className="grid h-14 w-14 place-items-center rounded-full bg-[#0B2A3D] text-sm font-bold text-white">{selectedEvents.length}</div>
+              </div>
+              {selectedMix.length ? (
+                <ul className="min-w-0 space-y-1.5 text-xs text-[var(--theme-text-muted)]">
+                  {selectedMix.map((item) => (
+                    <li key={item.type} className="flex items-center gap-2">
+                      <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: item.color }} />
+                      <span className="min-w-0 flex-1 text-white">{item.label}</span>
+                      <span>{item.events.length} · {item.percent}%</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-xs leading-relaxed text-[var(--theme-text-muted)]">Nothing scheduled for this day, so there is no mix to show.</p>
+              )}
+            </div>
+          </GlassCard>
+        </div>
+        <div className="pinea-workstrip">
+          <button type="button" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))} className="glass-button min-h-11 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7]">
+            <ChevronLeft className="h-4 w-4" aria-hidden="true" /> Previous month
+          </button>
+          <button type="button" onClick={() => { setSelected(todayKey); setCursor(new Date(Number(todayKey.slice(0, 4)), Number(todayKey.slice(5, 7)) - 1, 1)); }} className="glass-button min-h-11 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7]">
+            Today
+          </button>
+          <button type="button" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))} className="glass-button min-h-11 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7]">
+            Next month <ChevronRight className="h-4 w-4" aria-hidden="true" />
+          </button>
+          <button type="button" onClick={() => setSheetOpen(true)} className="glass-button min-h-11 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7]">
+            Open selected day
+          </button>
+        </div>
+      </section>
+      <Reveal><div className="grid lg:grid-cols-[minmax(0,1fr)_340px] gap-4 items-start">
         <GlassCard padding="md" depth="substantial" className="calendar-glass calendar-glass--grid">
-          <div className="flex items-center justify-between mb-5"><button type="button" aria-label="Previous month" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))} className="glass-button !p-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300"><ChevronLeft className="w-4 h-4" /></button><p className="text-sm font-semibold text-white">{monthLabel}</p><button type="button" aria-label="Next month" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))} className="glass-button !p-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300"><ChevronRight className="w-4 h-4" /></button></div>
+          <div className="flex items-center justify-between mb-5"><button type="button" aria-label="Previous month" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))} className="glass-button !p-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7]"><ChevronLeft className="w-4 h-4" /></button><p className="text-2xl font-extrabold tracking-tight text-white">{monthLabel}</p><button type="button" aria-label="Next month" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))} className="glass-button !p-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7]"><ChevronRight className="w-4 h-4" /></button></div>
           <div className="grid grid-cols-7 gap-1">
             {weekdayNames.map((day) => (
               <div
@@ -176,12 +292,12 @@ export default function CalendarPage() {
               const today = key === todayKey;
               const groups = [
                 { type: 'class', tone: CLASS_TONE },
-                { type: 'task', tone: 'bg-emerald-400' },
-                { type: 'assignment', tone: 'bg-amber-400' },
-                { type: 'goal', tone: 'bg-violet-400' },
-                { type: 'bill', tone: 'bg-orange-400' },
-                { type: 'expected', tone: 'bg-lime-300' },
-                { type: 'tentative', tone: 'bg-sky-300' },
+                { type: 'task', tone: 'bg-[#4DB6D6]' },
+                { type: 'assignment', tone: 'bg-[#4DB6D6]' },
+                { type: 'goal', tone: 'bg-[#4DB6D6]' },
+                { type: 'bill', tone: 'bg-[#4DB6D6]' },
+                { type: 'expected', tone: 'bg-[#A9E4F7]' },
+                { type: 'tentative', tone: 'bg-[#A9E4F7]' },
               ].filter((group) => events.some((item) => item.type === group.type));
 
               return (
@@ -191,21 +307,21 @@ export default function CalendarPage() {
                     aria-pressed={active}
                     aria-label={date.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) + ', ' + events.length + ' scheduled items'}
                     aria-describedby={hovered === key && events.length ? 'calendar-preview-' + key : undefined}
-                    onClick={() => { setSelected(key); setHovered(null); }}
+                    onClick={() => { setSelected(key); setHovered(null); setSheetOpen(true); }}
                     className={cn(
-                      'calendar-day flex min-h-16 w-full flex-col items-center justify-center rounded-xl border px-1 py-2 text-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300 sm:min-h-20',
-                      active ? 'border-[var(--theme-primary)] bg-white/10' : 'border-white/[0.07] bg-black/10 hover:bg-white/[0.04]',
+                      'calendar-day proto-cal-day flex min-h-16 w-full flex-col items-center justify-center border px-1 py-2 text-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7] sm:min-h-20',
+                      active ? 'is-selected border-[var(--theme-primary)] bg-white/10' : 'border-white/[0.07] bg-black/10 hover:bg-white/[0.04]',
                       !inMonth && 'opacity-75',
                     )}
                   >
-                    <span className={cn('grid h-7 w-7 place-items-center text-xs', today ? 'rounded-full bg-[var(--theme-primary)] font-bold text-white' : 'text-white/85')}>{date.getDate()}</span>
-                    <span className="mt-1 flex min-h-2 items-center justify-center gap-1" aria-hidden="true">
-                      {groups.map((group) => <span key={group.type} className={cn('h-1.5 w-1.5 rounded-full', group.tone)} />)}
+                    <span className={cn('grid h-8 w-8 place-items-center text-sm font-bold', today ? 'rounded-full bg-gradient-to-br from-[#A9E4F7] to-[#4DB6D6] text-[#0B2A3D]' : 'text-white/90')}>{date.getDate()}</span>
+                    <span className="proto-density" aria-hidden="true">
+                      {groups.slice(0, 4).map((group) => <i key={group.type} className={group.tone} />)}
                     </span>
                   </button>
                   {hovered === key && events.length > 0 && (
                     <div id={'calendar-preview-' + key} role="tooltip" className={cn(
-                      'pointer-events-none absolute bottom-[calc(100%+6px)] z-50 hidden w-56 rounded-xl border border-white/20 bg-[#071424]/95 p-3 text-left shadow-2xl backdrop-blur-xl md:block',
+                      'pointer-events-none absolute bottom-[calc(100%+6px)] z-50 hidden w-56 rounded-xl border border-white/20 bg-[#0B2A3D]/95 p-3 text-left shadow-2xl md:block',
                       date.getDay() === 0 ? 'left-0' : date.getDay() === 6 ? 'right-0' : 'left-1/2 -translate-x-1/2',
                     )}>
                       <p className="text-xs font-semibold text-white">{date.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}</p>
@@ -225,7 +341,7 @@ export default function CalendarPage() {
             })}
           </div>
         </GlassCard>
-        <GlassCard padding="md" depth="substantial" className="calendar-glass h-fit">
+        <GlassCard padding="md" depth="substantial" className="calendar-glass h-fit lg:sticky lg:top-24">
           <h2 className="text-sm font-semibold text-white">
             {selectedDate.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}
           </h2>
@@ -243,7 +359,7 @@ export default function CalendarPage() {
             <div className="mt-4 space-y-2">
               {groupsForSelected.map((category) => (
                 <details key={selected + '-' + category.type} className="calendar-day-details overflow-hidden rounded-xl border border-white/10 bg-black/10">
-                  <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 px-3 py-3 text-sm font-medium text-white hover:bg-white/[0.05] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300 [&::-webkit-details-marker]:hidden">
+                  <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 px-3 py-3 text-sm font-medium text-white hover:bg-white/[0.05] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7] [&::-webkit-details-marker]:hidden">
                     <span className={cn('h-2 w-2 shrink-0 rounded-full', category.tone)} aria-hidden="true" />
                     <span className="min-w-0 flex-1">{category.label}</span>
                     <span className="text-xs text-[var(--theme-text-muted)]">{category.events.length}</span>
@@ -261,7 +377,46 @@ export default function CalendarPage() {
             </div>
           )}
         </GlassCard>
-      </div>
+      </div></Reveal>
+      <AnimatePresence>
+        {sheetOpen && (
+          <motion.div className="proto-sheet-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            onClick={() => setSheetOpen(false)} role="dialog" aria-modal="true"
+            aria-label={selectedDate.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}>
+            <motion.div className="proto-sheet" initial={{ y: 70, opacity: 0, scale: .98 }} animate={{ y: 0, opacity: 1, scale: 1 }} exit={{ y: 70, opacity: 0 }}
+              transition={{ type: 'spring', stiffness: 300, damping: 32 }} onClick={(event) => event.stopPropagation()}>
+              <div className="proto-hero__stream" aria-hidden="true" />
+              <div className="relative">
+                <div className="flex items-start justify-between gap-3">
+                  <span className="proto-pin is-live">{selectedEvents.length} scheduled item{selectedEvents.length === 1 ? '' : 's'}</span>
+                  <button type="button" onClick={() => setSheetOpen(false)} aria-label="Close day details"
+                    className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/15 bg-white/5 text-white"><X className="h-4 w-4" /></button>
+                </div>
+                <p className="proto-hero-title mt-4" style={{ fontSize: 'clamp(2.2rem,8vw,3.4rem)' }}>
+                  {selectedDate.toLocaleDateString([], { weekday: 'long' })} <span className="proto-serif">{selectedDate.getDate()}</span>
+                </p>
+                <p className="mt-1 text-sm text-[var(--theme-text-muted)]">{selectedDate.toLocaleDateString([], { month: 'long', year: 'numeric' })}</p>
+                {selectedEvents.length === 0 ? (
+                  <p className="mt-6 rounded-2xl border border-white/10 bg-black/25 px-4 py-5 text-sm text-white">Nothing scheduled for this day. A clear day with no classes or other scheduled items.</p>
+                ) : (
+                  <div className="mt-6 space-y-4">
+                    {groupsForSelected.map((category) => (
+                      <div key={category.type}>
+                        <p className="proto-eyebrow flex items-center gap-2"><span className={cn('h-2 w-2 rounded-full', category.tone)} />{category.label} · {category.events.length}</p>
+                        <div className="mt-2 space-y-2">
+                          {category.events.map((event, index) => (
+                            <p key={event.type + index} className="rounded-2xl border border-white/10 bg-black/30 px-4 py-3 text-sm font-semibold text-white">{event.title}</p>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <CoursesPanel />
     </div>
   );

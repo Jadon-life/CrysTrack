@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Check, Circle, Minus, RefreshCw, Sparkles } from 'lucide-react';
+import { Check, Circle, Minus, RefreshCw } from 'lucide-react';
 import { GlassCard } from '@/components/shared/glass-card';
 import { fetcher } from '@/lib/api';
 import { latestDailyRead, loadTodayStreak, nextDailyBoundary, type TodayStreakView } from '@/lib/today-streak';
@@ -9,11 +9,11 @@ import { streakLocalDay } from '@/lib/daily-streak';
 import { isRestrictedPreview } from '@/lib/preview/mode';
 
 const tones = {
-  success: 'border-cyan-300/40 bg-cyan-400/15 text-cyan-100',
-  incomplete: 'border-amber-300/30 bg-amber-300/10 text-amber-100',
+  success: 'border-[#A9E4F7]/40 bg-[#4DB6D6]/15 text-[#E6F8FF]',
+  incomplete: 'border-[#A9E4F7]/30 bg-[#A9E4F7]/10 text-[#E6F8FF]',
   neutral: 'border-white/20 bg-white/5 text-white/75',
   unknown: 'border-dashed border-white/20 bg-black/10 text-white/60',
-  today: 'border-[var(--theme-primary)] bg-sky-400/15 text-sky-100 ring-1 ring-sky-300/20',
+  today: 'border-[var(--theme-primary)] bg-[#4DB6D6]/15 text-[#E6F8FF] ring-1 ring-[#A9E4F7]/20',
 };
 
 export function TodayStreak() {
@@ -65,11 +65,11 @@ export function TodayStreak() {
     <div data-testid="today-streak" aria-busy={busy}>
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h2 className="flex items-center gap-2 text-sm font-semibold text-white"><Sparkles aria-hidden="true" className="h-4 w-4 text-[var(--theme-primary)]" /> Daily streak</h2>
+          <h2 className="flex items-center gap-2 text-sm font-semibold text-white">Daily streak</h2>
           <p className="mt-1 text-xs text-[var(--theme-text-muted)]">Every scheduled routine, one day at a time.</p>
         </div>
         <button type="button" aria-label="Refresh verified daily history" onClick={() => refreshRef.current()}
-          className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-xl text-[var(--theme-primary)] hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300">
+          className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-xl text-[var(--theme-primary)] hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7]">
           <RefreshCw aria-hidden="true" className="h-4 w-4" />
         </button>
       </div>
@@ -78,7 +78,7 @@ export function TodayStreak() {
           <p className="text-sm text-white/80">History not yet verified. {failed ? 'Try refreshing when you’re ready.' : ''}</p> :
           <div className="flex flex-wrap gap-x-8 gap-y-2 tabular-nums">
             <div><p className="text-xs text-[var(--theme-text-muted)]">Current closed-day streak</p><p className="mt-1 text-xl font-semibold text-white">{view.currentLabel}</p></div>
-            <div><p className="text-xs text-[var(--theme-text-muted)]">Best observed · this 7-day window</p><p className="mt-1 text-xl font-semibold text-cyan-200">{view.bestLabel}</p></div>
+            <div><p className="text-xs text-[var(--theme-text-muted)]">Best observed · this 7-day window</p><p className="mt-1 text-xl font-semibold text-[#A9E4F7]">{view.bestLabel}</p></div>
           </div>}
       </div>
       {busy && <div aria-hidden="true" className="mt-4">

@@ -30,16 +30,16 @@ interface Intent {
   requestId: string;
 }
 const tones = {
-  completed: 'border-cyan-300/30 bg-cyan-400/10 text-cyan-100',
-  skipped: 'border-slate-300/20 bg-white/5 text-slate-100',
-  missed: 'border-amber-200/25 bg-amber-200/5 text-amber-100',
-  pending: 'border-sky-200/25 bg-sky-300/5 text-sky-100',
-  planned: 'border-dashed border-sky-200/25 bg-sky-300/5 text-sky-100',
-  not_scheduled: 'border-transparent text-slate-200',
-  unverified: 'border-dashed border-white/25 text-slate-100',
+  completed: 'border-[#A9E4F7]/30 bg-[#4DB6D6]/10 text-[#E6F8FF]',
+  skipped: 'border-[#A9E4F7]/20 bg-white/5 text-[#E6F8FF]',
+  missed: 'border-[#A9E4F7]/25 bg-[#A9E4F7]/5 text-[#E6F8FF]',
+  pending: 'border-[#A9E4F7]/25 bg-[#A9E4F7]/5 text-[#E6F8FF]',
+  planned: 'border-dashed border-[#A9E4F7]/25 bg-[#A9E4F7]/5 text-[#E6F8FF]',
+  not_scheduled: 'border-transparent text-[#A9E4F7]',
+  unverified: 'border-dashed border-white/25 text-[#E6F8FF]',
 };
 const actionClass =
-  'inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg border border-cyan-200/25 bg-slate-950/60 px-2 text-xs font-medium text-cyan-100 hover:bg-cyan-400/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-200 disabled:opacity-50';
+  'inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg border border-[#A9E4F7]/25 bg-[#0B2A3D]/60 px-2 text-xs font-medium text-[#E6F8FF] hover:bg-[#4DB6D6]/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7] disabled:opacity-50';
 
 export function TaskWeekGrid({ onChange }: { onChange: () => Promise<void> }) {
   const { user } = useAuth();
@@ -229,7 +229,7 @@ function OwnerWeekGrid({ owner, onChange }: { owner: string; onChange: () => Pro
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-white">Your routine week</h2>
-            <p className="mt-1 text-sm text-slate-200">
+            <p className="mt-1 text-sm text-[#A9E4F7]">
               Recorded days, today’s work, and editable plans — each kept clear.
             </p>
           </div>
@@ -268,7 +268,7 @@ function OwnerWeekGrid({ owner, onChange }: { owner: string; onChange: () => Pro
                 setFilter(e.target.value);
                 setPosition(firstPage());
               }}
-              className="min-h-10 max-w-full rounded-lg border border-white/20 bg-slate-950/80 px-2 text-sm text-white [color-scheme:dark] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-200"
+              className="min-h-10 max-w-full rounded-lg border border-white/20 bg-[#0B2A3D]/80 px-2 text-sm text-white [color-scheme:dark] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]"
             >
               <option value="all">All week routines</option>
               <option value="active">Active routines</option>
@@ -276,11 +276,11 @@ function OwnerWeekGrid({ owner, onChange }: { owner: string; onChange: () => Pro
             </select>
           </label>
         </div>
-        <p role="status" className="mt-3 text-sm text-slate-100">
+        <p role="status" className="mt-3 text-sm text-[#E6F8FF]">
           {writing ? 'Recording your choice…' : busy ? 'Checking the authoritative week…' : notice}
         </p>
         {pending && (
-          <div className="mt-2 rounded-xl border border-amber-200/30 bg-slate-950/70 p-3 text-sm text-amber-100">
+          <div className="mt-2 rounded-xl border border-[#A9E4F7]/30 bg-[#0B2A3D]/70 p-3 text-sm text-[#E6F8FF]">
             <p>
               Confirmation was interrupted. Review the refreshed grid, then retry the same request or use the
               status shown.
@@ -310,14 +310,14 @@ function OwnerWeekGrid({ owner, onChange }: { owner: string; onChange: () => Pro
         {error && (
           <p
             role="alert"
-            className="mt-3 rounded-lg border border-amber-200/30 bg-slate-950/70 p-3 text-sm text-amber-100"
+            className="mt-3 rounded-lg border border-[#A9E4F7]/30 bg-[#0B2A3D]/70 p-3 text-sm text-[#E6F8FF]"
           >
             {error}
           </p>
         )}
         {view && (
           <>
-            <p id="week-scroll-help" className="mt-3 text-xs leading-relaxed text-slate-200">
+            <p id="week-scroll-help" className="mt-3 text-xs leading-relaxed text-[#A9E4F7]">
               Sunday–Saturday · {view.context.timezone}. Scroll across for all seven dates. Past cells need
               verified history; unverified is never a success. Future cells are plans, not outcomes. Only
               today can be changed.
@@ -355,7 +355,7 @@ function OwnerWeekGrid({ owner, onChange }: { owner: string; onChange: () => Pro
               tabIndex={0}
               aria-label="Seven-day task outcomes, horizontally scrollable"
               aria-describedby="week-scroll-help"
-              className="mt-3 max-h-[32rem] overflow-auto rounded-xl border border-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-200"
+              className="mt-3 max-h-[32rem] overflow-auto rounded-xl border border-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7]"
             >
               <table className="w-full min-w-[1120px] border-separate border-spacing-0 text-sm tabular-nums">
                 <caption className="sr-only">
@@ -365,7 +365,7 @@ function OwnerWeekGrid({ owner, onChange }: { owner: string; onChange: () => Pro
                   <tr>
                     <th
                       scope="col"
-                      className="sticky left-0 top-0 z-30 w-36 min-w-36 sm:w-44 sm:min-w-44 border-b border-r border-white/15 bg-slate-950 px-3 py-3 text-left font-semibold text-white"
+                      className="sticky left-0 top-0 z-30 w-36 min-w-36 sm:w-44 sm:min-w-44 border-b border-r border-white/15 bg-[#0B2A3D] px-3 py-3 text-left font-semibold text-white"
                     >
                       Routine
                     </th>
@@ -376,8 +376,8 @@ function OwnerWeekGrid({ owner, onChange }: { owner: string; onChange: () => Pro
                         scope="col"
                         aria-current={day.mode === 'today' ? 'date' : undefined}
                         className={cn(
-                          'sticky top-0 z-20 min-w-32 border-b border-white/15 bg-slate-950 px-2 py-3 text-center font-medium text-white',
-                          day.mode === 'today' && 'bg-slate-900 ring-1 ring-inset ring-cyan-300/60',
+                          'sticky top-0 z-20 min-w-32 border-b border-white/15 bg-[#0B2A3D] px-2 py-3 text-center font-medium text-white',
+                          day.mode === 'today' && 'bg-[#0B2A3D] ring-1 ring-inset ring-[#A9E4F7]/60',
                         )}
                       >
                         <time dateTime={day.day} title={weekDate(day.day)}>
@@ -388,11 +388,11 @@ function OwnerWeekGrid({ owner, onChange }: { owner: string; onChange: () => Pro
                             month: 'short',
                           }).format(new Date(day.day + 'T12:00:00Z'))}
                         </time>
-                        <span className="mt-1 block text-xs font-normal text-slate-200">
+                        <span className="mt-1 block text-xs font-normal text-[#A9E4F7]">
                           {weekDayLabel(day)}
                         </span>
                         {day.timezone !== view.context.timezone && (
-                          <span className="block text-xs font-normal text-slate-200">
+                          <span className="block text-xs font-normal text-[#A9E4F7]">
                             {day.timezone || 'Date unavailable'}
                           </span>
                         )}
@@ -406,10 +406,10 @@ function OwnerWeekGrid({ owner, onChange }: { owner: string; onChange: () => Pro
                       <th
                         id={`week-row-${row.id}`}
                         scope="row"
-                        className="sticky left-0 z-10 w-36 min-w-36 sm:w-44 sm:min-w-44 max-w-36 sm:max-w-44 border-b border-r border-white/15 bg-slate-950 p-3 text-left font-medium text-white"
+                        className="sticky left-0 z-10 w-36 min-w-36 sm:w-44 sm:min-w-44 max-w-36 sm:max-w-44 border-b border-r border-white/15 bg-[#0B2A3D] p-3 text-left font-medium text-white"
                       >
                         <span className="break-words">{row.title}</span>
-                        <span className="mt-1 block text-xs font-normal text-slate-200">
+                        <span className="mt-1 block text-xs font-normal text-[#A9E4F7]">
                           {row.active
                             ? 'Active routine'
                             : row.nameSource === 'planned'
@@ -430,7 +430,7 @@ function OwnerWeekGrid({ owner, onChange }: { owner: string; onChange: () => Pro
                           key={cell.day}
                           headers={`week-row-${row.id} week-col-${cell.day}`}
                           aria-label={`${row.title}, ${weekDate(cell.day)}: ${weekStateLabels[cell.state]}${cell.title && cell.title !== row.title ? `, recorded name ${cell.title}` : ''}, ${view.days[i].timezone || 'timezone date unavailable'}`}
-                          className="min-w-32 border-b border-white/15 bg-slate-950/65 p-2 text-center align-top text-white"
+                          className="min-w-32 border-b border-white/15 bg-[#0B2A3D]/65 p-2 text-center align-top text-white"
                         >
                           <div
                             className={cn(
@@ -509,7 +509,7 @@ function OwnerWeekGrid({ owner, onChange }: { owner: string; onChange: () => Pro
               >
                 Previous routines
               </Button>
-              <p className="text-xs text-slate-200">
+              <p className="text-xs text-[#A9E4F7]">
                 Page {position.previous.length + 1} · up to 25 routines · 52 past / 8 future weeks
               </p>
               <Button
