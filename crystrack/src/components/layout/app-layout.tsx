@@ -19,6 +19,7 @@ function AuthEnvironment({ children }: { children: React.ReactNode }) {
         alt=""
         fill
         priority
+        unoptimized
         sizes="100vw"
         className="auth-environment__image"
       />
