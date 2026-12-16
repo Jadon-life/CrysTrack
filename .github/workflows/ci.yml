@@ -80,5 +80,13 @@ jobs:
       - run: npx playwright install --with-deps chromium
       # Local loopback build/browser only: no Vercel action, environment or secrets.
       - run: npm run test:preview
+      - name: Retain synthetic visual evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: arctic-synthetic-visual-${{ github.sha }}
+          path: crystrack/.preview-test/
+          if-no-files-found: warn
+          retention-days: 3
       - name: Verify real offline reopen and encrypted workspace in Chromium
         run: node scripts/test-offline-browser.mjs

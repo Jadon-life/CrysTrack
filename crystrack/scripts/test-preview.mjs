@@ -196,6 +196,65 @@ try {
  const mobileForest=await page.locator('.arctic-scene img').evaluate(async image=>{await image.decode();return new URL(image.currentSrc).pathname;});
  assert.equal(mobileForest,'/arctic/forest-828.webp');
  await page.screenshot({path:path.join(artifactDir,'synthetic-mobile.png'),fullPage:true});
+
+ // Persist actual rendered synthetic screenshots for the eight approved doors.
+ // No real account, production URL, write, hosted credentials or private HTML.
+ // This is evidence capture, not a claim that pixels match the reference.
+ await page.emulateMedia({reducedMotion:'reduce'});
+ const visualRoutes=[
+  ['today','/','Life overview'],
+  ['tasks','/tasks','Your tasks'],
+  ['assignments','/assignments','Assignments, honest dates.'],
+  ['goals','/goals','Goals, checked in.'],
+  ['calendar','/calendar','Calendar, with the timetable.'],
+  ['wealth','/finance','Money moved'],
+  ['history','/history','History, as recorded.'],
+  ['settings','/settings','Settings.'],
+ ];
+ const visualDir=path.join(artifactDir,'visual');fs.mkdirSync(visualDir,{recursive:true});
+ const measurements=[];
+ for(const viewport of [{width:1440,height:900},{width:390,height:844}]) {
+  await page.setViewportSize(viewport);
+  for(const [name,route,heading] of visualRoutes) {
+   assert.equal((await page.goto(origin+route)).status(),200,route);
+   await page.getByText('Synthetic read-only demo',{exact:false}).first().waitFor({state:'visible'});
+   await page.getByRole('heading',{name:heading,exact:true}).first().waitFor({state:'visible'});
+   await page.waitForLoadState('networkidle');
+   await page.evaluate(async()=>{
+    await document.fonts.ready;
+    await Promise.all(Array.from(document.images).filter(image=>image.loading!=='lazy').map(image=>image.decode().catch(()=>{})));
+    window.scrollTo(0,0);
+   });
+   const metrics=await page.evaluate(()=>{
+    const rect=selector=>{
+     const el=document.querySelector(selector);
+     if(!el)return null;
+     const r=el.getBoundingClientRect();
+     return {x:r.x,y:r.y,width:r.width,height:r.height};
+    };
+    return {
+     viewport:{width:innerWidth,height:innerHeight},
+     document:{width:document.documentElement.scrollWidth,height:document.documentElement.scrollHeight},
+     header:rect('.arctic-topbar'),rail:rect('.arctic-rail'),main:rect('.arctic-main'),
+     overview:rect('.overview-panel'),stage:rect('.pin-stage'),
+     dock:rect('.mobile-dock'),
+     fonts:[...document.fonts].map(font=>({family:font.family,status:font.status})),
+    };
+   });
+   const filename=name+'-'+viewport.width+'x'+viewport.height+'.png';
+   await page.screenshot({path:path.join(visualDir,filename),fullPage:false,animations:'disabled'});
+   measurements.push({name,route,filename,...metrics});
+   console.log('Visual evidence: '+filename+'; document width '+metrics.document.width);
+  }
+ }
+ assert.deepEqual(outbound,[],'Visual evidence must remain on the local synthetic origin');
+ assert.deepEqual(browserErrors,[],'Visual capture browser runtime errors');
+ fs.writeFileSync(path.join(visualDir,'measurements.json'),JSON.stringify({
+  revision:process.env.GITHUB_SHA||null,
+  mode:'synthetic-v1',browser:'Chromium',reducedMotion:true,
+  note:'Synthetic data and safety banner differ from private reference; screenshots are not a pixel-diff verdict.',
+  measurements,
+ },null,2));
  await browser.close();browser=undefined;await stop();
  console.log('PASS: Chromium navigation across 13 routes, switch interaction and upload probe made zero external requests, no geolocation/push/session transport, and no runtime errors.');
  const blocked=await start({...demoEnv,CRYSTRACK_PREVIEW_MODE:''});
