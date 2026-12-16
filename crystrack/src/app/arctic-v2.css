@@ -614,3 +614,39 @@ a:focus-visible,summary:focus-visible,button:focus-visible,input:focus-visible,s
  .arctic-history .history-filter-pills button{padding-inline:11px}
  .arctic-settings-currency .proto-segmented button{padding-inline:9px}
 }
+
+/* Approved design-first screen composition; legacy managers are not page content. */
+.arctic-secondary .panel{min-width:0}
+.arctic-secondary .filter-pills,.arctic-secondary .assignment-views{display:flex;align-items:center;gap:3px;padding:4px;border:1px solid var(--line);border-radius:18px;background:var(--surface-2);overflow-x:auto;max-width:100%;scrollbar-width:none}
+.arctic-secondary .filter-pills button,.arctic-secondary .assignment-views button{min-height:44px;border-radius:13px;white-space:nowrap}
+.arctic-assignment-card{padding:19px;border:1px solid var(--line);background:var(--surface-2);border-radius:20px}
+.arctic-assignment-card h3{margin-top:12px;font-size:17px;font-weight:500;line-height:1.35}
+.arctic-assignment-card .course-tag{font-size:11px;color:var(--muted)}
+.arctic-assignment-card .assignment-submit{background:var(--accent);color:var(--accent-ink)}
+.arctic-assignments .assignment-due-list{min-width:0;padding:20px;border:1px solid var(--line);border-radius:20px;background:var(--surface)}
+.arctic-assignments .assignment-board.has-watchlist{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}
+.arctic-assignments .assignment-board.has-watchlist .assignment-due-list{grid-column:1;grid-row:1}
+.arctic-assignments .assignment-board.has-watchlist .assignment-watchlist{grid-column:2;grid-row:1}
+.arctic-goals-workspace{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:20px;align-items:start}
+.arctic-habit-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:12px;align-items:center;border-top:1px solid var(--line);padding:18px 0;margin-top:12px}
+.arctic-habit-row h3,.arctic-purpose-row h3{font-size:15px;font-weight:500;overflow-wrap:anywhere}
+.arctic-habit-count{display:grid;text-align:right;gap:3px;white-space:nowrap}
+.arctic-habit-count strong{font-size:19px;font-weight:450}
+.arctic-purpose-row{padding:16px 0;border-bottom:1px solid var(--line)}.arctic-purpose-row:last-child{border:0}.arctic-purpose-row .progress{margin:11px 0}
+.arctic-calendar .calendar-legend{display:flex;gap:15px;flex-wrap:wrap;margin-top:15px;color:var(--muted);font-size:12px}
+.arctic-calendar .calendar-legend span{display:flex;align-items:center;gap:6px}
+.arctic-calendar .calendar-legend i{width:7px;height:7px;border-radius:50%;background:var(--accent)}
+.arctic-calendar .calendar-legend .deadline-dot{background:var(--bad)}.arctic-calendar .calendar-legend .task-dot{background:var(--good)}
+.arctic-history .history-timeline .arctic-history-entry{display:grid;grid-template-columns:76px minmax(0,1fr);align-items:start;gap:22px;min-height:68px;padding:15px 0;border-bottom:1px solid var(--line)}
+.arctic-history .history-time{display:flex;flex-direction:column;gap:4px;font-size:13px;font-variant-numeric:tabular-nums}
+.arctic-history .history-message{min-width:0}.arctic-history .history-message-title{overflow-wrap:anywhere}
+.arctic-settings .setting-line{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding:16px 0}
+.arctic-settings .setting-line h3{font-size:15px;font-weight:500}.arctic-settings .setting-line .arctic-btn{flex:none}
+.arctic-settings .settings-switch{position:relative;width:52px;height:30px;border-radius:30px;background:var(--surface-3);border:1px solid var(--line);flex:none}
+.arctic-settings .settings-switch.is-on{background:var(--accent)}.arctic-settings .settings-switch span{position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:var(--text);transition:transform .2s}
+.arctic-settings .settings-switch.is-on span{transform:translateX(22px);background:var(--accent-ink)}
+.arctic-motion-settings{grid-column:1/-1}
+.arctic-utility-overlay{position:fixed;inset:0;z-index:89;background:rgba(0,0,0,.65)}
+.arctic-utility-dialog{position:fixed;z-index:90;top:50%;left:50%;transform:translate(-50%,-50%);width:min(620px,calc(100vw - 28px));max-height:85dvh;overflow:auto;border:1px solid var(--line);border-radius:24px;background:var(--base);color:var(--text);padding:20px;box-shadow:var(--shadow)}
+@media(max-width:1020px){.arctic-goals-workspace,.arctic-assignments .assignment-board.has-watchlist{grid-template-columns:minmax(0,1fr)}.arctic-assignments .assignment-board.has-watchlist .assignment-watchlist{grid-column:1;grid-row:2}}
+@media(max-width:760px){.arctic-habit-row{grid-template-columns:minmax(0,1fr) auto auto}.arctic-habit-row .habit-main{grid-column:1/-1}.arctic-history .history-timeline .arctic-history-entry{grid-template-columns:63px minmax(0,1fr);gap:14px}.arctic-secondary .filter-pills button,.arctic-secondary .assignment-views button{padding-inline:11px}}

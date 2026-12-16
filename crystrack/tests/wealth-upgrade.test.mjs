@@ -4,16 +4,13 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 const root = process.cwd(); const read = (path) => readFileSync(join(root, path), 'utf8');
 
-test('Arctic Today composition replaces September panels, real features kept below', () => {
-  const dashboard = read('src/app/page.tsx');
-  // Prompt v2: single Life overview + lower panels; September Wealth
-  // Overview / Daily reminder panels are gone, the rest survive as
-  // disclosures under the Arctic composition.
-  for (const marker of ['Life overview','Your next move','Your momentum','This week',"Today&apos;s tasks",'Goal check-ins','Assignments & reminders','Recent activity','MiniCalendar']) assert.match(dashboard, new RegExp(marker));
-  assert.doesNotMatch(dashboard, /Wealth Overview|Daily reminder/);
-  assert.match(dashboard, /todayGroups\.map/);
-  assert.match(dashboard, /changeTask\(task, 'toggle'\)/);
-  assert.doesNotMatch(dashboard, /dashboard-bottom-rail/);
+test('Arctic Today contains the single overview and three approved lower panels',()=>{
+ const dashboard=read('src/app/page.tsx');
+ for(const marker of ['Life overview','Your next move','Your momentum','This week'])assert.ok(dashboard.includes(marker));
+ assert.doesNotMatch(dashboard,/Wealth Overview|Daily reminder|<TodayStreak|<DomainInsightCard|<CalmDisclosure|<MiniCalendar/);
+ assert.match(dashboard,/todayTasks\.slice\(0, 3\)/);
+ assert.match(dashboard,/changeTask\(task, 'toggle'\)/);
+ assert.doesNotMatch(dashboard,/dashboard-bottom-rail/);
 });
 
 test('previous CrysTrack logo remains restored', () => {
@@ -32,11 +29,13 @@ test('prototype background uses aurora scene while environment pool remains', ()
   assert.doesNotMatch(component, /new Image\(|setInterval/);
 });
 
-test('routine schedule area keeps dedicated readability treatment', () => {
-  const tasks = read('src/app/tasks/page.tsx');
-  const css = read('src/app/globals.css');
-  assert.match(tasks, /routine-readable-section/);
-  assert.match(css, /\.routine-readable-section/);
+test('Task focus and list use the Arctic composition rather than the former routine dashboard',()=>{
+ const tasks=read('src/app/tasks/page.tsx');
+ const css=read('src/app/arctic-v2.css');
+ assert.match(tasks,/arctic-task-focus/);
+ assert.match(tasks,/arctic-task-list/);
+ assert.match(css,/\.arctic-task-focus/);
+ assert.doesNotMatch(tasks,/routine-readable-section|<TaskWeekGrid/);
 });
 
 test('Wealth backend remains real, not hardcoded', () => {

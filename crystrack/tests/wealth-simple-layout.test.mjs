@@ -31,17 +31,14 @@ test('quick actions preset the existing entry writer', () => {
   assert.match(page, /fetcher\('\/api\/wealth'/);
 });
 
-test('clean sections come before advanced tools under More', () => {
-  const more = at('title="More"');
-  for (const section of ['>The weekly record</h2>', '>Savings goals</h2>', '>Bills coming</h2>', '>Debts</h2>']) {
-    assert.ok(at(section) < more, `${section} should be visible before More`);
-  }
-  for (const advanced of ['title="Budgets"', 'title="CSV tools"', 'title="Expected money"', 'title="Spending insights & forecast"', 'title="Balance details"']) {
-    assert.ok(at(advanced) > more, `${advanced} should live under More`);
-  }
-  assert.match(page, /<MonthlyBudgets currency=\{currency\} rate=\{rate\} ledgerRevision=\{ledgerRevision\} \/>/);
-  assert.match(page, /<CsvTools onChange=\{load\} \/>/);
-  assert.match(page, /<RecurringBills currency=\{currency\} rate=\{rate\} ledgerRevision=\{ledgerRevision\} onChange=\{load\} \/>/);
+test('Wealth has only the approved four main panels, with contextual access to obligations',()=>{
+ const commitments=at('<Dialog.Root open={commitmentsOpen}');
+ for(const section of ['>The weekly record</h2>','>Savings goals</h2>'])assert.ok(at(section)<commitments);
+ for(const section of ['>Bills coming</h2>','>Debts</h2>','title="Expected money"'])assert.ok(at(section)>commitments);
+ assert.doesNotMatch(page,/<MonthlyBudgets|<CsvTools|title="More"|Spending insights & forecast/);
+ assert.match(page,/<RecurringBills currency=\{currency\} rate=\{rate\} ledgerRevision=\{ledgerRevision\} onChange=\{load\} \/>/);
+ assert.match(page,/patch\('\/api\/wealth\/debts'/);
+ assert.match(page,/patch\('\/api\/wealth\/expected'/);
 });
 
 test('no tab view hides the overview any more', () => {

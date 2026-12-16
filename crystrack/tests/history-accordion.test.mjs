@@ -3,16 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 const read = (file) => fs.readFileSync(file, 'utf8');
 
-test('History renders native disclosures and opens the most recent records and search results', () => {
-  const page = read('src/app/history/page.tsx');
-  const css = read('src/app/premium-glass-refinement.css');
-  assert.match(page, /months\.map\(\(month, monthIndex\) => \(/);
-  assert.match(page, /month\.days\.map\(\(day, dayIndex\) => \(/);
-  assert.equal((page.match(/<details /g) || []).length, 2);
-  assert.equal((page.match(/<summary /g) || []).length, 2);
-  assert.match(page, /open=\{\s*Boolean\(searchTerm\) \|\| monthIndex === 0\}/);
-  assert.match(css, /\.history-accordion\[open\] > summary \.history-chevron/);
-  assert.doesNotMatch(page, /Object\.entries\(grouped\)/);
+test('History renders one chronological timeline with searchable recorded events',()=>{
+ const page=read('src/app/history/page.tsx');
+ assert.match(page,/history-timeline/);
+ assert.match(page,/history\.map\(item=>/);
+ assert.match(page,/dateTime=\{item\.created_at\}/);
+ assert.match(page,/aria-label="Search activity"/);
+ assert.doesNotMatch(page,/<details |Insights summary/);
+ assert.match(page,/<WhatsAppDigestPanel historyOnly/);
 });
 
 test('History pages older records while preserving existing dashboard API usage', () => {

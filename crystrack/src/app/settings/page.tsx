@@ -5,11 +5,11 @@ import {
   Bell, Camera, ChevronRight, ExternalLink, Loader2, MapPin, Monitor, Moon, Palette, Send, Shield, Sun, Trash2, User, Zap,
 } from 'lucide-react';
 import Link from 'next/link';
+import * as Dialog from '@radix-ui/react-dialog';
 import { AiPrivacyControls } from '@/components/ai/ai-privacy';
 import {AccountExport} from '@/components/settings/account-export';
 import { TelegramConnectPanel } from '@/components/settings/telegram-connect';
 import {OfflineWorkspaceControls} from '@/components/settings/offline-workspace';
-import { CsvTools } from '@/components/wealth/csv-tools';
 import { GlassCard } from '@/components/shared/glass-card';
 import { ImmersiveIntroToggle } from '@/components/settings/immersive-intro-toggle';
 import { Button } from '@/components/ui/button';
@@ -27,14 +27,6 @@ import {
   detectAvatarMime,
 } from '@/lib/profile-avatar';
 
-const sections = [
-  { id: 'profile', label: 'Profile', icon: User },
-  { id: 'reminders', label: 'Reminders', icon: Bell },
-  { id: 'appearance', label: 'Appearance', icon: Palette },
-  { id: 'data-tools', label: 'Data tools (CSV)', icon: Zap },
-  { id: 'privacy', label: 'Privacy & Data', icon: Shield },
-];
-
 const initialPrefs = {
   dnd_enabled: false,
   dnd_start_time: '22:00',
@@ -45,10 +37,10 @@ const initialPrefs = {
 };
 
 export default function SettingsPage() {
-  const { user, refreshUser } = useAuth();
+  const { user, refreshUser, signOut } = useAuth();
   const supabase = useMemo(() => isRestrictedPreview() ? null : createSupabaseClient(), []);
-  const { preference, setPreference, palette, setPalette, reducedMotion, setReducedMotion } = useTheme();
-  const [active, setActive] = useState('profile');
+  const { reducedMotion, setReducedMotion } = useTheme();
+  const [active, setActive] = useState('');
   useEffect(()=>{const privacy=()=>{if(window.location.hash==='#ai-privacy')setActive('privacy')};privacy();window.addEventListener('hashchange',privacy);return()=>window.removeEventListener('hashchange',privacy)},[]);
   const [prefs, setPrefs] = useState(initialPrefs);
   const [profile, setProfile] = useState<any>(null);
@@ -350,15 +342,19 @@ export default function SettingsPage() {
           <div><p className="text-[15px] font-medium">Deadline alerts</p><p className="sub">Before an assignment is due.</p></div>
           <button type="button" className="arctic-btn" onClick={() => setActive('reminders')}>Manage</button>
         </div>
+        <div className="setting-line"><div><h3>WhatsApp digest</h3><p className="sub">Your class-group summaries in History.</p></div><Link href="/history" className="arctic-btn">Open</Link></div>
+        <div className="setting-line"><div><h3>Telegram bot</h3><p className="sub">Connect your class updates.</p></div><button type="button" className="arctic-btn" onClick={()=>setActive('reminders')}>Manage</button></div>
       </section>
 
+      <section className="panel arctic-motion-settings" aria-label="Movement & space">
+        <h2>Movement &amp; space</h2><p className="sub">Settle into a view that suits you.</p>
+        <div className="setting-line"><div><h3>Cinematic motion</h3><p className="sub">Gentle motion and flowing transitions.</p></div><button type="button" role="switch" aria-label="Cinematic motion" aria-checked={!reducedMotion} onClick={()=>setReducedMotion(!reducedMotion)} className={'settings-switch'+(!reducedMotion?' is-on':'')}><span/></button></div>
+        <p className="sub mt-4">Arctic Dark is the CrysTrack theme.</p>
+        <Link href="/?tour=1" className="arctic-btn mt-4">▷ Play the guided tour</Link>
+      </section>
       </div>
-      <div className="grid grid-cols-1 lg:grid-cols-4 gap-5">
-        <GlassCard padding="sm" className="lg:col-span-1 h-fit">
-          <div className="space-y-1">{sections.map(({ id, label, icon: Icon }) => <button key={id} onClick={() => setActive(id)} className={cn('w-full flex items-center gap-3 px-3 py-3 rounded-xl text-sm font-medium transition-all', active === id ? 'bg-gradient-to-r from-[rgba(169,228,247,.9)] to-[rgba(77,182,214,.9)] text-[#0B2A3D] font-bold' : 'text-[var(--theme-text-muted)] hover:text-white hover:bg-white/5')}><Icon className="w-4 h-4" /><span className="flex-1 text-left">{label}</span><ChevronRight className="w-4 h-4 opacity-90" /></button>)}</div>
-        </GlassCard>
-
-        <div className="lg:col-span-3">
+      <div className="flex flex-wrap gap-3"><button type="button" className="arctic-btn" onClick={()=>setActive('profile')}>Account</button><button type="button" className="arctic-btn" onClick={()=>setActive('privacy')}>Privacy &amp; Data</button>{!isRestrictedPreview()&&<button type="button" className="arctic-btn" onClick={()=>void signOut()}>Sign out</button>}</div>
+      <Dialog.Root open={Boolean(active)} onOpenChange={open=>{if(!open)setActive('');}}><Dialog.Portal><Dialog.Overlay className="arctic-utility-overlay"/><Dialog.Content className="arctic-utility-dialog" aria-describedby={undefined}><div className="flex items-center justify-between gap-3 mb-4"><Dialog.Title className="text-lg">{active==='profile'?'Account':active==='privacy'?'Privacy & Data':'Reminders'}</Dialog.Title><Dialog.Close className="arctic-btn" aria-label="Close settings">×</Dialog.Close></div>
           {active === 'profile' && (
             <GlassCard padding="lg">
               <h2 className="text-lg font-semibold text-white mb-5">Profile</h2>
@@ -483,14 +479,8 @@ export default function SettingsPage() {
             <GlassCard padding="lg"><h2 className="text-lg font-semibold text-white mb-5">Reminder defaults</h2><div className="space-y-5"><div><label className="block text-xs text-[var(--theme-text-muted)] mb-1.5">Default channel</label><select aria-label="Default reminder channel" value={defaultChannel} onChange={(e) => setDefaultChannel(e.target.value)} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2.5 text-sm text-white"><option value="push" className="bg-[#0B2A3D]">Web Push</option></select></div><div className="grid sm:grid-cols-2 gap-4"><div><label className="block text-xs text-[var(--theme-text-muted)] mb-1.5">Untimed task reminder</label><input aria-label="Untimed task reminder time" type="time" value={prefs.untimed_task_reminder_time} onChange={(e) => setPrefs((current: any) => ({ ...current, untimed_task_reminder_time: e.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2.5 text-sm text-white" /></div><div><label className="block text-xs text-[var(--theme-text-muted)] mb-1.5">Incomplete task reminder</label><input aria-label="Incomplete task reminder time" type="time" value={prefs.incomplete_task_reminder_time} onChange={(e) => setPrefs((current: any) => ({ ...current, incomplete_task_reminder_time: e.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2.5 text-sm text-white" /></div></div><div className="border-t border-white/10 pt-4"><div className="flex items-center justify-between"><div><p className="text-sm font-medium text-white">Do Not Disturb</p><p className="text-xs text-[var(--theme-text-muted)]">Urgent assignments may bypass DND; ordinary alerts wait.</p></div><button type="button" onClick={() => setPrefs((current: any) => ({ ...current, dnd_enabled: !current.dnd_enabled }))} className={cn('w-11 h-6 rounded-full relative transition-colors', prefs.dnd_enabled ? 'bg-[var(--theme-primary)]' : 'bg-white/10')}><span className={cn('absolute top-1 w-4 h-4 rounded-full bg-white transition-all', prefs.dnd_enabled ? 'left-6' : 'left-1')} /></button></div>{prefs.dnd_enabled && <div className="grid grid-cols-2 gap-3 mt-3"><input aria-label="Do not disturb start" type="time" value={prefs.dnd_start_time} onChange={(e) => setPrefs((current: any) => ({ ...current, dnd_start_time: e.target.value }))} className="bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white" /><input aria-label="Do not disturb end" type="time" value={prefs.dnd_end_time} onChange={(e) => setPrefs((current: any) => ({ ...current, dnd_end_time: e.target.value }))} className="bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white" /></div>}</div><Button variant="primary" onClick={() => void savePrefs()}>Save reminder settings</Button></div></GlassCard>
           </div>}
 
-          {active === 'appearance' && <GlassCard padding="lg"><h2 className="text-lg font-semibold text-white mb-2">Appearance</h2><p className="mb-5 text-sm text-[var(--theme-text-muted)]">Arctic Dark is the CrysTrack theme.</p><div className="flex items-center justify-between mt-6 pt-5 border-t border-white/10"><div><p className="text-sm font-medium text-white">Reduced motion</p><p className="text-xs text-[var(--theme-text-muted)]">Reduce environmental and interface motion.</p></div><button type="button" aria-pressed={reducedMotion} onClick={() => setReducedMotion(!reducedMotion)} className={cn('w-11 h-6 rounded-full relative transition-colors', reducedMotion ? 'bg-[var(--theme-primary)]' : 'bg-white/10')}><span className={cn('absolute top-1 w-4 h-4 rounded-full bg-white transition-all', reducedMotion ? 'left-6' : 'left-1')} /></button></div><ImmersiveIntroToggle /></GlassCard>}
-          
-
-
-          {active === 'data-tools' && <CsvTools onChange={async () => {}} />}
           {active === 'privacy' && <GlassCard padding="lg"><h2 className="text-lg font-semibold text-white mb-4">Privacy & data</h2><div className="space-y-3"><AiPrivacyControls/><OfflineWorkspaceControls/><AccountExport/></div></GlassCard>}
-        </div>
-      </div>
+      </Dialog.Content></Dialog.Portal></Dialog.Root>
     </div>
   );
 }

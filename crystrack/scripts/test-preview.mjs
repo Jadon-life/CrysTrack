@@ -128,20 +128,25 @@ try {
     assert.equal((await page.request.get(origin+'/arctic/'+file)).status(),200);
    }
   }
-  if(route==='/tasks') { await page.getByRole('button',{name:'Week grid',exact:true}).click(); await page.getByTestId('task-week-grid').getByRole('table').waitFor(); assert.equal(await page.getByTestId('task-week-grid').getByRole('button',{name:/Complete .* today/}).isDisabled(),true); }
+  if(route==='/tasks') {
+   await page.getByRole('heading',{name:'Your tasks',exact:true}).waitFor();
+   await page.getByRole('button',{name:/Bring .* into focus/}).first().waitFor();
+   assert.equal(await page.getByTestId('task-week-grid').count(),0);
+   await page.getByRole('button',{name:/^Done/}).click();
+   assert.equal(await page.getByRole('button',{name:/^Done/}).getAttribute('aria-pressed'),'true');
+   await page.getByRole('button',{name:/^All/}).click();
+  }
   if(route==='/finance') {
-   const more=page.getByTestId('wealth-more');
-   await more.locator(':scope > summary').click();
-   await more.locator('details summary').filter({hasText:'Monthly limits by category'}).click();
-   await page.getByTestId('monthly-budgets').getByRole('heading',{name:'Food',exact:true}).waitFor();
-   assert.equal(await page.getByRole('button',{name:'Set Food budget',exact:true}).isDisabled(),true);
-   await page.locator('summary').filter({hasText:'Manage bills & subscriptions'}).click();
+   await page.getByRole('button',{name:'Manage commitments',exact:true}).click();
+   const commitments=page.getByRole('dialog',{name:'Financial commitments'});
+   await commitments.waitFor();
+   await commitments.locator('summary').filter({hasText:'Manage bills & subscriptions'}).click();
    await page.getByTestId('recurring-bills').getByText('No recurring bills yet.',{exact:false}).waitFor();
    assert.equal(await page.getByRole('button',{name:'Add bill',exact:true}).isDisabled(),true);
-   await more.locator('details summary').filter({hasText:'Import a bank statement or export your records'}).click();
-   await page.getByTestId('csv-tools').waitFor();
-   assert.equal(await page.getByRole('button',{name:'Import CSV',exact:true}).isDisabled(),true);
-   assert.equal(await page.getByRole('button',{name:'Export CSV',exact:true}).isDisabled(),true);
+   await commitments.getByRole('button',{name:'Close financial commitments'}).click();
+   assert.equal(await page.getByTestId('wealth-more').count(),0);
+   assert.equal(await page.getByTestId('monthly-budgets').count(),0);
+   assert.equal(await page.getByTestId('csv-tools').count(),0);
    assert.equal((await page.request.get(origin+'/api/wealth/csv/export?from=2026-09-01&to=2026-09-28')).status(),403);
   }
   if(route==='/history') await page.getByRole('heading',{name:'History, as recorded.',exact:true}).waitFor();
@@ -160,17 +165,19 @@ try {
  await reminderSwitch.and(page.locator(`[aria-checked="${before==='true'?'false':'true'}"]`)).waitFor();
  await reminderSwitch.click();
  await reminderSwitch.and(page.locator(`[aria-checked="${before}"]`)).waitFor();
- const upload=page.locator('input[type=file]');
+ await page.getByRole('button',{name:'Account',exact:true}).click();
+ const upload=page.getByRole('dialog',{name:'Account'}).locator('input[type=file]');
  assert.ok(await upload.count(),'Avatar upload control must be probed');
  await upload.first().setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:Buffer.from('synthetic demo bytes')});
  await page.getByText('Uploads are disabled in the synthetic demo.',{exact:true}).waitFor();
  assert.equal(await page.evaluate(()=>localStorage.length),0,'Demo interactions must not persist data');
- await page.getByRole('button',{name:'Reminders',exact:true}).click();
+ await page.getByRole('button',{name:'Close settings',exact:true}).click();
+ await page.getByRole('button',{name:'Manage',exact:true}).first().click();
  await page.getByRole('button',{name:'Connect Telegram',exact:true}).click();
  await page.getByText('This is a read-only synthetic demo. Changes and integrations are disabled.',{exact:true}).waitFor();
- await page.getByRole('button',{name:'Retry setup',exact:true}).click();
+ await page.getByRole('button',{name:/^(Retry setup|Enable reminders)$/}).click();
  await page.getByText('Push is disabled in the synthetic demo.',{exact:true}).waitFor();
- await page.getByRole('button',{name:'Appearance',exact:true}).click();
+ await page.getByRole('button',{name:'Close settings',exact:true}).click();
  await page.getByText('Arctic Dark is the CrysTrack theme.',{exact:true}).waitFor();
  await page.getByRole('button',{name:'Privacy & Data',exact:true}).click();
  await page.getByTestId('ai-privacy-controls').waitFor();
@@ -229,9 +236,9 @@ try {
     await page.locator('.today-head .day-context').getByText('2 classes',{exact:true}).waitFor({state:'visible'});
     await page.locator('.overview-panel .balance-value').first().waitFor({state:'visible'});
    }
-   if(name==='history') await page.locator('.arctic-history-toolbar').waitFor({state:'visible'});
+   if(name==='history'){await page.locator('.arctic-history-toolbar').waitFor({state:'visible'});await page.locator('.history-timeline').waitFor({state:'visible'});}
    if(name==='assignments') await page.locator('.assignment-horizon').waitFor({state:'visible'});
-   if(name==='goals') await page.locator('.arctic-goal-summary').waitFor({state:'visible'});
+   if(name==='goals'){await page.locator('.arctic-goal-summary').waitFor({state:'visible'});await page.getByRole('heading',{name:'Savings, with purpose'}).waitFor({state:'visible'});}
    if(name==='calendar') await page.locator('.arctic-calendar-grid').waitFor({state:'visible'});
    if(name==='wealth') await page.locator('.arctic-balance-panel').waitFor({state:'visible'});
    // History can keep a connection open. Capture after the rendered UI, fonts and images are ready instead of requiring network silence.
@@ -258,6 +265,7 @@ try {
      fonts:[...document.fonts].map(font=>({family:font.family,status:font.status})),
     };
    });
+   assert.ok(metrics.document.width<=viewport.width+1,name+' has horizontal overflow at '+viewport.width);
    const filename=name+'-'+viewport.width+'x'+viewport.height+'.png';
    await page.screenshot({path:path.join(visualDir,filename),fullPage:false,animations:'disabled'});
    measurements.push({name,route,filename,...metrics});

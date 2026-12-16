@@ -1,12 +1,13 @@
 'use client';
 
-import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useDeferredValue, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import * as Dialog from '@radix-ui/react-dialog';
 import { Calendar, CheckCircle2, ChevronDown, CircleSlash2, ClipboardList, Loader2, Target, Wallet, XCircle } from 'lucide-react';
 import { GlassCard } from '@/components/shared/glass-card';
 import { fetcher } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import { groupHistoryByMonth, type HistoryEvent } from '@/lib/history-timeline';
+import { type HistoryEvent } from '@/lib/history-timeline';
 import { WhatsAppDigestPanel } from '@/components/whatsapp/whatsapp-digest-panel';
 
 const entityIcons: Record<string, React.ReactNode> = {
@@ -55,7 +56,7 @@ export default function HistoryPage() {
   const [hasMore, setHasMore] = useState(false);
   const [nextPage, setNextPage] = useState(1);
   const [error, setError] = useState('');
-  const [insights, setInsights] = useState<any[]>([]);
+  const [digestOpen,setDigestOpen]=useState(false);
   const versionRef = useRef(0);
 
   useEffect(() => {
@@ -99,14 +100,6 @@ export default function HistoryPage() {
       });
     return () => { if (version === versionRef.current) versionRef.current += 1; };
   }, [filterType, searchTerm]);
-
-  useEffect(() => {
-    let active = true;
-    void fetcher('/api/insights').then((rows) => { if (active && Array.isArray(rows)) setInsights(rows.slice(0, 4)); }).catch(() => null);
-    return () => { active = false; };
-  }, []);
-
-  const months = useMemo(() => groupHistoryByMonth(history, timezone), [history, timezone]);
 
   const loadOlder = async () => {
     if (loading || loadingMore || !hasMore) return;
@@ -193,88 +186,11 @@ export default function HistoryPage() {
         </GlassCard>
       )}
 
-      {!loading && months.length > 0 && (
-        <section aria-label="Activity grouped by month and day" className="space-y-3">
-          <p role="status" className="px-1 text-xs text-[var(--theme-text-muted)]">
-            {total ?? history.length} activit{(total ?? history.length) === 1 ? 'y' : 'ies'} {total === null ? 'loaded' : 'found'}
-          </p>
-          {months.map((month, monthIndex) => (
-            <details key={month.key} open={ Boolean(searchTerm) || monthIndex === 0} className="history-accordion overflow-hidden rounded-[22px] border border-[var(--theme-border)] bg-black/20">
-              <summary className="flex min-h-16 cursor-pointer list-none items-center gap-3 px-4 py-4 text-white transition-colors hover:bg-white/[0.05] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7] [&::-webkit-details-marker]:hidden">
-                <Calendar className="h-5 w-5 shrink-0 text-[var(--theme-primary)]" aria-hidden="true" />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-semibold">{month.label}</span>
-                  <span className="mt-0.5 block text-xs text-[var(--theme-text-muted)]">
-                    {month.days.length} day{month.days.length === 1 ? '' : 's'} · {month.count} activit{month.count === 1 ? 'y' : 'ies'} shown
-                  </span>
-                </span>
-                <ChevronDown className="history-chevron h-4 w-4 shrink-0 text-[var(--theme-text-muted)]" aria-hidden="true" />
-              </summary>
-              <div className="space-y-2 border-t border-white/10 p-2 sm:p-3">
-                {month.days.map((day, dayIndex) => (
-                  <details key={day.key} open={Boolean(searchTerm) || dayIndex === 0} className="history-accordion overflow-hidden rounded-xl border border-white/10 bg-black/15">
-                    <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 px-3 py-3 text-white transition-colors hover:bg-white/[0.05] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7] [&::-webkit-details-marker]:hidden">
-                      <span className="min-w-0 flex-1 text-sm font-medium">{day.label}</span>
-                      <span className="shrink-0 text-xs text-[var(--theme-text-muted)]">{day.items.length} event{day.items.length === 1 ? '' : 's'}</span>
-                      <ChevronDown className="history-chevron h-4 w-4 shrink-0 text-[var(--theme-text-muted)]" aria-hidden="true" />
-                    </summary>
-                    <div className="space-y-2 border-t border-white/10 p-2 sm:p-3">
-                      {day.items.map((item) => {
-                        const outcome = taskOutcome(item);
-                        const time = new Date(item.created_at);
-                        return (
-                          <div key={item.id} className="arctic-history-entry">
-                            <span className="shrink-0 text-[var(--theme-primary)]" aria-hidden="true">
-                              {entityIcons[item.entity_type] || <CheckCircle2 className="h-4 w-4" />}
-                            </span>
-                            <div className="min-w-0 flex-1">
-                              <p className="history-message-title">
-                                {item.metadata_json?.title || item.type?.replaceAll('_', ' ') || 'Activity'}
-                              </p>
-                              <p className="mt-0.5 text-xs capitalize text-[var(--theme-text-muted)]">
-                                {item.entity_type}
-                                {!Number.isNaN(time.getTime()) && ' · Recorded ' + formatRecordedTime(time, timezone)}
-                              </p>
-                            </div>
-                            {outcome && (
-                              <span className={cn('inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-1 text-xs font-semibold', outcome.tone)}>
-                                {outcome.icon}{outcome.label}
-                              </span>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </details>
-                ))}
-              </div>
-            </details>
-          ))}
-          {hasMore && (
-            <button type="button" disabled={loadingMore} onClick={() => void loadOlder()}
-              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[var(--theme-border)] bg-white/[0.06] px-4 text-sm font-semibold text-white hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7] disabled:cursor-wait disabled:opacity-60">
-              {loadingMore && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-              {loadingMore ? 'Loading older activity...' : 'Load older activity'}
-            </button>
-          )}
-        </section>
-      )}
-      <a className="arctic-history-digest-link arctic-btn" href="#history-whatsapp-digest">WhatsApp digest</a>
-      {insights.length > 0 && (
-        <section aria-label="Insights summary" className="grid gap-3 sm:grid-cols-2">
-          {insights.map((insight: any, index: number) => (
-            <GlassCard key={insight.id ?? index} padding="md">
-              <p className="text-sm font-semibold text-white">{insight.title || 'Insight'}</p>
-              <p className="mt-1 text-sm text-[var(--theme-text-muted)]">{insight.description || insight.message || insight.summary || ''}</p>
-            </GlassCard>
-          ))}
-        </section>
-      )}
-
-      {/* Preserve the existing digest and integration controls under the primary activity view. */}
-      <section id="history-whatsapp-digest" aria-label="WhatsApp digest">
-        <WhatsAppDigestPanel />
-      </section>
+      {!loading&&history.length>0&&<section className="panel history-timeline" aria-label="Recorded activity">
+        {history.map(item=>{const date=new Date(item.created_at),outcome=taskOutcome(item);return <article key={item.id} className="arctic-history-entry"><div className="history-time"><time dateTime={item.created_at}>{formatRecordedTime(date,timezone)}</time><span className="sub">{Number.isNaN(date.getTime())?'Date unavailable':date.toLocaleDateString('en-GB',{timeZone:timezone,day:'numeric',month:'short'})}</span></div><div className="history-message"><p className="history-message-title">{item.metadata_json?.title||item.type?.replaceAll('_',' ')||'Activity'}</p><p className="sub capitalize">{item.entity_type}{outcome?' · '+outcome.label:''}</p></div></article>;})}
+        {hasMore&&<button type="button" className="arctic-btn" disabled={loadingMore} onClick={()=>void loadOlder()}>{loadingMore?'Loading older activity…':'Load older activity'}</button>}
+      </section>}
+      <Dialog.Root open={digestOpen} onOpenChange={setDigestOpen}><Dialog.Trigger asChild><button className="arctic-btn" type="button">WhatsApp digest</button></Dialog.Trigger><Dialog.Portal><Dialog.Overlay className="arctic-utility-overlay"/><Dialog.Content className="arctic-utility-dialog" aria-describedby={undefined}><div className="flex items-center justify-between gap-3 mb-4"><Dialog.Title className="text-lg">WhatsApp digest</Dialog.Title><Dialog.Close className="arctic-btn" aria-label="Close WhatsApp digest">×</Dialog.Close></div><WhatsAppDigestPanel historyOnly/></Dialog.Content></Dialog.Portal></Dialog.Root>
     </div>
   );
 }

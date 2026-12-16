@@ -3,7 +3,6 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Clock, Loader2, Plus, Pencil, Trash2, CheckCircle2 } from 'lucide-react';
 import { GlassCard } from '@/components/shared/glass-card';
-import { DomainInsightCard } from '@/components/ai/domain-insight-card';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -284,110 +283,6 @@ export default function AssignmentsPage() {
           </ol>
         </div>
       </section>
-      {!watchlistOpen && <details className="assignment-extra">
-        <summary>Filter assignments</summary>
-        {!watchlistOpen && <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <label className="text-xs text-[#A9E4F7]">
-            Search
-            <input
-              aria-label="Search assignments"
-              type="search"
-              maxLength={200}
-              value={filters.search}
-              onChange={(e) => change('search', e.target.value)}
-              className={cn(filterClass, 'mt-1 w-full')}
-            />
-          </label>
-          <label className="text-xs text-[#A9E4F7]">
-            Subject / category
-            <input
-              maxLength={100}
-              value={filters.category}
-              onChange={(e) => change('category', e.target.value)}
-              className={cn(filterClass, 'mt-1 w-full')}
-            />
-          </label>
-          <label className="text-xs text-[#A9E4F7]">
-            Priority
-            <select
-              value={filters.priority}
-              onChange={(e) => change('priority', e.target.value)}
-              className={cn(filterClass, 'mt-1 w-full')}
-            >
-              <option value="">All priorities</option>
-              {['low', 'medium', 'high', 'urgent'].map((p) => (
-                <option key={p} value={p}>
-                  {p}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="text-xs text-[#A9E4F7]">
-            State
-            <select
-              value={filters.state}
-              onChange={(e) => change('state', e.target.value)}
-              className={cn(filterClass, 'mt-1 w-full')}
-            >
-              <option value="active">Open</option>
-              <option value="completed">Finished</option>
-              <option value="all">All</option>
-              {Object.entries(labels).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="text-xs text-[#A9E4F7]">
-            Deadline from
-            <input
-              type="date"
-              value={filters.from}
-              onChange={(e) => change('from', e.target.value)}
-              className={cn(filterClass, 'mt-1 w-full')}
-            />
-          </label>
-          <label className="text-xs text-[#A9E4F7]">
-            Deadline through
-            <input
-              type="date"
-              value={filters.to}
-              onChange={(e) => change('to', e.target.value)}
-              className={cn(filterClass, 'mt-1 w-full')}
-            />
-          </label>
-          <label className="text-xs text-[#A9E4F7]">
-            Deadline order
-            <select
-              value={filters.sort}
-              onChange={(e) => change('sort', e.target.value)}
-              className={cn(filterClass, 'mt-1 w-full')}
-            >
-              <option value="asc">Earliest first</option>
-              <option value="desc">Latest first</option>
-            </select>
-          </label>
-          <Button
-            variant="ghost"
-            onClick={() => {
-              setSelectedDay(null);
-              setFilters({
-                search: '',
-                category: '',
-                priority: '',
-                state: 'all',
-                from: '',
-                to: '',
-                sort: 'asc',
-                page: 0,
-              });
-            }}
-          >
-            Clear filters
-          </Button>
-        </div>}
-      </details>}
       <div className={`assignment-board${showWatchlist && !watchlistOpen ? ' has-watchlist' : ''}`}>
       {showWatchlist && <GlassCard padding="md" className="assignment-watchlist">
         <h2 className="text-base font-semibold">Watchlist</h2>
@@ -421,107 +316,15 @@ export default function AssignmentsPage() {
           const overdue = assignment.computed_status === 'overdue';
           const finished = assignment.status === 'completed';
           return (
-            <GlassCard
-              key={assignment.id}
-              padding="md"
-              className={cn('border-l-4', priorityColors[assignment.priority])}
-            >
-              <article aria-label={assignment.title} className="flex flex-wrap items-start gap-3">
-                {!finished && !overdue && (
-                  <Checkbox
-                    aria-label={`Complete ${assignment.title}`}
-                    disabled={Boolean(busy)}
-                    onCheckedChange={() => void complete(assignment)}
-                    className="mt-1 h-10 w-10 shrink-0 border-white/40"
-                  />
-                )}
-                {finished && (
-                  <CheckCircle2 className="h-8 w-8 shrink-0 text-[#A9E4F7]" aria-hidden="true" />
-                )}
-                <div className="min-w-0 flex-1 basis-[200px]">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="break-words text-base font-semibold text-white">{assignment.title}</h2>
-                    <span
-                      className={cn(
-                        'rounded-full border px-2 py-1 text-xs font-semibold',
-                        overdue
-                          ? 'border-[#A9E4F7]/30 bg-black/30 text-[#E6F8FF]'
-                          : finished
-                            ? 'border-[#A9E4F7]/30 bg-black/30 text-[#E6F8FF]'
-                            : 'border-[#A9E4F7]/20 bg-black/30 text-[#E6F8FF]',
-                      )}
-                    >
-                      {labels[assignment.computed_status]}
-                    </span>
-                    <StatusBadge status={assignment.priority} className="bg-[#0B2A3D]/60 text-[#E6F8FF]" />
-                  </div>
-                  {assignment.description && (
-                    <p className="mt-2 whitespace-pre-wrap break-words text-sm text-[#A9E4F7]">
-                      {assignment.description}
-                    </p>
-                  )}
-                  <p className="mt-3 text-xs leading-relaxed text-[#A9E4F7]">
-                    <Clock className="mr-1 inline h-3.5 w-3.5" />
-                    Deadline:{' '}
-                    <time dateTime={assignment.deadline}>
-                      {assignmentDate(assignment.deadline, zone!)}
-                    </time> · {zone}
-                  </p>
-                  {assignment.completed_at && (
-                    <p className="mt-1 text-xs text-[#E6F8FF]">
-                      Finished:{' '}
-                      <time dateTime={assignment.completed_at}>
-                        {assignmentDate(assignment.completed_at, zone!)}
-                      </time>{' '}
-                      · {zone}
-                    </p>
-                  )}
-                  {overdue && (
-                    <p className="mt-2 text-sm text-[#E6F8FF]">
-                      Ready to finish when you are. Your effort still counts.
-                    </p>
-                  )}
-                  {assignment.category && (
-                    <span className="mt-2 inline-block max-w-full break-words rounded-full border border-white/15 bg-black/20 px-2 py-1 text-xs text-[#A9E4F7]">
-                      {assignment.category}
-                    </span>
-                  )}
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {overdue && (
-                    <Button
-                      variant="primary"
-                      disabled={Boolean(busy)}
-                      onClick={() => void complete(assignment)}
-                      aria-label={`Finish Late: ${assignment.title}`}
-                    >
-                      Finish Late
-                    </Button>
-                  )}
-                  {!finished && (
-                    <Button
-                      variant="ghost"
-                      disabled={Boolean(busy)}
-                      aria-label={`Edit ${assignment.title}`}
-                      onClick={() => setEditor(assignment)}
-                    >
-                      <Pencil className="h-4 w-4" />
-                      <span className="ml-1.5">Edit</span>
-                    </Button>
-                  )}
-                  <button
-                    type="button"
-                    disabled={Boolean(busy)}
-                    onClick={() => void remove(assignment)}
-                    aria-label={`Delete ${assignment.title} permanently`}
-                    title="Delete assignment permanently"
-                    className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg border border-white/15 bg-black/20 px-3 text-sm text-[#A9E4F7] hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </div>
-              </article>
-            </GlassCard>
+            <article key={assignment.id} className="arctic-assignment-card">
+              <div className="flex items-center justify-between gap-3"><span className="course-tag">{assignment.category || 'General'}</span><span className="sub">{finished?'Submitted':overdue?'Overdue':deadlineDay(assignment.deadline,zone!)}</span></div>
+              <h3>{assignment.title}</h3>{assignment.description&&<p className="sub break-words">{assignment.description}</p>}
+              <div className="flex flex-wrap items-center gap-2 mt-4">
+                {!finished&&<button type="button" className="arctic-btn assignment-submit" disabled={Boolean(busy)} onClick={()=>void complete(assignment)} aria-label={overdue?`Finish Late: ${assignment.title}`:`Complete ${assignment.title}`}>{overdue?'Finish Late':'Mark submitted'}</button>}
+                {!finished&&<button type="button" className="arctic-btn" disabled={Boolean(busy)} aria-label={`Edit ${assignment.title}`} onClick={()=>setEditor(assignment)}><Pencil className="h-4 w-4"/> Edit deadline</button>}
+                <button type="button" className="arctic-btn" disabled={Boolean(busy)} onClick={()=>void remove(assignment)} aria-label={`Delete ${assignment.title} permanently`}><Trash2 className="h-4 w-4"/></button>
+              </div>
+            </article>
           );
         })}
         {!loading && data?.items.length === 0 && (
@@ -552,10 +355,6 @@ export default function AssignmentsPage() {
         </Button>
       </div>
       )}
-      <details className="assignment-extra">
-        <summary>Assignment intelligence</summary>
-        <DomainInsightCard domain="assignments" />
-      </details>
       {editor && zone && (
         <AssignmentEditor
           assignment={editor === 'new' ? null : editor}

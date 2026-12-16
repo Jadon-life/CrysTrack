@@ -123,7 +123,7 @@ const SOURCE_LABEL: Record<string, string> = {
   paste: 'pasted',
 };
 
-export function WhatsAppDigestPanel() {
+export function WhatsAppDigestPanel({historyOnly=false}:{historyOnly?:boolean}={}) {
   const [digest, setDigest] = useState<WhatsAppDigest | null>(null);
   const [saveNote, setSaveNote] = useState('');
   const [error, setError] = useState('');
@@ -212,7 +212,7 @@ export function WhatsAppDigestPanel() {
 
   return (
     <GlassCard padding="md" className="space-y-4">
-      <header>
+      {!historyOnly&&<><header>
         <p className="flex items-center gap-2 text-sm font-semibold text-white">
           <MessageCircle className="h-4 w-4 text-[var(--theme-primary)]" aria-hidden="true" />
           WhatsApp digest
@@ -294,6 +294,8 @@ export function WhatsAppDigestPanel() {
         </div>
       )}
 
+      </>}
+      {historyOnly&&!digest&&saved.length===0&&<p className="sub">Saved class-group digests will appear here. Send your WhatsApp export to your connected Telegram bot.</p>}
       {error && (
         <div role="alert" className="rounded-xl border border-[#4DB6D6]/25 bg-[#1E7EA0]/10 px-4 py-3 text-sm text-[#A9E4F7]">
           {error}
@@ -468,8 +470,7 @@ export function WhatsAppDigestPanel() {
         </section>
       )}
 
-      <TelegramConnectPanel />
-      <WhatsAppListenerPanel />
+      {!historyOnly&&<><TelegramConnectPanel/><WhatsAppListenerPanel/></>}
     </GlassCard>
   );
 }

@@ -3,19 +3,10 @@
 import React, { useEffect, useMemo, useState, useRef } from 'react';
 import Link from 'next/link';
 import {
-  ArrowRight,
-  Bell,
   Check,
   Loader2,
-  MessageSquareText,
-  Plus,
   RotateCcw,
-  Target,
 } from 'lucide-react';
-import { GlassCard } from '@/components/shared/glass-card';
-import { MiniCalendar } from '@/components/dashboard/mini-calendar';
-import { TodayStreak } from '@/components/dashboard/today-streak';
-import { CalmDisclosure } from '@/components/shared/calm-disclosure';
 import { useAuth } from '@/components/layout/auth-provider';
 import { useTheme } from '@/components/layout/theme-provider';
 import { fetcher, isQueued, post } from '@/lib/api';
@@ -27,13 +18,11 @@ import { nextDailyBoundary } from '@/lib/today-streak';
 import { MoneyAmount } from '@/components/wealth/money-amount';
 import dynamic from 'next/dynamic';
 // Lazy: new upgrade cards must not weigh down first paint on slow networks.
-const DomainInsightCard = dynamic(() => import('@/components/ai/domain-insight-card').then(m => m.DomainInsightCard), { ssr: false });
 const ArcticTour = dynamic(() => import('@/components/dashboard/arctic-tour').then(m => m.ArcticTour), { ssr: false });
 const TodayClasses = dynamic(() => import('@/components/dashboard/today-classes').then(m => m.TodayClasses), { ssr: false, loading: () => <section className="panorama" aria-label="Today's classes" data-class-state="loading"><div className="pin-stage"><p className="stage-note" role="status">Loading today’s classes…</p></div></section> });
 import {
   dayInTimezone,
   dueSoonAssignments,
-  groupTodayTasks,
   nextTodayTaskStatus,
   summarizeToday,
   type TodayMutation,
@@ -97,21 +86,6 @@ function checkInDue(goal: any, dateKey: string, weekday: number, timezone: strin
   });
 }
 
-function goalPercent(goal: any) {
-  if (goal.progress_mode !== 'percentage' && !goal.measurable) return null;
-
-  const start = goal.starting_value == null ? 0 : Number(goal.starting_value);
-  const current = Number(goal.progress_value ?? start);
-  const target = Number(goal.target_value);
-
-  if (!Number.isFinite(target) || target === start) return null;
-
-  return Math.max(
-    0,
-    Math.min(100, Math.round(((current - start) / (target - start)) * 100)),
-  );
-}
-
 export default function DashboardPage() {
   const { user } = useAuth();
   const { environment } = useTheme();
@@ -145,8 +119,6 @@ export default function DashboardPage() {
     const t=reportZone?setTimeout(trigger,nextDailyBoundary(reportZone)):null;
     return()=>{active=false;window.removeEventListener('focus',trigger);document.removeEventListener('visibilitychange',trigger);if(t)clearTimeout(t);};
   },[user?.id,reportZone,reportDay]);
-  const [history, setHistory] = useState<any[]>([]);
-  const [reminders, setReminders] = useState<any[]>([]);
   const [dayContext, setDayContext] = useState<{ dateKey: string; weekday: number; timezone: string } | null>(null);
   const [taskError, setTaskError] = useState('');
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
@@ -165,6 +137,7 @@ export default function DashboardPage() {
   const [weekClasses, setWeekClasses] = useState<number[]>([]);
   useEffect(() => { let on = true; fetcher('/api/courses').then((d: any) => { if (!on) return; const counts = [0,0,0,0,0,0,0]; for (const t of d?.timetable || []) if (counts[t.weekday] !== undefined) counts[t.weekday]++; setWeekClasses(counts); }).catch(() => {}); return () => { on = false; }; }, []);
   const [tourOpen, setTourOpen] = useState(false);
+  useEffect(() => { if (new URLSearchParams(location.search).get('tour') === '1') queueMicrotask(() => setTourOpen(true)); }, []);
 
   useEffect(() => {
     let active = true;
@@ -187,8 +160,6 @@ export default function DashboardPage() {
         goalData,
         assignmentData,
         wealthData,
-        historyData,
-        reminderData,
         dumps,
       ] = await Promise.all([
         fetcher(`/api/tasks?date=${date}&weekday=${weekday}`).catch(() => null),
@@ -201,8 +172,6 @@ export default function DashboardPage() {
           debts: [],
           expectedFlows: [],
         })),
-        fetcher('/api/history').catch(() => []),
-        fetcher('/api/reminders?limit=6').catch(() => []),
         fetcher('/api/dumps').catch(() => null),
       ]);
 
@@ -213,8 +182,6 @@ export default function DashboardPage() {
       setGoals(Array.isArray(goalData) ? goalData : []);
       setAssignments(Array.isArray(assignmentData) ? assignmentData : []);
       if(wealthSequence===wealthRead.current)setWealth(wealthData);
-      setHistory(Array.isArray(historyData) ? historyData : []);
-      setReminders(Array.isArray(reminderData) ? reminderData : []);
       setWatchlist(Array.isArray(dumps?.watchlist) ? dumps.watchlist.length : null);
       setLoading(false);
     };
@@ -299,7 +266,6 @@ export default function DashboardPage() {
     () => tasks.filter((task) => task.scheduled_today),
     [tasks],
   );
-  const todayGroups = useMemo(() => groupTodayTasks(todayTasks), [todayTasks]);
   const progress = summarizeToday(tasks);
   const completedTasks = progress.completed;
   const dueGoals = dayContext
@@ -416,7 +382,7 @@ export default function DashboardPage() {
           <section className="panel" aria-label="Your next move">
             <div className="flex items-start justify-between"><div><h2>Your next move</h2><p className="sub">Small things, a little lighter.</p></div><Link href="/tasks" aria-label="Open Tasks" className="text-lg" style={{color:'var(--muted)'}}>›</Link></div>
             <div className="mt-2">
-              {tasks.slice(0, 3).map((task: any) => (
+              {todayTasks.slice(0, 3).map((task: any) => (
                 <div key={task.id} className="next-row">
                   <button type="button" aria-label={task.today_status === 'completed' ? `Mark ${task.title} incomplete` : `Complete ${task.title}`} aria-pressed={task.today_status === 'completed'}
                     disabled={busyTaskId !== null || !task.scheduled_today || task.today_status === 'skipped' || task.today_status === 'missed'}
@@ -434,7 +400,7 @@ export default function DashboardPage() {
                   )}
                 </div>
               ))}
-              {tasks.length === 0 && <p className="py-4 text-sm" style={{color:'var(--muted)'}}>Nothing scheduled today. Add a task when you are ready.</p>}
+              {taskLoadFailed ? <p role="alert" className="py-4 text-sm">Today's tasks could not be loaded.</p> : todayTasks.length === 0 && <p className="py-4 text-sm" style={{color:'var(--muted)'}}>Nothing scheduled today. Add a task when you are ready.</p>}
             </div>
             <p className="mt-3 text-xs" style={{color:'var(--muted)'}}>One thing at a time is enough.</p>
             {undoAction && <button type="button" onClick={undoLastTaskAction} className="arctic-btn mt-3"><RotateCcw className="h-4 w-4" /> Undo {undoAction.title}</button>}
@@ -479,37 +445,6 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      <div className="mt-5 space-y-4">
-        <TodayStreak />
-        <DomainInsightCard domain="overview" />
-        <CalmDisclosure title="Today&apos;s tasks" description={`${completedTasks} of ${todayTasks.length} done`}>
-          <GlassCard padding="md">
-            {taskLoadFailed && <p role="alert" className="text-sm">You’re offline and there’s no saved copy of today yet.</p>}
-            {todayGroups.map(group => (
-              <div key={group.key} className="mb-3"><p className="text-xs font-semibold uppercase tracking-wide" style={{color:'var(--muted)'}}>{group.label}</p>
-                {group.tasks.map((task: any) => <p key={task.id} className="flex items-center gap-2 py-1 text-sm"><span className="min-w-0 flex-1 truncate">{task.title} <span style={{color:'var(--muted)'}}>· {task.preferred_time || 'Any time'}{task.today_status === 'skipped' ? ' · Skipped' : ''}</span></span>{task.today_status !== 'completed' && task.today_status !== 'missed' && <button type="button" className="skip-btn" disabled={busyTaskId !== null} aria-label={task.today_status === 'skipped' ? `Undo skip for ${task.title}` : `Skip ${task.title} today`} onClick={() => void changeTask(task, 'skip')}>{task.today_status === 'skipped' ? 'Unskip' : 'Skip'}</button>}</p>)}
-              </div>
-            ))}
-            <Link href="/tasks" className="text-xs font-semibold">Tasks &amp; Week grid <ArrowRight className="inline h-3.5 w-3.5" /></Link>
-          </GlassCard>
-        </CalmDisclosure>
-        <CalmDisclosure title="Assignments & reminders" description={`${assignments.length} assignments · ${reminders.length} reminders`}>
-          <GlassCard padding="md"><h2 id="today-deadlines" tabIndex={-1} className="text-sm font-semibold">Assignments &amp; reminders</h2>
-            {upcomingAssignments.map((a: any) => <p key={a.id} className="py-1 text-sm">{a.title}</p>)}
-            {reminders.length > 0 && <p className="mt-2 text-xs"><Bell className="inline h-3.5 w-3.5" /> {reminders.length} reminder events visible</p>}
-            <MiniCalendar eventDates={assignments.map((i: any) => i.deadline).filter(Boolean)} />
-          </GlassCard>
-        </CalmDisclosure>
-        <CalmDisclosure title="Goal check-ins" description={`${goals.length} goals`}>
-          <GlassCard padding="md">{goals.slice(0, 3).map((goal: any) => { const pct = goalPercent(goal); return <p key={goal.id} className="py-1 text-sm">{goal.title}{pct != null ? ` · ${pct}%` : ''}</p>; })}
-            {goals.length === 0 && <p className="text-sm">No active goals yet.</p>}<Link href="/goals" className="text-xs font-semibold">View all goals</Link></GlassCard>
-        </CalmDisclosure>
-        <CalmDisclosure title="Recent activity" description="Recorded activity and full history">
-          <GlassCard padding="md">{history.slice(0, 6).map((item: any) => <p key={item.id} className="py-1 text-sm">{item.metadata_json?.title || item.type?.replaceAll('_', ' ') || 'Activity'}</p>)}
-            {history.length === 0 && <p className="text-sm">Completed routines and check-ins will appear here.</p>}
-            <Link href="/history" className="text-xs font-semibold">Full history</Link></GlassCard>
-        </CalmDisclosure>
-      </div>
     </div>
   );
 }

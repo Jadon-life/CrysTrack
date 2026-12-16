@@ -1,15 +1,14 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { ChevronDown, ChevronLeft, ChevronRight, Loader2, X } from 'lucide-react';
-import * as Dialog from '@radix-ui/react-dialog';
-import { HighlightBars, Reveal } from '@/components/prototype/scene';
+import { Reveal } from '@/components/prototype/scene';
 import { GlassCard } from '@/components/shared/glass-card';
 import { fetcher } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { dayInTimezone } from '@/lib/today-progress';
 import { calendarDeadlineDay } from '@/lib/calendar-date';
-import { CoursesPanel } from '@/components/courses/courses-panel';
 import { CLASS_TONE, classesForWeekday, type CalendarCourse, type TimetableEntry } from '@/lib/calendar-classes';
 
 const weekdayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -26,7 +25,6 @@ export default function CalendarPage() {
   const [selected, setSelected] = useState(() => dateKey(new Date()));
   const [timezone, setTimezone] = useState('UTC');
   const [hovered, setHovered] = useState<string | null>(null);
-  const [sheetOpen, setSheetOpen] = useState(false);
   const [tasks, setTasks] = useState<any[]>([]);
   const [goals, setGoals] = useState<any[]>([]);
   const [assignments, setAssignments] = useState<any[]>([]);
@@ -148,37 +146,11 @@ export default function CalendarPage() {
     events: selectedEvents.filter((event) => event.type === category.type),
   })).filter((category) => category.events.length > 0);
 
-  const selectedClasses = selectedEvents.filter((event) => event.type === 'class').length;
-  const monthEvents = cells.filter(({ inMonth }) => inMonth).flatMap(({ date }) => eventsFor(date));
-  const tentativeCount = monthEvents.filter((event) => event.type === 'tentative').length;
-  const weekStart = new Date(`${selected}T12:00:00`);
-  weekStart.setDate(weekStart.getDate() - weekStart.getDay());
-  const weekCells = Array.from({ length: 7 }, (_, index) => {
-    const date = new Date(weekStart);
-    date.setDate(weekStart.getDate() + index);
-    return { date, key: dateKey(date), count: eventsFor(date).length };
-  });
-  const mixColors: Record<string, string> = {
-    class: '#A9E4F7', task: '#4DB6D6', assignment: '#4DB6D6', goal: '#A9E4F7',
-    bill: '#4DB6D6', expected: '#A9E4F7', tentative: '#A9E4F7',
-  };
-  let mixCursor = 0;
-  const selectedMix = groupsForSelected.map((category) => {
-    const percent = selectedEvents.length ? Math.round((category.events.length / selectedEvents.length) * 100) : 0;
-    const start = mixCursor;
-    mixCursor += selectedEvents.length ? (category.events.length / selectedEvents.length) * 100 : 0;
-    return { ...category, percent, start, end: mixCursor, color: mixColors[category.type] ?? '#E6F8FF' };
-  });
-  const mixGradient = selectedMix.length
-    ? `conic-gradient(${selectedMix.map((item) => `${item.color} ${item.start}% ${item.end}%`).join(', ')})`
-    : 'conic-gradient(rgba(255,255,255,.14) 0% 100%)';
-
   const monthLabel = cursor.toLocaleDateString([], { month: 'long', year: 'numeric' });
 
   if (loading) return <div className="min-h-[50vh] flex items-center justify-center"><Loader2 className="w-8 h-8 animate-spin text-[var(--theme-primary)]" /></div>;
 
   return (
-    <Dialog.Root open={sheetOpen} onOpenChange={setSheetOpen}>
     <div className="arctic-secondary arctic-calendar space-y-6">
       <header className="page-head">
         <span className="proto-eyebrow">A clearer view</span>
@@ -264,6 +236,7 @@ export default function CalendarPage() {
               );
             })}
           </div>
+          <div className="calendar-legend"><span><i className="class-dot"/>Classes</span><span><i className="deadline-dot"/>Deadlines</span><span><i className="task-dot"/>Tasks</span></div>
         </GlassCard>
         <GlassCard padding="md" depth="substantial" className="calendar-glass arctic-agenda-panel h-fit">
           <h2 className="agenda-date">
@@ -302,118 +275,7 @@ export default function CalendarPage() {
           )}
         </GlassCard>
       </div></Reveal>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-[var(--scene-muted)]">Classes repeat weekly. Tasks and assignments without a firm date stay on the Watchlist.</p>
-        <Dialog.Trigger asChild><button type="button" className="arctic-btn">Open selected day</button></Dialog.Trigger>
-      </div>
-      <details className="panel">
-        <summary className="cursor-pointer py-2 text-sm font-medium">Calendar overview</summary>
-        <div>
-          <div className="mt-5 flex gap-2 overflow-x-auto pb-1" aria-label="This week">
-            {cells.filter(({ date }) => {
-              const start = new Date(`${selected}T12:00:00`); start.setDate(start.getDate() - start.getDay());
-              const startKey = dateKey(start);
-              const end = new Date(start); end.setDate(end.getDate() + 6);
-              const key = dateKey(date);
-              return key >= startKey && key <= dateKey(end);
-            }).map(({ date }) => {
-              const key = dateKey(date);
-              return (
-                <button key={key} type="button" onClick={() => setSelected(key)}
-                  className={`proto-pin shrink-0 ${key === selected ? 'is-live' : ''}`} aria-pressed={key === selected}>
-                  {weekdayNames[date.getDay()]} {date.getDate()}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-        <section className="pinea-kpi" aria-label="Calendar summary">
-          {[
-            { label: 'Selected day items', value: selectedEvents.length, note: selectedDate.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }) },
-            { label: 'Classes that day', value: selectedClasses, note: 'From your timetable' },
-            { label: 'Items this month', value: monthEvents.length, note: 'Approx. across ' + monthLabel },
-            { label: 'Tentative this month', value: tentativeCount, note: 'Not confirmed yet' },
-          ].map((tile) => (
-            <div key={tile.label} className="pinea-kpi__tile">
-              <p className="pinea-kpi__label text-xs font-semibold text-white">{tile.label}</p>
-              <p className="pinea-kpi__value mt-1 text-3xl font-extrabold text-white">{tile.value}</p>
-              <p className="mt-1 text-xs leading-relaxed text-[var(--theme-text-muted)]">{tile.note}</p>
-            </div>
-          ))}
-        </section>
-        <div className="pinea-bottom">
-          <GlassCard padding="md" className="pinea-card">
-            <p className="proto-eyebrow">Week density</p>
-            <h2 className="mt-1 text-sm font-semibold text-white">Items per day this week</h2>
-            <HighlightBars values={weekCells.map((day) => day.count)} labels={weekCells.map((day) => weekdayNames[day.date.getDay()])} highlight={weekCells.findIndex((day) => day.key === selected)} />
-            <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--theme-text-muted)]">
-              {weekCells.map((day) => (
-                <li key={day.key} className={day.key === selected ? 'font-semibold text-white' : undefined}>
-                  {weekdayNames[day.date.getDay()]} {day.date.getDate()}: {day.count}
-                </li>
-              ))}
-            </ul>
-          </GlassCard>
-          <GlassCard padding="md" className="pinea-card">
-            <p className="proto-eyebrow">Selected-day mix</p>
-            <h2 className="mt-1 text-sm font-semibold text-white">
-              {selectedDate.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}
-            </h2>
-            <div className="mt-3 flex items-center gap-4">
-              <div aria-hidden="true" className="grid h-24 w-24 shrink-0 place-items-center rounded-full" style={{ background: mixGradient }}>
-                <div className="grid h-14 w-14 place-items-center rounded-full bg-[#0B2A3D] text-sm font-bold text-white">{selectedEvents.length}</div>
-              </div>
-              {selectedMix.length ? (
-                <ul className="min-w-0 space-y-1.5 text-xs text-[var(--theme-text-muted)]">
-                  {selectedMix.map((item) => (
-                    <li key={item.type} className="flex items-center gap-2">
-                      <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: item.color }} />
-                      <span className="min-w-0 flex-1 text-white">{item.label}</span>
-                      <span>{item.events.length} · {item.percent}%</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-xs leading-relaxed text-[var(--theme-text-muted)]">Nothing scheduled for this day, so there is no mix to show.</p>
-              )}
-            </div>
-          </GlassCard>
-        </div>
-      </details>
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[89] bg-black/60" />
-        <Dialog.Content className="class-sheet calendar-detail-sheet" aria-modal="true" aria-describedby={undefined}>
-              <div className="relative">
-                <div className="flex items-start justify-between gap-3">
-                  <span className="proto-pin is-live">{selectedEvents.length} scheduled item{selectedEvents.length === 1 ? '' : 's'}</span>
-                  <Dialog.Close aria-label="Close day details"
-                    className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-white/15 bg-white/5 text-white"><X className="h-4 w-4" /></Dialog.Close>
-                </div>
-                <Dialog.Title className="proto-hero-title mt-4" style={{ fontSize: 'clamp(2.2rem,8vw,3.4rem)' }}>
-                  {selectedDate.toLocaleDateString([], { weekday: 'long' })} <span className="proto-serif">{selectedDate.getDate()}</span>
-                </Dialog.Title>
-                <p className="mt-1 text-sm text-[var(--theme-text-muted)]">{selectedDate.toLocaleDateString([], { month: 'long', year: 'numeric' })}</p>
-                {selectedEvents.length === 0 ? (
-                  <p className="mt-6 rounded-2xl border border-white/10 bg-black/25 px-4 py-5 text-sm text-white">Nothing scheduled for this day. A clear day with no classes or other scheduled items.</p>
-                ) : (
-                  <div className="mt-6 space-y-4">
-                    {groupsForSelected.map((category) => (
-                      <div key={category.type}>
-                        <p className="proto-eyebrow flex items-center gap-2"><span className={cn('h-2 w-2 rounded-full', category.tone)} />{category.label} · {category.events.length}</p>
-                        <div className="mt-2 space-y-2">
-                          {category.events.map((event, index) => (
-                            <p key={event.type + index} className="rounded-2xl border border-white/10 bg-black/30 px-4 py-3 text-sm font-semibold text-white">{event.title}</p>
-                          ))}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-      <CoursesPanel />
+      <div className="calendar-footnote flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-[var(--scene-muted)]">Classes repeat weekly. Tasks and assignments without a firm date stay on the Watchlist.</p><Link className="arctic-btn" href="/assignments">View Watchlist</Link></div>
     </div>
-    </Dialog.Root>
   );
 }
