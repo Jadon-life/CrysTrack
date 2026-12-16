@@ -265,17 +265,28 @@ try {
  const authEmblem=page.locator('.auth-brand__mark img');
  const authForest=page.locator('.auth-environment__image');
  assert.equal(await authEmblem.getAttribute('src'),'/arctic/ct-emblem.webp');
- assert.ok(await authEmblem.evaluate(img=>img.complete&&img.naturalWidth>0),'Approved CrysTrack emblem must load on auth');
- assert.ok(await authForest.evaluate(img=>img.complete&&img.naturalWidth>0),'Approved Arctic forest background must load on auth');
+ await page.waitForFunction(()=>[...document.querySelectorAll('.auth-brand__mark img,.auth-environment__image')].every(img=>img.complete&&img.naturalWidth>0),'Auth imagery must finish loading');
+ assert.ok(await authEmblem.evaluate(img=>img.naturalWidth>0),'Approved CrysTrack emblem must load on auth');
+ assert.ok(await authForest.evaluate(img=>img.naturalWidth>0),'Approved Arctic forest background must load on auth');
  assert.equal(await page.locator('.auth-card').count(),1);
  assert.equal(await page.locator('input[type=password]').count(),0,'Synthetic auth preview must never expose real sign-in');
+ const glass=await page.locator('.auth-card').evaluate(el=>getComputedStyle(el));
+ assert.ok(glass.backdropFilter.includes('blur'),'Auth panel must retain the Arctic glass treatment');
  await page.screenshot({path:path.join(root,'.preview-test/auth-arctic-desktop.png'),fullPage:true});
+ await page.setViewportSize({width:390,height:844});
+ await page.goto(origin+'/auth');
+ await page.getByRole('heading',{name:/Explore/}).waitFor();
+ await page.waitForFunction(()=>[...document.querySelectorAll('.auth-brand__mark img,.auth-environment__image')].every(img=>img.complete&&img.naturalWidth>0));
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),'Mobile auth must not overflow horizontally');
+ await page.screenshot({path:path.join(root,'.preview-test/auth-arctic-mobile.png'),fullPage:true});
+ await page.setViewportSize({width:1280,height:900});
  await page.goto(origin+'/auth/reset-password');
  await page.getByRole('heading',{name:'Password recovery',exact:true}).waitFor();
- await page.locator('.auth-brand__mark img').waitFor();
- assert.ok(await page.locator('.auth-environment__image').evaluate(img=>img.complete&&img.naturalWidth>0));
+ await page.waitForFunction(()=>[...document.querySelectorAll('.auth-brand__mark img,.auth-environment__image')].every(img=>img.complete&&img.naturalWidth>0));
+ assert.ok(await page.locator('.auth-environment__image').evaluate(img=>img.naturalWidth>0));
  await page.screenshot({path:path.join(root,'.preview-test/auth-recovery-arctic-desktop.png'),fullPage:true});
  console.log('PASS: authentication and recovery use the approved emblem, forest scene and Arctic glass preview without live Auth.');
+
 
  await page.goto(origin+'/settings');
  await page.getByText('Synthetic read-only demo',{exact:false}).first().waitFor();
