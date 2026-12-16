@@ -219,11 +219,13 @@ try {
    assert.equal((await page.goto(origin+route)).status(),200,route);
    await page.getByText('Synthetic read-only demo',{exact:false}).first().waitFor({state:'visible'});
    await page.getByRole('heading',{name:heading,exact:true}).first().waitFor({state:'visible'});
-   await page.waitForLoadState('networkidle');
+   // History can keep a connection open. Capture after the rendered UI, fonts and images are ready instead of requiring network silence.
+   await page.waitForLoadState('domcontentloaded');
    await page.evaluate(async()=>{
     await document.fonts.ready;
     await Promise.all(Array.from(document.images).filter(image=>image.loading!=='lazy').map(image=>image.decode().catch(()=>{})));
     window.scrollTo(0,0);
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
    });
    const metrics=await page.evaluate(()=>{
     const rect=selector=>{
