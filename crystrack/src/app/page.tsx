@@ -399,7 +399,7 @@ export default function DashboardPage() {
                   </div>
                 </div>
               ))}
-              {taskLoadFailed ? <p role="alert" className="py-4 text-sm">Today's tasks could not be loaded.</p> : todayTasks.length === 0 && <p className="py-4 text-sm" style={{color:'var(--muted)'}}>Nothing scheduled today. Add a task when you are ready.</p>}
+              {taskLoadFailed ? <p role="alert" className="py-4 text-sm">Today&apos;s tasks could not be loaded.</p> : todayTasks.length === 0 && <p className="py-4 text-sm" style={{color:'var(--muted)'}}>Nothing scheduled today. Add a task when you are ready.</p>}
             </div>
             <p className="focus-caption"><Leaf size={12} aria-hidden="true"/> One thing at a time is enough.</p>
             {undoAction && <button type="button" onClick={undoLastTaskAction} className="arctic-btn mt-3"><RotateCcw className="h-4 w-4" /> Undo {undoAction.title}</button>}
