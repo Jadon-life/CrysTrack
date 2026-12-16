@@ -5,15 +5,18 @@ import path from 'node:path';
 
 const read = (name) => fs.readFileSync(name, 'utf8');
 
-test('text visibility layer is imported last so it wins over glass layers', () => {
+test('CSS cascade: text visibility over glass, prototype next, Arctic v2 last', () => {
   const layout = read('src/app/layout.tsx');
   const imports = [...layout.matchAll(/import '\.\/([\w-]+)\.css';/g)].map((m) => m[1]);
-  assert.equal(imports.at(-1), 'text-visibility');
+  assert.ok(imports.indexOf('text-visibility') > imports.indexOf('premium-glass-refinement'));
+  assert.equal(imports.at(-3), 'text-visibility');
+  assert.equal(imports.at(-2), 'prototype-redesign');
+  assert.equal(imports.at(-1), 'arctic-v2'); // Arctic v2 authority wins last
 });
 
 test('visibility layer floors contrast, size and wrapping', () => {
   const css = read('src/app/text-visibility.css');
-  assert.match(css, /--theme-text-muted: #e6eef6/);
+  assert.match(css, /--theme-text-muted: #A9E4F7/);
   assert.match(css, /\.text-white\\\/40[^{]*\{[^}]*rgba\(255, 255, 255, 0\.92\)/s);
   assert.match(css, /placeholder[^{]*\{[^}]*0\.78/s);
   assert.match(css, /\.text-\\\[10px\\\][^{]*\{[^}]*font-size: 12px/s);
@@ -45,7 +48,7 @@ test('no page/component fades whole text cards below readable opacity', () => {
 test('theme muted text and glass tint stay readable in every phase', () => {
   const theme = read('src/lib/theme.ts');
   for (const m of theme.matchAll(/textMuted: '(#[0-9a-fA-F]{6})'/g)) {
-    assert.equal(m[1].toLowerCase(), '#e6eef6');
+    assert.ok(['#a9e4f7', '#104e6f', '#f5c7b0', '#e7b79f'].includes(m[1].toLowerCase()), m[1]); // Arctic dark/light muted + Sunset muted
   }
   for (const m of theme.matchAll(/glassTint: 'rgba\([\d, ]+, ([\d.]+)\)'/g)) {
     assert.ok(Number(m[1]) >= 0.8, m[0]);

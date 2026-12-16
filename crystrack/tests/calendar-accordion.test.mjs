@@ -4,8 +4,9 @@ import fs from 'node:fs';
 const page = fs.readFileSync('src/app/calendar/page.tsx', 'utf8');
 const css = fs.readFileSync('src/app/premium-glass-refinement.css', 'utf8');
 
-test('Calendar cells use small activity dots and desktop hover previews', () => {
-  assert.match(page, /groups\.map\(\(group\) =>/);
+test('Calendar cells use density bars and desktop hover previews', () => {
+  assert.match(page, /groups\.slice\(0, 4\)\.map\(\(group\) =>/);
+  assert.match(page, /proto-density/);
   assert.match(page, /onMouseEnter=\{\(\) => setHovered\(key\)\}/);
   assert.match(page, /role="tooltip"/);
   assert.match(page, /events\.slice\(0, 4\)/);

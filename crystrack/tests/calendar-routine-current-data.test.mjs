@@ -46,7 +46,7 @@ test(
 );
 
 test(
-  'calendar keeps month cells compact with coloured category dots',
+  'calendar keeps month cells compact with coloured density bars',
   () => {
     const calendar = read(
       'src/app/calendar/page.tsx',
@@ -64,7 +64,7 @@ test(
 
     assert.match(
       calendar,
-      /groups\.map/,
+      /groups\.slice\(0, 4\)\.map/,
     );
 
     assert.doesNotMatch(

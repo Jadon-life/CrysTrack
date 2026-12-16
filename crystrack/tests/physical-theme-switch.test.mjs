@@ -23,39 +23,34 @@ test('theme rocker is actual Three.js geometry with visible physical depth', () 
   assert.doesNotMatch(scene, /fillText\('OFF'/);
 });
 
-test('3D hardware derives its colours from the current CrysTrack theme', () => {
+test('3D hardware uses the exact Arctic Ice palette', () => {
   const scene = read('src/lib/three-rocker.ts');
   const css = read('src/app/premium-controls.css');
   assert.match(scene, /applyPalette\(palette: RockerPalette/);
-  assert.match(scene, /palette\.background/);
-  assert.match(scene, /palette\.border/);
-  assert.match(scene, /palette\.primary/);
-  assert.match(scene, /background\.clone\(\)\.lerp\(white, \.055\)/);
-  assert.match(scene, /baseMat\.color\.copy\(weatherSurface\)/);
-  assert.match(scene, /faceMat\.color\.copy\(weatherRaised\)/);
-  assert.match(scene, /faceMat\.emissive\.copy\(weatherRaised\)/);
-  assert.match(scene, /faceMat\.emissiveIntensity = \.76/);
-  assert.match(scene, /toneMappingExposure = 0\.92/);
-  assert.match(scene, /edgeMat\.color\.copy\(border\)\.lerp\(weatherSurface/);
-  assert.match(scene, /iconMat\.color\.copy\(primary\)/);
-  assert.match(css, /background: rgba\(255,255,255,\.055\)/);
-  assert.match(css, /border: 1px solid var\(--theme-border\)/);
+  for (const hex of ['0x0B2A3D','0x104E6F','0x1E7EA0','0x4DB6D6','0xA9E4F7','0xE6F8FF']) {
+    assert.match(scene, new RegExp(hex));
+  }
+  assert.match(css, /background: #104E6F/);
+  assert.match(css, /border: 1px solid #4DB6D6/);
   assert.match(css, /color: var\(--theme-primary\)/);
-  assert.doesNotMatch(css, /#f2f9fd/i);
-  assert.doesNotMatch(css, /#c0d6e5/i);
 });
-
-test('switch stays accessible, low-power, and leaves Adaptive in Settings', () => {
-  const component = read('src/components/navigation/physical-theme-switch.tsx');
+test('Arctic Dark is the sole theme: no Adaptive/Sunset/Light switch in the visible app', () => {
   const scene = read('src/lib/three-rocker.ts');
-  const settings = read('src/app/settings/page.tsx');
-  assert.match(component, /role="switch"/);
-  assert.match(component, /aria-checked=\{isLight\}/);
-  assert.match(component, /setPreference\(isLight \? 'dark' : 'light'\)/);
   assert.match(scene, /powerPreference: 'low-power'/);
   assert.doesNotMatch(scene, /setAnimationLoop/);
   assert.match(scene, /renderer\.dispose\(\)/);
-  assert.match(settings, /id: 'adaptive', label: 'Adaptive'/);
+  // Prompt v2 section 2: Sunset/Light removed from header and Settings;
+  // a saved alternate preference is normalized to Arctic Dark.
+  const settings = read('src/app/settings/page.tsx');
+  assert.match(settings, /Arctic Dark is the CrysTrack theme\./);
+  assert.doesNotMatch(settings, /id: 'adaptive', label: 'Adaptive'/);
+  assert.doesNotMatch(settings, /label: '(Sunset|Light)'/);
+  const shell = read('src/components/layout/arctic-shell.tsx');
+  const layout = read('src/components/layout/app-layout.tsx');
+  assert.doesNotMatch(shell + layout, /PhysicalThemeSwitch|physical-theme-switch/);
+  const provider = read('src/components/layout/theme-provider.tsx');
+  assert.match(provider, /getThemeForPhase\('night', 'dark', 'arctic'\)/);
+  assert.match(provider, /Arctic Dark sole theme: saved alternate preference normalized/);
 });
 
 test('Three.js rocker announces its dynamic guidance with supported ARIA descriptions', () => {

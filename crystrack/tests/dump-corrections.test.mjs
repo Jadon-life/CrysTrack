@@ -157,7 +157,7 @@ test('wiring: API feeds corrections in, confirm records full correction, cards e
   assert.ok(confirm.includes('changedFields'));
   assert.ok(confirm.includes('rawSegment: item.raw_segment'));
   const ui = fs.readFileSync('src/components/dump/dump-box.tsx', 'utf8');
-  assert.ok(ui.includes('placeholder="Dump it here"'));
+  assert.ok(ui.includes('placeholder="Dump it here."')); // prompt v2 wording, period included
   assert.ok(!/placeholder="[^"]*(?:printed|saved 5k|MTH)/i.test(ui), 'no dummy placeholder examples');
   assert.ok(ui.includes('dump-title-') && ui.includes('dump-amount-') && ui.includes('dump-date-'));
   assert.ok(ui.includes('learns from your correction'));

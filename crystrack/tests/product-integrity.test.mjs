@@ -24,8 +24,17 @@ test('active Today dashboard and insights do not ship demo data', () => {
   const insights = read('src/app/api/insights/route.ts');
 
   assert.equal(today.includes('demoItems'), false);
-  assert.equal(today.includes('const summary ='), true);
-  assert.equal(today.includes('summary.map'), true);
+  // Arctic v2: the single Life overview panel renders real API state
+  // (wealth summary, task counts, assignments/Watchlist), not sample data.
+  assert.equal(today.includes('aria-label="Life overview"'), true);
+  assert.equal(today.includes('wealthSummary.safeToSpend'), true);
+  assert.equal(today.includes('wealthSummary.availableBalance'), true);
+  assert.equal(today.includes('{completedTasks} of {todayTasks.length} done'), true);
+  assert.equal(today.includes('upcomingAssignments.length'), true);
+  assert.equal(today.includes('Watchlist'), true);
+  for (const sample of ['60,700', '55,700', '60700', '55700']) {
+    assert.equal(today.includes(sample), false, `reference sample amount shipped: ${sample}`);
+  }
   assert.equal(insights.includes('You completed 12 tasks'), false);
 });
 
@@ -37,11 +46,15 @@ test('tasks bind checkbox and streak to real API state', () => {
   assert.equal(tasks.includes('task.streak'), true);
 });
 
-test('active Today stat surfaces use discoverable Tailwind classes', () => {
+test('active Today stat surfaces use discoverable classes, no dynamic Tailwind', () => {
   const today = read('src/app/page.tsx');
   assert.equal(today.includes('tone: \'text-'), true);
   assert.equal(today.includes('bg-${'), false);
-  assert.equal(today.includes('<GlassCard key={label}'), true);
+  // Arctic v2: stats live in the Life overview glass panel and the lower
+  // panels; extra real features sit in GlassCard disclosures below.
+  assert.equal(today.includes('className="overview-panel"'), true);
+  assert.equal(today.includes('className="today-lower"'), true);
+  assert.equal(today.includes('<GlassCard padding="md">'), true);
 });
 
 test('retired dashboard components are not part of the application', () => {

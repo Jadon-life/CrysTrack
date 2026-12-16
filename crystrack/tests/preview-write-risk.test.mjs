@@ -4,6 +4,13 @@ import fs from 'node:fs';
 import ts from 'typescript';
 import { apiWriterInventory } from '../scripts/preview-write-audit.mjs';
 
+// Reviewed 2026-12-16: POST src/app/api/dumps/model/rollback/route.ts (ML
+// dump-model rollback from the prototype copy) is in the inventory. It
+// requires auth, reads/upserts only the caller's own dump_model_state row
+// (.eq('user_id', user.id)), and the generic preview fence
+// (src/lib/preview/request.ts via src/proxy.ts) blocks every non-GET /api
+// request in preview modes, so it carries the same preview risk as the
+// other inventoried writers. Do not remove entries to make this pass.
 test('writer inventory accounts for every current mutation route and auth callback', () => {
   const expected = JSON.parse(fs.readFileSync('docs/preview-write-inventory.json', 'utf8'));
   assert.deepEqual(apiWriterInventory(), expected, 'New writers need a documented preview-risk review');

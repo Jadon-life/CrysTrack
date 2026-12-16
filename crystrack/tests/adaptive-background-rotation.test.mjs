@@ -43,17 +43,15 @@ test('all eight backgrounds are distinct local WebP assets with no photo API dep
   assert.equal(hashes.size, 8);
 });
 
-test('stability renderer mounts one still image without preload, decode, weather, or animation machinery', () => {
+test('prototype scene mounts CSS aurora fallback plus lazy Three.js, no photo download', () => {
   const renderer = read('src/components/layout/environment-background.tsx');
-  assert.match(renderer, /millisecondsUntilNextBackgroundSlot/);
-  assert.match(renderer, /visibilitychange/);
-  assert.match(renderer, /data-background-rotation="8-photo-static-v10"/);
-  assert.match(renderer, /environment-stability-image/);
-  assert.match(renderer, /animation: 'none'/);
-  assert.match(renderer, /transition: 'none'/);
-  assert.match(renderer, /filter: 'none'/);
-  assert.match(renderer, /transform: 'none'/);
-  assert.doesNotMatch(renderer, /new Image\(/);
-  assert.doesNotMatch(renderer, /image\.decode|warmBrowserCache|nextEnvironmentBackgrounds|environment-weather|setInterval/);
+  assert.match(renderer, /AuroraScene/);
+  assert.match(renderer, /three-scene/);
+  assert.match(renderer, /ssr: false/);
+  assert.doesNotMatch(renderer, /new Image\(|<video/);
+  const three = read('src/components/prototype/three-scene.tsx');
+  assert.match(three, /prefers-reduced-motion/);
+  assert.match(three, /saveData/);
+  assert.match(three, /visibilitychange/);
   assert.equal(fs.existsSync(path.join(root, 'src/app/api/backgrounds/[id]/route.ts')), false);
 });

@@ -4,9 +4,13 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 const root = process.cwd(); const read = (path) => readFileSync(join(root, path), 'utf8');
 
-test('Today retains September dashboard panels alongside the actionable checklist', () => {
+test('Arctic Today composition replaces September panels, real features kept below', () => {
   const dashboard = read('src/app/page.tsx');
-  for (const marker of ["Today&apos;s tasks",'Goal check-ins','Wealth Overview','Assignments & reminders','Daily reminder','Recent activity','MiniCalendar']) assert.match(dashboard, new RegExp(marker));
+  // Prompt v2: single Life overview + lower panels; September Wealth
+  // Overview / Daily reminder panels are gone, the rest survive as
+  // disclosures under the Arctic composition.
+  for (const marker of ['Life overview','Your next move','Your momentum','This week',"Today&apos;s tasks",'Goal check-ins','Assignments & reminders','Recent activity','MiniCalendar']) assert.match(dashboard, new RegExp(marker));
+  assert.doesNotMatch(dashboard, /Wealth Overview|Daily reminder/);
   assert.match(dashboard, /todayGroups\.map/);
   assert.match(dashboard, /changeTask\(task, 'toggle'\)/);
   assert.doesNotMatch(dashboard, /dashboard-bottom-rail/);
@@ -18,14 +22,14 @@ test('previous CrysTrack logo remains restored', () => {
   assert.match(navigation, /topnav-brandmark/);
 });
 
-test('adaptive background uses the static eight-scene stability renderer', () => {
+test('prototype background uses aurora scene while environment pool remains', () => {
   const environment = read('src/lib/environment.ts');
   assert.match(environment, /ENVIRONMENT_BACKGROUND_POOL/);
   assert.match(environment, /slotStartMinute: 1230/);
   const component = read('src/components/layout/environment-background.tsx');
-  assert.match(component, /selectEnvironmentBackground\(environment, new Date\(clock\)\)/);
-  assert.match(component, /data-background-rotation="8-photo-static-v10"/);
-  assert.doesNotMatch(component, /pointermove|environment-background__scene|new Image\(|setInterval/);
+  assert.match(component, /AuroraScene/);
+  assert.match(component, /three-scene/);
+  assert.doesNotMatch(component, /new Image\(|setInterval/);
 });
 
 test('routine schedule area keeps dedicated readability treatment', () => {

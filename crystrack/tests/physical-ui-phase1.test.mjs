@@ -29,7 +29,7 @@ test('calendar opts into the deeper glass sheet without changing its data model'
 
 test('navigation collapses before tablet widths become crowded', async () => {
   const nav = await read('src/components/navigation/top-navigation.tsx');
-  assert.match(nav, /hidden lg:flex items-center gap-1/);
+  assert.match(nav, /pinea-rail hidden lg:flex/); // Pinea icon rail collapses below lg
   assert.match(nav, /topnav-icon-button lg:hidden/);
   assert.match(nav, /z-\[90\].*lg:hidden/);
 });

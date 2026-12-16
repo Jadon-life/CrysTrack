@@ -5,13 +5,20 @@ import { join } from 'node:path';
 const root = process.cwd();
 const read = (path) => readFileSync(join(root, path), 'utf8');
 
-test('top navigation follows the approved information architecture', () => {
+test('Arctic shell navigation follows the approved information architecture', () => {
   const nav = read('src/components/navigation/nav-items.tsx');
   for (const label of ['Today', 'Tasks', 'Assignments', 'Goals', 'Calendar', 'Wealth', 'History', 'Settings']) assert.match(nav, new RegExp(`label: '${label}'`));
   assert.doesNotMatch(nav, /label: '(Plan|Insights|AI)'/);
+  // Arctic v2: compact left rail + mobile dock replace the top navigation.
   const layout = read('src/components/layout/app-layout.tsx');
-  assert.match(layout, /<TopNavigation/);
-  assert.match(layout, /<EnvironmentBackground/);
+  assert.match(layout, /<ArcticShell>/);
+  assert.doesNotMatch(layout, /<TopNavigation/);
+  assert.match(layout, /<EnvironmentBackground \/>/); // auth pages only
+  const shell = read('src/components/layout/arctic-shell.tsx');
+  assert.match(shell, /className="arctic-rail" aria-label="Main navigation"/);
+  assert.match(shell, /className="arctic-dock" aria-label="Mobile navigation"/);
+  assert.match(shell, /navItems\.map/);
+  assert.match(shell, /aria-current=\{active \? 'page' : undefined\}/);
 });
 
 test('environment keeps local scenes while live weather and location services remain enabled', () => {
@@ -24,17 +31,18 @@ test('environment keeps local scenes while live weather and location services re
   for (const minute of [0,300,390,540,750,960,1110,1230]) assert.match(environment, new RegExp(`slotStartMinute: ${minute}`));
   assert.doesNotMatch(environment, /\/api\/backgrounds\//);
   const theme = read('src/lib/theme.ts');
-  for (const color of ['#EA6113', '#F88F22', '#FBB931']) assert.match(theme, new RegExp(color));
+  for (const color of ['#0B2A3D', '#104E6F', '#1E7EA0', '#4DB6D6', '#A9E4F7', '#E6F8FF']) assert.match(theme, new RegExp(color));
+  assert.doesNotMatch(theme, /#(?:2bff9e|b6ff5e|4ade80|48d7d0|4fd1c5)/i);
 });
 
-test('glass surfaces remain while the actual background image is explicitly unblurred', () => {
+test('glass surfaces remain over the prototype aurora scene', () => {
   const css = read('src/app/globals.css');
   const renderer = read('src/components/layout/environment-background.tsx');
   assert.match(css, /\.crys-glass-card/);
-  assert.match(css, /backdrop-filter: blur\(16px\)/);
+  assert.match(css, /backdrop-filter: none/);
+  assert.doesNotMatch(css, /backdrop-filter: blur/);
   assert.match(css, /--theme-glass-tint/);
-  assert.match(renderer, /filter: 'none'/);
-  assert.match(renderer, /transform: 'none'/);
+  assert.match(renderer, /AuroraScene/);
 });
 
 test('task accountability distinguishes completed, missed and skipped', () => {
@@ -70,41 +78,15 @@ test('PWA and production configuration remain present', () => {
   assert.ok(existsSync(join(root, 'postcss.config.js')));
 });
 
-test('dashboard greeting follows local clock rather than solar phase', () => {
+test('Arctic greeting: Today heading plus local-clock profile greeting, not solar phase', () => {
   const dashboard = read('src/app/page.tsx');
-
-  assert.match(
-    dashboard,
-    /function greetingForLocalTime\(localTime: string\)/,
-  );
-
-  assert.match(
-    dashboard,
-    /localTime\.slice\(11,\s*13\)/,
-  );
-
-  assert.match(
-    dashboard,
-    /hour >= 5 && hour < 12/,
-  );
-
-  assert.match(
-    dashboard,
-    /hour >= 12 && hour < 17/,
-  );
-
-  assert.match(
-    dashboard,
-    /hour >= 17 && hour < 21/,
-  );
-
-  assert.match(
-    dashboard,
-    /greetingForLocalTime\(environment\.localTime\)/,
-  );
-
-  assert.doesNotMatch(
-    dashboard,
-    /greetingForPhase\(environment\.phase\)/,
-  );
+  // Prompt v2 branded wording on Today itself.
+  assert.match(dashboard, /<p className="greeting">Today, as it is\.<\/p>/);
+  assert.doesNotMatch(dashboard, /greetingForPhase\(environment\.phase\)/);
+  // The time-of-day greeting lives in the shell profile chip and follows
+  // the local clock, never the solar/environment phase.
+  const shell = read('src/components/layout/arctic-shell.tsx');
+  assert.match(shell, /new Date\(\)\.getHours\(\) < 12 \? 'Good morning'/);
+  assert.match(shell, /new Date\(\)\.getHours\(\) < 17 \? 'Good afternoon' : 'Good evening'/);
+  assert.doesNotMatch(shell, /greetingForPhase|environment\.phase/);
 });
