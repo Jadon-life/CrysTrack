@@ -189,6 +189,32 @@ try {
  assert.match(await page.getByLabel('Current automatic AI context',{exact:true}).textContent(),/Synthetic context only/);
  assert.equal(await page.evaluate(()=>localStorage.length),0,'Synthetic privacy review never persists permission');
  signals.push(await page.evaluate(()=>window.__previewSignals));
+ // Verify actual desktop pointer behavior and the shared selected-control palette.
+ await page.goto(origin+'/');
+ await page.getByRole('heading',{name:'Life overview',exact:true}).waitFor();
+ await page.locator('#ct-intro').waitFor({state:'hidden'});
+ const rail=page.getByRole('navigation',{name:'Main navigation'});
+ const waitRailWidth=width=>page.waitForFunction(expected=>Math.abs(document.querySelector('.arctic-rail').getBoundingClientRect().width-expected)<1,width);
+ await page.mouse.move(1100,850);
+ await waitRailWidth(60);
+ await rail.hover();
+ await waitRailWidth(178);
+ await rail.getByRole('link',{name:'Tasks',exact:true}).click();
+ await page.waitForURL(origin+'/tasks');
+ await page.getByRole('heading',{name:'Your tasks',exact:true}).waitFor();
+ await waitRailWidth(178);
+ await page.mouse.move(1100,850);
+ await waitRailWidth(60);
+ assert.equal(await rail.getByRole('link',{name:'Tasks',exact:true}).getAttribute('aria-current'),'page');
+ assert.equal(await rail.locator('.arctic-rail-selection').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(67, 94, 107)');
+ const selectedFilter=page.locator('.filter-pills button[aria-pressed=true]').first();
+ await selectedFilter.waitFor();
+ assert.equal(await selectedFilter.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(67, 94, 107)');
+ await page.keyboard.press('Tab');
+ await rail.getByRole('link',{name:'Assignments',exact:true}).focus();
+ await waitRailWidth(178);
+ signals.push(await page.evaluate(()=>window.__previewSignals));
+ console.log('PASS: desktop rail collapses after pointer exit, active route and darker filters remain visible, keyboard focus still expands the rail.');
  assert.deepEqual(outbound,[],'The browser attempted an external network request');
  for(const sample of signals) {
   assert.equal(sample.offlineStorage,0);assert.equal(sample.offlineLocks,0);assert.equal(sample.geolocation,0);assert.equal(sample.push,0);assert.equal(sample.worker,0);assert.deepEqual(sample.socket,[]);assert.deepEqual(sample.beacon,[]);
