@@ -207,6 +207,7 @@ try {
  await waitRailWidth(60);
  assert.equal(await rail.getByRole('link',{name:'Tasks',exact:true}).getAttribute('aria-current'),'page');
  assert.equal(await rail.locator('.arctic-rail-selection').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(67, 94, 107)');
+ assert.equal(await page.locator('.arctic-avatar').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(67, 94, 107)');
  const selectedFilter=page.locator('.filter-pills button[aria-pressed=true]').first();
  await selectedFilter.waitFor();
  assert.equal(await selectedFilter.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(67, 94, 107)');
