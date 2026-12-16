@@ -1,0 +1,70 @@
+/* Dump review is a Radix portal, independent of the Arctic header and dashboard. */
+.dump-review-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 180;
+  background: rgba(4,12,17,.74);
+  backdrop-filter: blur(5px);
+}
+.dump-review-dialog {
+  position: fixed;
+  z-index: 181;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(680px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 26px;
+  background: #14252e;
+  color: var(--text);
+  box-shadow: 0 30px 100px rgba(0,0,0,.55);
+}
+.dump-review-header, .dump-review-footer {
+  flex: 0 0 auto;
+  padding: 18px 22px;
+  background: #14252e;
+}
+.dump-review-header { border-bottom: 1px solid var(--line); }
+.dump-review-header > div { min-width: 0; }
+.dump-review-header button { flex-shrink: 0; min-width: 44px; min-height: 44px; justify-content: center; }
+.dump-review-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-gutter: stable;
+  padding: 16px 22px;
+  margin: 0;
+  list-style: none;
+}
+.dump-review-list .proto-dump-card { min-width: 0; animation: none; }
+.dump-review-list .proto-dump-card > div:first-child { min-width: 0; flex: 1 1 100%; }
+.dump-review-list .proto-dump-card input, .dump-review-list .proto-dump-card select { max-width: 100%; color-scheme: dark; }
+.dump-review-original { overflow-wrap: anywhere; font-size: 12px; color: var(--muted); line-height: 1.5; margin-top: 5px; }
+.dump-card-uncertain { border-color: var(--gold); }
+.dump-review-uncertainty { color: var(--gold); background: rgba(212,184,120,.10); }
+.dump-review-footer { border-top: 1px solid var(--line); padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+.dump-review-confirm { background: #435e6b; color: #e0edf2; border: 1px solid #7895a4; border-radius: 15px; font-weight: 600; }
+.dump-review-confirm:hover:not(:disabled) { background: #4e6a78; }
+.dump-review-message { font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; margin: 0 0 10px; color: var(--text); max-height: 4.5em; overflow-y: auto; }
+.dump-command-wrap .dump-command-msg { position: static; margin: 4px 10px 0; font-size: 12px; overflow-wrap: anywhere; }
+.dump-pending-trigger { display: inline-flex; align-items: center; min-height: 34px; margin: 3px 10px 0; color: var(--text); font-size: 12px; text-decoration: underline; text-underline-offset: 3px; }
+@media(max-width: 760px) {
+  .dump-review-dialog { inset: auto 0 0; transform: none; width: 100%; max-height: calc(100dvh - 12px); border-radius: 24px 24px 0 0; }
+  .dump-review-header, .dump-review-footer { padding-inline: 16px; }
+  .dump-review-list { padding-inline: 14px; }
+  .dump-review-list .proto-dump-card { padding-inline: 12px; }
+  .dump-review-list .proto-dump-card input, .dump-review-list .proto-dump-card select { font-size: 16px; }
+}
+@media(max-height: 430px) {
+  .dump-review-dialog { max-height: calc(100dvh - 8px); }
+  .dump-review-header, .dump-review-footer { padding-block: 8px; }
+  .dump-review-list { padding-block: 8px; }
+}
