@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, Loader2, X } from 'lucide-react';
-import { AnimatePresence, motion } from 'framer-motion';
+import * as Dialog from '@radix-ui/react-dialog';
 import { HighlightBars, Reveal } from '@/components/prototype/scene';
 import { GlassCard } from '@/components/shared/glass-card';
 import { fetcher } from '@/lib/api';
@@ -178,102 +178,26 @@ export default function CalendarPage() {
   if (loading) return <div className="min-h-[50vh] flex items-center justify-center"><Loader2 className="w-8 h-8 animate-spin text-[var(--theme-primary)]" /></div>;
 
   return (
+    <Dialog.Root open={sheetOpen} onOpenChange={setSheetOpen}>
     <div className="space-y-6">
       <header className="page-head">
         <span className="proto-eyebrow">A clearer view</span>
         <h1>Calendar, with the timetable.</h1>
         <p>Classes, deadlines and dated tasks, together. Nothing guessed.</p>
       </header>
-      <section className="panel" aria-label="Calendar overview">
-        <div>
-          <div className="mt-5 flex gap-2 overflow-x-auto pb-1" aria-label="This week">
-            {cells.filter(({ date }) => {
-              const start = new Date(`${selected}T12:00:00`); start.setDate(start.getDate() - start.getDay());
-              const startKey = dateKey(start);
-              const end = new Date(start); end.setDate(end.getDate() + 6);
-              const key = dateKey(date);
-              return key >= startKey && key <= dateKey(end);
-            }).map(({ date }) => {
-              const key = dateKey(date);
-              return (
-                <button key={key} type="button" onClick={() => setSelected(key)}
-                  className={`proto-pin shrink-0 ${key === selected ? 'is-live' : ''}`} aria-pressed={key === selected}>
-                  {weekdayNames[date.getDay()]} {date.getDate()}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-        <section className="pinea-kpi" aria-label="Calendar summary">
-          {[
-            { label: 'Selected day items', value: selectedEvents.length, note: selectedDate.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }) },
-            { label: 'Classes that day', value: selectedClasses, note: 'From your timetable' },
-            { label: 'Items this month', value: monthEvents.length, note: 'Approx. across ' + monthLabel },
-            { label: 'Tentative this month', value: tentativeCount, note: 'Not confirmed yet' },
-          ].map((tile) => (
-            <div key={tile.label} className="pinea-kpi__tile">
-              <p className="pinea-kpi__label text-xs font-semibold text-white">{tile.label}</p>
-              <p className="pinea-kpi__value mt-1 text-3xl font-extrabold text-white">{tile.value}</p>
-              <p className="mt-1 text-xs leading-relaxed text-[var(--theme-text-muted)]">{tile.note}</p>
-            </div>
-          ))}
-        </section>
-        <div className="pinea-bottom">
-          <GlassCard padding="md" className="pinea-card">
-            <p className="proto-eyebrow">Week density</p>
-            <h2 className="mt-1 text-sm font-semibold text-white">Items per day this week</h2>
-            <HighlightBars values={weekCells.map((day) => day.count)} labels={weekCells.map((day) => weekdayNames[day.date.getDay()])} highlight={weekCells.findIndex((day) => day.key === selected)} />
-            <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--theme-text-muted)]">
-              {weekCells.map((day) => (
-                <li key={day.key} className={day.key === selected ? 'font-semibold text-white' : undefined}>
-                  {weekdayNames[day.date.getDay()]} {day.date.getDate()}: {day.count}
-                </li>
-              ))}
-            </ul>
-          </GlassCard>
-          <GlassCard padding="md" className="pinea-card">
-            <p className="proto-eyebrow">Selected-day mix</p>
-            <h2 className="mt-1 text-sm font-semibold text-white">
-              {selectedDate.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}
-            </h2>
-            <div className="mt-3 flex items-center gap-4">
-              <div aria-hidden="true" className="grid h-24 w-24 shrink-0 place-items-center rounded-full" style={{ background: mixGradient }}>
-                <div className="grid h-14 w-14 place-items-center rounded-full bg-[#0B2A3D] text-sm font-bold text-white">{selectedEvents.length}</div>
-              </div>
-              {selectedMix.length ? (
-                <ul className="min-w-0 space-y-1.5 text-xs text-[var(--theme-text-muted)]">
-                  {selectedMix.map((item) => (
-                    <li key={item.type} className="flex items-center gap-2">
-                      <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: item.color }} />
-                      <span className="min-w-0 flex-1 text-white">{item.label}</span>
-                      <span>{item.events.length} · {item.percent}%</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-xs leading-relaxed text-[var(--theme-text-muted)]">Nothing scheduled for this day, so there is no mix to show.</p>
-              )}
-            </div>
-          </GlassCard>
-        </div>
-        <div className="pinea-workstrip">
-          <button type="button" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))} className="glass-button min-h-11 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7]">
-            <ChevronLeft className="h-4 w-4" aria-hidden="true" /> Previous month
-          </button>
-          <button type="button" onClick={() => { setSelected(todayKey); setCursor(new Date(Number(todayKey.slice(0, 4)), Number(todayKey.slice(5, 7)) - 1, 1)); }} className="glass-button min-h-11 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7]">
-            Today
-          </button>
-          <button type="button" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))} className="glass-button min-h-11 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7]">
-            Next month <ChevronRight className="h-4 w-4" aria-hidden="true" />
-          </button>
-          <button type="button" onClick={() => setSheetOpen(true)} className="glass-button min-h-11 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7]">
-            Open selected day
-          </button>
-        </div>
-      </section>
       <Reveal><div className="grid lg:grid-cols-[minmax(0,1fr)_340px] gap-4 items-start">
         <GlassCard padding="md" depth="substantial" className="calendar-glass calendar-glass--grid">
-          <div className="flex items-center justify-between mb-5"><button type="button" aria-label="Previous month" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))} className="glass-button !p-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7]"><ChevronLeft className="w-4 h-4" /></button><p className="text-2xl font-extrabold tracking-tight text-white">{monthLabel}</p><button type="button" aria-label="Next month" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))} className="glass-button !p-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9E4F7]"><ChevronRight className="w-4 h-4" /></button></div>
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-2xl font-medium tracking-tight text-white" aria-live="polite">{monthLabel}</h2>
+            <div className="flex gap-2">
+              <button type="button" aria-label="Previous month" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))} className="arctic-btn !min-w-11 !p-2 justify-center"><ChevronLeft className="h-4 w-4" /></button>
+              <button type="button" className="arctic-btn" onClick={() => {
+                setSelected(todayKey);
+                setCursor(new Date(Number(todayKey.slice(0, 4)), Number(todayKey.slice(5, 7)) - 1, 1));
+              }}>Today</button>
+              <button type="button" aria-label="Next month" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))} className="arctic-btn !min-w-11 !p-2 justify-center"><ChevronRight className="h-4 w-4" /></button>
+            </div>
+          </div>
           <div className="grid grid-cols-7 gap-1">
             {weekdayNames.map((day) => (
               <div
@@ -377,23 +301,96 @@ export default function CalendarPage() {
           )}
         </GlassCard>
       </div></Reveal>
-      <AnimatePresence>
-        {sheetOpen && (
-          <motion.div className="proto-sheet-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            onClick={() => setSheetOpen(false)} role="dialog" aria-modal="true"
-            aria-label={selectedDate.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}>
-            <motion.div className="proto-sheet" initial={{ y: 70, opacity: 0, scale: .98 }} animate={{ y: 0, opacity: 1, scale: 1 }} exit={{ y: 70, opacity: 0 }}
-              transition={{ type: 'spring', stiffness: 300, damping: 32 }} onClick={(event) => event.stopPropagation()}>
-              <div className="proto-hero__stream" aria-hidden="true" />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-[var(--scene-muted)]">Classes repeat weekly. Tasks and assignments without a firm date stay on the Watchlist.</p>
+        <Dialog.Trigger asChild><button type="button" className="arctic-btn">Open selected day</button></Dialog.Trigger>
+      </div>
+      <details className="panel">
+        <summary className="cursor-pointer py-2 text-sm font-medium">Calendar overview</summary>
+        <div>
+          <div className="mt-5 flex gap-2 overflow-x-auto pb-1" aria-label="This week">
+            {cells.filter(({ date }) => {
+              const start = new Date(`${selected}T12:00:00`); start.setDate(start.getDate() - start.getDay());
+              const startKey = dateKey(start);
+              const end = new Date(start); end.setDate(end.getDate() + 6);
+              const key = dateKey(date);
+              return key >= startKey && key <= dateKey(end);
+            }).map(({ date }) => {
+              const key = dateKey(date);
+              return (
+                <button key={key} type="button" onClick={() => setSelected(key)}
+                  className={`proto-pin shrink-0 ${key === selected ? 'is-live' : ''}`} aria-pressed={key === selected}>
+                  {weekdayNames[date.getDay()]} {date.getDate()}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <section className="pinea-kpi" aria-label="Calendar summary">
+          {[
+            { label: 'Selected day items', value: selectedEvents.length, note: selectedDate.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }) },
+            { label: 'Classes that day', value: selectedClasses, note: 'From your timetable' },
+            { label: 'Items this month', value: monthEvents.length, note: 'Approx. across ' + monthLabel },
+            { label: 'Tentative this month', value: tentativeCount, note: 'Not confirmed yet' },
+          ].map((tile) => (
+            <div key={tile.label} className="pinea-kpi__tile">
+              <p className="pinea-kpi__label text-xs font-semibold text-white">{tile.label}</p>
+              <p className="pinea-kpi__value mt-1 text-3xl font-extrabold text-white">{tile.value}</p>
+              <p className="mt-1 text-xs leading-relaxed text-[var(--theme-text-muted)]">{tile.note}</p>
+            </div>
+          ))}
+        </section>
+        <div className="pinea-bottom">
+          <GlassCard padding="md" className="pinea-card">
+            <p className="proto-eyebrow">Week density</p>
+            <h2 className="mt-1 text-sm font-semibold text-white">Items per day this week</h2>
+            <HighlightBars values={weekCells.map((day) => day.count)} labels={weekCells.map((day) => weekdayNames[day.date.getDay()])} highlight={weekCells.findIndex((day) => day.key === selected)} />
+            <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--theme-text-muted)]">
+              {weekCells.map((day) => (
+                <li key={day.key} className={day.key === selected ? 'font-semibold text-white' : undefined}>
+                  {weekdayNames[day.date.getDay()]} {day.date.getDate()}: {day.count}
+                </li>
+              ))}
+            </ul>
+          </GlassCard>
+          <GlassCard padding="md" className="pinea-card">
+            <p className="proto-eyebrow">Selected-day mix</p>
+            <h2 className="mt-1 text-sm font-semibold text-white">
+              {selectedDate.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}
+            </h2>
+            <div className="mt-3 flex items-center gap-4">
+              <div aria-hidden="true" className="grid h-24 w-24 shrink-0 place-items-center rounded-full" style={{ background: mixGradient }}>
+                <div className="grid h-14 w-14 place-items-center rounded-full bg-[#0B2A3D] text-sm font-bold text-white">{selectedEvents.length}</div>
+              </div>
+              {selectedMix.length ? (
+                <ul className="min-w-0 space-y-1.5 text-xs text-[var(--theme-text-muted)]">
+                  {selectedMix.map((item) => (
+                    <li key={item.type} className="flex items-center gap-2">
+                      <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: item.color }} />
+                      <span className="min-w-0 flex-1 text-white">{item.label}</span>
+                      <span>{item.events.length} · {item.percent}%</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-xs leading-relaxed text-[var(--theme-text-muted)]">Nothing scheduled for this day, so there is no mix to show.</p>
+              )}
+            </div>
+          </GlassCard>
+        </div>
+      </details>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-[89] bg-black/60" />
+        <Dialog.Content className="class-sheet" aria-modal="true" aria-describedby={undefined}>
               <div className="relative">
                 <div className="flex items-start justify-between gap-3">
                   <span className="proto-pin is-live">{selectedEvents.length} scheduled item{selectedEvents.length === 1 ? '' : 's'}</span>
-                  <button type="button" onClick={() => setSheetOpen(false)} aria-label="Close day details"
-                    className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/15 bg-white/5 text-white"><X className="h-4 w-4" /></button>
+                  <Dialog.Close aria-label="Close day details"
+                    className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-white/15 bg-white/5 text-white"><X className="h-4 w-4" /></Dialog.Close>
                 </div>
-                <p className="proto-hero-title mt-4" style={{ fontSize: 'clamp(2.2rem,8vw,3.4rem)' }}>
+                <Dialog.Title className="proto-hero-title mt-4" style={{ fontSize: 'clamp(2.2rem,8vw,3.4rem)' }}>
                   {selectedDate.toLocaleDateString([], { weekday: 'long' })} <span className="proto-serif">{selectedDate.getDate()}</span>
-                </p>
+                </Dialog.Title>
                 <p className="mt-1 text-sm text-[var(--theme-text-muted)]">{selectedDate.toLocaleDateString([], { month: 'long', year: 'numeric' })}</p>
                 {selectedEvents.length === 0 ? (
                   <p className="mt-6 rounded-2xl border border-white/10 bg-black/25 px-4 py-5 text-sm text-white">Nothing scheduled for this day. A clear day with no classes or other scheduled items.</p>
@@ -412,11 +409,10 @@ export default function CalendarPage() {
                   </div>
                 )}
               </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+        </Dialog.Content>
+      </Dialog.Portal>
       <CoursesPanel />
     </div>
+    </Dialog.Root>
   );
 }

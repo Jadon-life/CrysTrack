@@ -96,6 +96,21 @@ try {
         await page.waitForURL(new URL('/tasks', origin).href);
         assert.equal(await rail.getByRole('link', { name: 'Tasks' }).getAttribute('aria-current'), 'page');
       }
+      if (width === 1440 || width === 390) {
+        await page.goto(new URL('/calendar', origin).href);
+        const thursday = page.getByRole('button', { name: /^Thursday, December 17, 2026,/ });
+        await thursday.click();
+        assert.equal(await thursday.getAttribute('aria-pressed'), 'true');
+        await page.getByRole('heading', { name: 'Thursday, December 17', exact: true }).waitFor();
+        const openDay = page.getByRole('button', { name: 'Open selected day', exact: true });
+        await openDay.click();
+        const details = page.getByRole('dialog', { name: 'Thursday 17', exact: true });
+        await details.getByRole('button', { name: 'Close day details', exact: true }).and(page.locator(':focus')).waitFor();
+        await page.keyboard.press('Escape');
+        await details.waitFor({ state: 'hidden' });
+        await openDay.and(page.locator(':focus')).waitFor();
+        console.log(`PASS ${width}×${height}: Calendar selection updates the agenda, and its dialog restores focus.`);
+      }
       assert.deepEqual(errors, []);
       console.log(`PASS ${width}×${height}: class pins, Escape, focus return, chart, caption-only tour and navigation.`);
     } finally {
