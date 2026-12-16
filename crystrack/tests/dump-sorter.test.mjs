@@ -281,3 +281,15 @@ test('plans to save or buy are not completed money movements', () => {
   assert.equal(sortDump('I need to buy food for 2k tomorrow', now)[0].type, 'task');
   assert.equal(sortDump('bought food for 2k today', now)[0].type, 'expense');
 });
+
+test('comma and full-stop separators handle a mixed dump, with or without spaces', () => {
+  const items = sortDump('read MTH 101 tonight.spent ₦2,500 on food,call mum tomorrow. bought data for 1.5k', now);
+  assert.equal(items.length, 4);
+  assert.deepEqual(items.map(i => i.type), ['task', 'expense', 'task', 'expense']);
+  assert.equal(items[0].courseCode, 'MTH 101');
+  assert.equal(items[1].amount, 2500);
+  assert.equal(items[3].amount, 1500);
+  const [money,task] = sortDump('spent ₦1,500,000.50 on food,read MTH 101', now);
+  assert.equal(money.amount, 1500000.5);
+  assert.equal(task.courseCode, 'MTH 101');
+});
