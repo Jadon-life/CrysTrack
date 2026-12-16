@@ -64,18 +64,23 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     item.created_record_type === 'dump_item_watchlist' && item.final_type === 'assignment' &&
     parsed.data.action === 'confirm' && parsed.data.dateCertainty === 'confirmed' &&
     Boolean(parsed.data.eventDate) && (!parsed.data.correctedType || parsed.data.correctedType === 'assignment');
+  if (item.status === 'dismissed' && parsed.data.action === 'confirm') {
+    return NextResponse.json({ error: 'This item was cancelled and cannot be filed.' }, { status: 409, ...noStore });
+  }
   if (!recordingFirmDate && (item.status === 'confirmed' || item.status === 'dismissed')) {
     return NextResponse.json({ item, replayed: true }, noStore);
   }
 
   if (parsed.data.action === 'dismiss') {
-    const { data: updated } = await supabase
+    const { data: updated, error: dismissError } = await supabase
       .from('dump_items')
       .update({ status: 'dismissed', reviewed_at: new Date().toISOString() })
       .eq('id', id)
       .eq('user_id', user.id)
+      .in('status', ['proposed', 'needs_review'])
       .select('*')
-      .single();
+      .maybeSingle();
+    if (dismissError || !updated) return NextResponse.json({ error: 'Could not cancel this item. Refresh and retry.' }, { status: 409, ...noStore });
     return NextResponse.json({ item: updated }, noStore);
   }
 
