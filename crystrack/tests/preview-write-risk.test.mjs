@@ -4,6 +4,10 @@ import fs from 'node:fs';
 import ts from 'typescript';
 import { apiWriterInventory } from '../scripts/preview-write-audit.mjs';
 
+// Reviewed 2026-12-17: POST src/app/api/dumps/cancel/route.ts (discard pending dump items) is
+// authenticated and owner-scoped, and transitions only proposed/needs_review rows to dismissed.
+// It does not write to the ledger or correction memory. The generic preview fence
+// blocks all non-GET /api requests, including cancellation, in synthetic preview modes.
 // Reviewed 2026-12-16: POST src/app/api/dumps/model/rollback/route.ts (ML
 // dump-model rollback from the prototype copy) is in the inventory. It
 // requires auth, reads/upserts only the caller's own dump_model_state row
