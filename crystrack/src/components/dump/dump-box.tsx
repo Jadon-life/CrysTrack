@@ -175,6 +175,12 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
   const [items, setItems] = useState<Item[]>([]);
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [reviewIds, setReviewIds] = useState<string[] | null>(null);
+  const reviewItems = reviewIds === null ? items : items.filter(item => reviewIds.includes(item.id));
+  const [reviewMessage, setReviewMessage] = useState<string | null>(null);
+  const [actingId, setActingId] = useState<string | null>(null);
+  const actionLock = useRef(false);
+  const pendingRef = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [confirmingAll, setConfirmingAll] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -191,7 +197,11 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
     let active = true;
     fetcher('/api/dumps')
       .then((data) => {
-        if (active) { setItems(Array.isArray(data?.items) ? data.items : []); setWatchlist(Array.isArray(data?.watchlist) ? data.watchlist : []); }
+        if (active) {
+          const waiting: Item[] = Array.isArray(data?.items) ? data.items : [];
+          setItems(prev => [...prev, ...waiting.filter(item => !prev.some(existing => existing.id === item.id))]);
+          setWatchlist(Array.isArray(data?.watchlist) ? data.watchlist : []);
+        }
       })
       .catch(() => {
         /* storage not migrated yet: stay quiet until the user dumps */
@@ -201,15 +211,11 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
     };
   }, []);
 
-  useEffect(() => {
-    if (!sheetOpen) return;
-    closeRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSheetOpen(false);
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [sheetOpen]);
+  function openPendingReview() {
+    setReviewIds(null);
+    setReviewMessage(null);
+    setSheetOpen(true);
+  }
 
   async function submit() {
     if (!text.trim() || busy) return;
@@ -228,11 +234,17 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
         return;
       }
       const fresh: Item[] = data.items ?? [];
-      setItems((prev) => [...fresh, ...prev]);
+      if (fresh.length === 0) {
+        setMessage('No reviewable items were returned. Your input is still here; try again.');
+        return;
+      }
+      setItems(prev => [...fresh, ...prev.filter(item => !fresh.some(created => created.id === item.id))]);
+      setReviewIds(fresh.map(item => item.id));
+      setReviewMessage(null);
       setText('');
       onCompactOpenChange?.(false);
-      if (fresh.length > 0) setSheetOpen(true);
-      setMessage('Sorted. Check the cards before anything is saved.');
+      setSheetOpen(true);
+      setMessage(null);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Could not sort that dump.');
     } finally {
@@ -240,18 +252,28 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
     }
   }
 
-  async function act(item: Item, action: 'confirm' | 'dismiss'): Promise<boolean> {
+  async function act(item: Item, action: 'confirm' | 'dismiss'): Promise<'filed' | 'queued' | 'failed'> {
     const correctedType = edits[item.id];
     // Always-ask cards (e.g. bare "collected 3k from Faith") cannot file
     // on a default: the owner must choose the type first.
     if (action === 'confirm' && item.extracted?.question && !correctedType) {
-      setMessage(item.extracted.question);
-      return false;
+      setReviewMessage(item.extracted.question);
+      return 'failed';
     }
     try {
       const counterparty = counterparties[item.id]?.trim();
       const fe = fieldEdits[item.id] ?? {};
       const amountEdit = fe.amount?.trim() ? Number(fe.amount.replace(/,/g, '')) : null;
+      if (action === 'confirm') {
+        if (fe.title !== undefined && !fe.title.trim()) {
+          setReviewMessage('Add a title for this item before confirming.');
+          return 'failed';
+        }
+        if (fe.amount?.trim() && (amountEdit == null || !Number.isFinite(amountEdit) || amountEdit <= 0 || amountEdit > 100_000_000)) {
+          setReviewMessage('Enter a valid positive amount (up to 100,000,000).');
+          return 'failed';
+        }
+      }
       const data = await post(`/api/dumps/items/${item.id}/confirm`, {
         action,
         ...(action === 'confirm' && correctedType
@@ -261,51 +283,76 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
         ...(action === 'confirm' && counterparty ? { counterparty } : {}),
         ...(action === 'confirm' && fe.title?.trim() && fe.title.trim() !== item.title
           ? { title: fe.title.trim() } : {}),
-        ...(action === 'confirm' && amountEdit != null && Number.isFinite(amountEdit) && amountEdit > 0
-          && amountEdit !== Number(item.amount ?? 0) ? { amount: amountEdit } : {}),
-        ...(action === 'confirm' && fe.eventDate && fe.eventDate !== item.event_date
-          ? { eventDate: fe.eventDate, dateCertainty: 'confirmed' } : {}),
+        ...(action === 'confirm' && fe.amount !== undefined && amountEdit !== (item.amount == null ? null : Number(item.amount))
+          ? { amount: amountEdit } : {}),
+        ...(action === 'confirm' && fe.eventDate !== undefined
+          ? { eventDate: fe.eventDate || null, dateCertainty: fe.eventDate ? 'confirmed' : 'unknown' } : {}),
       });
-      setItems((prev) => {
-        const next = prev.filter((i) => i.id !== item.id);
-        if (next.length === 0) setSheetOpen(false);
-        return next;
-      });
+      setItems(prev => prev.filter(i => i.id !== item.id));
+      if (isQueued(data)) {
+        setReviewMessage('Queued on this device. Not filed on the server yet.');
+        return 'queued';
+      }
       // Show the learning immediately: "Learned — similar dumps will come
       // back as Debt." Filed-note follows when there is one.
       if (data?.learned) {
         learnedRef.current = data.learned;
-        setMessage(data.note ? `${data.learned} ${data.note}` : data.learned);
-      } else if (data?.note) setMessage(data.note);
-      return true;
+        setReviewMessage(data.note ? `${data.learned} ${data.note}` : data.learned);
+      } else if (data?.note) setReviewMessage(data.note);
+      return 'filed';
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'That did not save. Try again.');
-      return false;
+      setReviewMessage(error instanceof Error ? error.message : 'That did not save. Try again.');
+      return 'failed';
+    }
+  }
+
+  async function actOne(item: Item, action: 'confirm' | 'dismiss') {
+    if (actionLock.current) return;
+    actionLock.current = true;
+    setActingId(item.id);
+    setReviewMessage(null);
+    try {
+      const result = await act(item, action);
+      if (result !== 'failed') {
+        const summary = result === 'queued' ? 'Queued on this device — awaiting sync.' : action === 'dismiss' ? 'Item dismissed.' : 'Item filed.';
+        setMessage(learnedRef.current ? `${learnedRef.current} ${summary}` : summary);
+        learnedRef.current = null;
+        if (reviewItems.length === 1) setSheetOpen(false);
+      }
+    } finally {
+      actionLock.current = false;
+      setActingId(null);
     }
   }
 
   async function confirmAll() {
-    if (confirmingAll || items.length === 0) return;
-    const unanswered = items.find((item) => item.extracted?.question && !edits[item.id]);
+    if (actionLock.current || reviewItems.length === 0) return;
+    const unanswered = reviewItems.find((item) => item.extracted?.question && !edits[item.id]);
     if (unanswered) {
-      setMessage(unanswered.extracted?.question ?? 'Choose a type for the highlighted card first.');
+      setReviewMessage(unanswered.extracted?.question ?? 'Choose a type for the highlighted card first.');
       return;
     }
+    actionLock.current = true;
     setConfirmingAll(true);
+    setReviewMessage(null);
     let filed = 0;
-    for (const item of [...items]) {
-      // Sequential on purpose: each confirm files one record; a failure
-      // stops the rest so nothing half-files silently.
-      const ok = await act(item, 'confirm');
-      if (!ok) break;
-      filed += 1;
-    }
-    if (filed > 0) {
-      const filedMsg = `Filed ${filed} item${filed === 1 ? '' : 's'} to their places.`;
-      setMessage(learnedRef.current ? `${learnedRef.current} ${filedMsg}` : filedMsg);
+    let queued = 0;
+    try {
+      for (const item of [...reviewItems]) {
+        const result = await act(item, 'confirm');
+        if (result === 'failed') break;
+        if (result === 'queued') queued += 1;
+        else filed += 1;
+      }
+      const summary = `Filed ${filed} item(s).${queued ? ` ${queued} queued, awaiting sync.` : ''}`;
+      if (filed + queued > 0) setMessage(learnedRef.current ? `${learnedRef.current} ${summary}` : summary);
+      if (filed + queued === reviewItems.length) setSheetOpen(false);
+      else if (filed + queued > 0) setReviewMessage(previous => `${summary} ${previous ?? 'Remaining items still need review.'}`);
       learnedRef.current = null;
+    } finally {
+      actionLock.current = false;
+      setConfirmingAll(false);
     }
-    setConfirmingAll(false);
   }
 
   return (
@@ -369,11 +416,12 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
       </form>
       {command && message && <p className="dump-command-msg" aria-live="polite">{message}</p>}
 
-      {!command && items.length > 0 && !sheetOpen && (
+      {items.length > 0 && !sheetOpen && (
         <button
           type="button"
-          onClick={() => setSheetOpen(true)}
-          className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#4DB6D6]/15 px-3 text-xs font-semibold text-[#E6F8FF]"
+          ref={pendingRef}
+          onClick={openPendingReview}
+          className={command ? 'dump-pending-trigger' : 'mt-3 inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#4DB6D6]/15 px-3 text-xs font-semibold text-[#E6F8FF]'}
         >
           {items.length} sorted item{items.length === 1 ? '' : 's'} waiting — review before saving
         </button>
@@ -447,31 +495,29 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
         </div>
       )}
 
-      {sheetOpen && items.length > 0 && (
-        <div
-          className="proto-sheet-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="dump-sheet-title"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setSheetOpen(false);
-          }}
-        >
-          <div className="proto-sheet" style={{ maxWidth: 640 }}>
-            <div className="flex items-start justify-between gap-3">
+      <Dialog.Root open={sheetOpen && reviewItems.length > 0} onOpenChange={open => { if (!actionLock.current) setSheetOpen(open); }}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="dump-review-overlay" />
+          <Dialog.Content className="dump-review-dialog"
+            onOpenAutoFocus={event => { event.preventDefault(); closeRef.current?.focus(); }}
+            onCloseAutoFocus={event => {
+              event.preventDefault();
+              (pendingRef.current ?? document.getElementById('dump-box-input') ?? document.getElementById('arctic-dump-trigger'))?.focus();
+            }}>
+            <div className="dump-review-header flex items-start justify-between gap-3">
               <div>
-                <h2 id="dump-sheet-title" className="text-2xl font-extrabold tracking-tight text-white">
+                <Dialog.Title className="text-2xl font-semibold tracking-tight text-white">
                   Check before saving
-                </h2>
-                <p className="mt-0.5 text-xs text-[var(--theme-text-muted)]">
-                  {items.length} item{items.length === 1 ? '' : 's'} from your dump. Fix the type, title, amount or date,
-                  then Confirm all — each one files to its place. Amber = Not sure, check me.
-                </p>
+                </Dialog.Title>
+                <Dialog.Description className="mt-1 text-sm text-[var(--muted)]">
+                  {reviewItems.length} item{reviewItems.length === 1 ? '' : 's'} {reviewIds === null ? 'waiting for your review' : 'from this dump'}. Check each reading before confirming.
+                </Dialog.Description>
               </div>
               <button
                 ref={closeRef}
                 type="button"
-                onClick={() => setSheetOpen(false)}
+                onClick={() => { if (!actionLock.current) setSheetOpen(false); }}
+                disabled={confirmingAll || actingId !== null}
                 aria-label="Close without saving"
                 className="inline-flex min-h-10 items-center rounded-lg bg-white/5 px-2 text-xs text-white/70"
               >
@@ -479,8 +525,8 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
               </button>
             </div>
 
-            <ul className="mt-3 space-y-2">
-              {items.map((item, itemIndex) => {
+            <ul className="dump-review-list space-y-3" aria-label="Dump items">
+              {reviewItems.map((item, itemIndex) => {
                 const notSure = isNotSure(item);
                 const effectiveType = edits[item.id] ?? item.proposed_type;
                 const meta = typeMeta(item, effectiveType);
@@ -488,10 +534,10 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                 return (
                   <li
                     key={item.id}
-                    style={{ animationDelay: `${itemIndex * 90}ms` }}
+                    style={{ animationDelay: `${Math.min(itemIndex, 4) * 60}ms` }}
                     className={`proto-dump-card flex flex-wrap items-center gap-2 rounded-2xl border bg-black/30 px-4 py-3 ${meta.edge} ${
                       notSure
-                        ? 'border-[#A9E4F7]/70 shadow-[0_0_0_2px_rgba(169,228,247,0.35)]'
+                        ? 'dump-card-uncertain'
                         : 'border-white/10'
                     }`}
                   >
@@ -503,7 +549,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                           <TypeIcon className="h-3.5 w-3.5" aria-hidden="true" />
                           {meta.label}
                         </span>
-                        <span className="truncate">{item.title}</span>
+                        <span className="min-w-0 break-words">{fieldEdits[item.id]?.title ?? item.title}</span>
                       </p>
                       <p className="mt-0.5 text-xs text-[var(--theme-text-muted)]">
                         {`→ ${meta.destination}`}
@@ -516,9 +562,9 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                         {item.extracted?.counterparty ? ` · with ${item.extracted.counterparty}` : ''}
                         {item.extracted?.venue ? ` · ${item.extracted.venue}` : ''}
                         {item.extracted?.durationHours != null ? ` · ${item.extracted.durationHours}h` : ''}
-                        {item.event_date
-                          ? ` · ${item.event_date}${item.date_certainty !== 'confirmed' ? ' (tentative)' : ''}`
-                          : ' · date not announced'}
+                        {(fieldEdits[item.id]?.eventDate ?? item.event_date)
+                          ? ` · ${fieldEdits[item.id]?.eventDate ?? item.event_date}${fieldEdits[item.id]?.eventDate === undefined && item.date_certainty !== 'confirmed' ? ' (tentative)' : ''}`
+                          : ' · no date stated'}
                         {` · ${confidenceLabel(item)}`}
                       </p>
                       {item.extracted?.question && (
@@ -526,13 +572,14 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                           {item.extracted.question}
                         </p>
                       )}
+                      <p className="dump-review-original">Original: {item.raw_segment}</p>
                       {item.reasons?.length > 0 && (
-                        <p className="mt-0.5 text-[11px] leading-snug text-white/55">
+                        <details className="mt-1 text-xs leading-snug text-[var(--muted)]"><summary className="cursor-pointer">Why CrysTrack read it this way</summary><p className="mt-1">
                           {[...item.reasons]
                             .sort((a, b) => Number(b.startsWith('Learned from your correction')) - Number(a.startsWith('Learned from your correction')))
                             .slice(0, 3)
                             .join(' · ')}
-                        </p>
+                        </p></details>
                       )}
                       <div className="mt-2 flex flex-wrap gap-1.5">
                         <label className="sr-only" htmlFor={`dump-title-${item.id}`}>Correct title for {item.title}</label>
@@ -562,7 +609,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                       </div>
                       <p className="mt-1 text-[11px] text-white/45">Fix anything wrong — CrysTrack learns from your correction.</p>
                       {notSure && (
-                        <span className="mt-1 inline-block rounded-full bg-[#A9E4F7] px-2 py-0.5 text-[11px] font-bold text-[#0B2A3D]">
+                        <span className="dump-review-uncertainty mt-1 inline-block rounded-full px-2 py-0.5 text-xs font-semibold">
                           Not sure — check me
                         </span>
                       )}
@@ -605,8 +652,8 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                     </select>
                     <button
                       type="button"
-                      onClick={() => act(item, 'confirm')}
-                      disabled={Boolean(item.extracted?.question && !edits[item.id])}
+                      onClick={() => void actOne(item, 'confirm')}
+                      disabled={Boolean(item.extracted?.question && !edits[item.id]) || confirmingAll || actingId !== null}
                       aria-label={`Confirm ${item.title}`}
                       className="inline-flex min-h-10 items-center gap-1 rounded-lg bg-[#1E7EA0]/20 px-3 text-xs font-semibold text-[#E6F8FF] disabled:opacity-40"
                     >
@@ -614,7 +661,8 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                     </button>
                     <button
                       type="button"
-                      onClick={() => act(item, 'dismiss')}
+                      onClick={() => void actOne(item, 'dismiss')}
+                      disabled={confirmingAll || actingId !== null}
                       aria-label={`Dismiss ${item.title}`}
                       className="inline-flex min-h-10 items-center rounded-lg bg-white/5 px-2 text-xs text-white/70"
                     >
@@ -625,27 +673,28 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
               })}
             </ul>
 
-            <div className="sticky bottom-0 mt-4 bg-transparent pb-1 pt-2">
+            <div className="dump-review-footer">
+              {reviewMessage && <p role="status" className="dump-review-message">{reviewMessage}</p>}
               <button
                 type="button"
                 onClick={confirmAll}
-                disabled={confirmingAll}
-                className="glass-button-primary flex min-h-12 w-full items-center justify-center gap-2 disabled:opacity-50"
+                disabled={confirmingAll || actingId !== null}
+                className="dump-review-confirm flex min-h-12 w-full items-center justify-center gap-2 disabled:opacity-50"
               >
                 {confirmingAll ? (
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                 ) : (
                   <Check className="h-4 w-4" aria-hidden="true" />
                 )}
-                Confirm all ({items.length})
+                Confirm all ({reviewItems.length})
               </button>
               <p className="mt-2 text-center text-xs text-[var(--theme-text-muted)]">
-                Nothing is saved until you confirm. Closing keeps them waiting.
+                Nothing is filed until you confirm. Closing keeps unconfirmed items waiting.
               </p>
             </div>
-          </div>
-        </div>
-      )}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
       </div>
     </section>
   );
