@@ -9,15 +9,17 @@ const at = (needle) => {
   return index;
 };
 
-test('Wealth opens with Money available, Safe to spend and Saved', () => {
-  // Arctic v2 reference composition: spendable balance panel (available,
-  // safe-to-spend, saved separately) before the weekly record.
-  assert.ok(at('Spendable balance') < at('Safe to spend'));
-  assert.ok(at('Safe to spend') < at('Saved separately'));
-  assert.match(page, /summary\.availableBalance/);
-  assert.match(page, /summary\.safeToSpend/);
-  assert.match(page, /summary\.savedBalance/);
-  assert.ok(at('aria-label="Spendable balance"') < at('>The weekly record</h2>'));
+test('Wealth opens with Available balance, Safe to spend and Saved separately', () => {
+  // Match the approved HTML and verify the actual amount attached to each label.
+  const panel = page.slice(at('aria-label="Available balance"'), at('>Money moved</h2>'));
+  const available = panel.indexOf('>Available balance</p>');
+  const safe = panel.indexOf('>Safe to spend</span>');
+  const saved = panel.indexOf('>Saved separately</span>');
+  assert.ok(available >= 0 && available < safe && safe < saved);
+  assert.match(panel.slice(available, safe), /<MoneyAmount amount=\{summary\.availableBalance\b/);
+  assert.match(panel.slice(safe, saved), /money\(summary\.safeToSpend\b/);
+  assert.match(panel.slice(saved), /money\(summary\.savedBalance\b/);
+  assert.ok(at('aria-label="Available balance"') < at('>The weekly record</h2>'));
 });
 
 test('quick actions preset the existing entry writer', () => {
