@@ -33,6 +33,8 @@ export interface DumpProposal {
   confidence: number;
   confidenceLabel: ConfidenceLabel;
   needsReview: boolean;
+  /** One clear question when CrysTrack must ask instead of defaulting. */
+  question: string | null;
   reasons: string[];
   /** Recurrence (daily habit, weekly task, monthly bill…); null when none stated. */
   frequency: DumpFrequency | null;
@@ -46,6 +48,27 @@ export interface DumpProposal {
   direction: 'income' | 'expense' | null;
   /** Canonical Wealth category (Food/Transport/…) for bill/budget/expected. */
   wealthCategory: string | null;
+  /** Venue named in the dump (RM 257, DLI hall…); null when not stated. */
+  venue: string | null;
+  /** Duration in hours when stated ("read 4h"); never read as money. */
+  durationHours: number | null;
+}
+
+/** One user correction: what CrysTrack proposed vs what Emmanuel filed.
+ * Stored per-user (dump_corrections) and fed back into sortDump so a
+ * similar-fashion dump adapts immediately, before any retraining. */
+export interface DumpCorrection {
+  rawSegment: string;
+  proposedType: DumpItemType;
+  correctedType: DumpItemType;
+  proposed?: Record<string, unknown> | null;
+  corrected?: {
+    title?: string | null; amount?: number | null; category?: string | null;
+    courseCode?: string | null; frequency?: DumpFrequency | null; weekday?: number | null;
+    counterparty?: string | null; debtKind?: 'liability' | 'receivable' | null;
+    direction?: 'income' | 'expense' | null; wealthCategory?: string | null;
+  } | null;
+  createdAt?: string | null;
 }
 
 export function confidenceLabel(confidence: number): ConfidenceLabel {
@@ -65,7 +88,7 @@ const TASK = /\b(save|download|upload|read|study|revise|practice|call|remind|fin
 const SAVINGS = /\b(put aside|kept aside|set aside|invested|deposited|contributed|ajo|esusu|thrift|savings)\b|\b(saved|save|putting)\b[^.]*?(?:\d|hundred|aside|away|up for|towards?|for)/i;
 const WITHDREW_SAVINGS = /\b(withdrew|withdraw|took\b[^.]*\bfrom (?:my )?savings|from my savings)\b/i;
 const PAID_BACK = /\bpaid back\b/i;
-const NOTE_SLANG = /\b(sapa|broke|aza|billing)\b/i;
+const NOTE_SLANG = /\b(sapa|broke|aza|billing)\b|\bno get money\b|\blecturer no show\b|\bclass (?:was )?cancelled\b|\bno hold\b|\blight no dey\b|\bwater no dey\b/i;
 // Wealth planning types (2026-12-13 sprint). Bill = recurring/future
 // obligation (paid already = expense). Budget = a limit, not spending.
 // Expected = money that has not landed/left yet. Debt = an open balance
@@ -73,19 +96,35 @@ const NOTE_SLANG = /\b(sapa|broke|aza|billing)\b/i;
 const BUDGET = /\b(budget|spending limit|limit (?:my|the|on|\w+ spending)|cap (?:my|the|\w+ at)|don'?t (?:want to )?spend more than|no spend pass)\b/i;
 const BILL_WORD = /\b(bill|subscription|rent|renew(?:s|al)?|nepa|electricity|internet|wifi|hostel fees?|school fees?)\b/i;
 const BILL_FUTURE = /\b(every|per|monthly|weekly|yearly|annually|quarterly|due|renew|next|will|coming|pay)\b/i;
-const EXPECTED = /\b(expecting|expected|will (?:send|receive|get|pay|land|come|drop|credit)|coming (?:in|next|end|on)|money (?:is )?coming|allowance (?:is )?coming|salary (?:is )?coming|end of (?:the )?month|month ?end|suppose (?:to )?(?:send|pay|receive|land))\b/i;
+const EXPECTED = /\b(expecting|expected|will (?:send|receive|get|pay|land|come|drop|credit)|coming (?:in|next|end|on)|money (?:is )?coming|allowance (?:is )?coming|salary (?:is )?coming|end of (?:the )?month|month ?end|suppose (?:to )?(?:send|pay|receive|land)|dey come|go (?:land|enter|send|drop)|fit (?:land|enter))\b/i;
 const EXPECTED_DONE = /\b(received|credited|landed|don enter|don land|already (?:sent|paid|received))\b/i;
-const DEBT_OWE = /\b(i owe|owe (?:my|him|her|them|\d)|^owe\b|borrowed|borrow|loan from|took a loan)\b/i;
+const DEBT_OWE = /\b(i owe|owe (?:my|him|her|them|\d)|^owe\b|borrowed|borrow|loan from|took a loan)\b|\bgave me\b[^.]*\bpay (?:him|her|them) back\b|\bcollected\b[^.]*\bfrom\b[^.]*\b(?:pay (?:(?:him|her|them) )?back|repay|return it)\b/i;
+// Bare money-in from a person is genuinely ambiguous (Emmanuel's decision
+// 2026-12-16): "I collected 3k from Faith" must ALWAYS ask — never default
+// to debt or income — unless context settles it (pay back = debt; gift /
+// allowance / repayment to him = income) or a prior personal correction
+// for a similar-fashion dump already settled the pattern.
+const MONEY_IN_FROM_PERSON = /\bcollect(?:ed|s|ing)?\b[^.]*\bfrom\b|\b(?:gave|give) me\b/i;
+const MONEY_IN_SETTLED = /\b(borrow\w*|loan|owe\w*|pay (?:(?:him|her|them) )?back|repay|return it|gift|allowance|salary|refund\w*|repaid me|paid me back|my money back|collected back|back from)\b/i;
+const REPAYMENT_TO_ME = /\b(repaid me|paid me back|returned my|don return my|collected (?:my )?[^.]*\bback from)\b/i;
 const DEBT_OWED = /\b(owes me|lent|lend|loaned|loan to)\b/i;
 const UNCERTAIN = /\b(maybe|might|not sure|impromptu|anytime|unknown|probably|i think|dem say|they said)\b/i;
 // A stated intention repeated daily/weekly is a habit goal, not a one-off
 // task: "I want to workout daily" -> Goal "Workout", frequency daily.
 const HABIT_INTENT = /\b(i (?:want|need|aim|plan) to|aim to|goal|target|plan to)\b/i;
 const HABIT_VERB_DAILY = /\b(work ?out|exercise|pray|meditate|run|jog|read|study|revise|practice|train)\b[^.]*\b(daily|every ?day|each day|every morning|every night|every evening)\b/i;
+// Emmanuel's decision 2026-12-16: "read MTH 101 every Monday" is an
+// every-Monday recurring TASK, not a goal. A named-weekday schedule is a
+// task; a stated daily habit intention ("I want to workout daily") stays
+// a goal. Explicit goal/aim wording still wins.
+const EXPLICIT_GOAL = /\b(goal|target|aim to|my aim)\b/i;
+const STUDY_VERB = /\b(read|study|revise|practice)\b/i;
+const RECURRING_TASK_VERB = /\b(read|study|revise|practice|attend|call|train|exercise|work ?out|run|jog|pray|meditate|write|prepare|check|learn|go to)\b/i;
+const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const NOTE_PREFIX = /^\s*(?:please\s+)?(?:note\b|remember that\b)/i;
 // Money context gates shorthand. The h suffix is ALWAYS duration
 // ("4h" = 4 hours, never money); only the hundred word means money.
-const MONEY_CONTEXT = /\b(spent|spend|paid|pay|bought|cost|fare|cab|taxi|keke|okada|bus|uber|bolt|transport|printed|printing|photocopy|recharge|airtime|data|food|lunch|sent|received|allowance|salary|saved|borrowed|lent|repaid|refunded|withdrew|ajo|esusu|about|around|roughly|for|bill|budget|owe|owes|expecting|expected|limit|cap|rent|subscription|fees)\b/i;
+const MONEY_CONTEXT = /\b(spent|spend|paid|pay|bought|cost|fare|cab|taxi|keke|okada|bus|uber|bolt|transport|printed|printing|photocopy|recharge|airtime|data|food|lunch|sent|received|allowance|salary|saved|borrowed|lent|repaid|refunded|withdrew|ajo|esusu|about|around|roughly|for|bill|budget|owe|owes|expecting|expected|limit|cap|rent|subscription|fees|handout|manual|money)\b/i;
 
 const CATEGORIES: Array<[RegExp, string]> = [
   [/\b(saved|save|put aside|kept aside|set aside|invested|deposited|contributed|ajo|esusu|thrift|savings)\b/i, 'savings'],
@@ -114,10 +153,24 @@ export function splitDump(text: string): string[] {
       /([\w-])\.(com|ng|org|net|edu|gov|io|pdf|docx?|xlsx?|pptx?|jpe?g|png|html?)\b/gi,
       `$1${DOT}$2`,
     );
-  return protectedText
+  const parts = protectedText
     .split(/\n|;|,(?!\d)|\.+(?=\s|$)/)
     .map((s) => s.split(DOT).join('.').trim())
     .filter((s) => s.length > 1);
+  // Fragments that only complete the previous item must not become their
+  // own cards: "borrowed transport money, 4 hundred" (amount fragment),
+  // "Tunde gave me 5k, I will pay him back" (repayment clause),
+  // "test might be impromptu, date not sure" (certainty clause).
+  const merged: string[] = [];
+  for (const part of parts) {
+    const completesPrevious =
+      /^(?:\d+(?:\.\d+)?\s*(?:k|hundred|naira|dollars?|pounds?|euros?)?|about\s+\d[\d,]*|for\s+\d+(?:\.\d+)?h)$/i.test(part)
+      || /^(?:i\s+)?(?:will\s+)?(?:pay\s+(?:him|her|them)\s+back|repay|return\s+it)\b/i.test(part)
+      || /^(?:date\s+)?(?:not sure|unknown|impromptu|tentative)\b/i.test(part);
+    if (completesPrevious && merged.length) merged[merged.length - 1] += `, ${part}`;
+    else merged.push(part);
+  }
+  return merged;
 }
 
 export interface MoneyHit {
@@ -277,13 +330,16 @@ export function extractDate(
 // --- Trained ML classifier (Naive Bayes, ~/workspace/crystrack-ml/train.py,
 // 33 rounds, savings family added). Rules keep exact extraction
 // (amounts/dates/courses); ML decides type when rules are unsure.
-const ML = modelData as unknown as {
+export interface DumpModelWeights {
   classes: DumpItemType[]; alpha: number; classCount: Record<string, number>;
   total: Record<string, number>; vocabSize: number;
   features: Record<string, Record<string, number>>;
-};
+}
+const ML = modelData as unknown as DumpModelWeights;
+export interface SortDumpOptions { model?: DumpModelWeights }
 function mlFeatures(segment: string): string[] {
   let s = segment.toLowerCase();
+  s = s.replace(/\bgave me\b/g, ' borrowed ').replace(/\bpay (?:him|her|them) back\b/g, ' paidback ');
   s = s.replace(/[₦$£€]\s*[\d,]+(?:\.\d+)?\s*k?\b/g, ' AMOUNT ');
   s = s.replace(/\b\d+(?:\.\d+)?k\b/g, ' AMOUNT ');
   s = s.replace(/\b[1-9]-[0-9]\b/g, ' AMOUNT ');
@@ -303,7 +359,8 @@ function mlFeatures(segment: string): string[] {
   }
   return feats;
 }
-export function mlClassify(segment: string): { type: DumpItemType; confidence: number } {
+export function mlClassify(segment: string, model: DumpModelWeights = ML): { type: DumpItemType; confidence: number } {
+  const ML = model;
   const feats = mlFeatures(segment);
   const N = Object.values(ML.classCount).reduce((a, b) => a + b, 0);
   const scores: Record<string, number> = {};
@@ -475,7 +532,7 @@ export function extractWealthCategory(segment: string): string {
   return WEALTH_CATEGORIES.find(([re]) => re.test(segment))?.[1] ?? 'Other';
 }
 
-const PERSON_STOP = new Set(['the','a','an','my','me','him','her','them','money','amount','today','tomorrow','next','week','month','for','from','to','back','about','around','roughly','some','cash','loan','debt']);
+const PERSON_STOP = new Set(['the','a','an','my','me','him','her','them','money','amount','today','tomorrow','yesterday','last','night','morning','evening','next','week','month','for','from','to','back','about','around','roughly','some','cash','loan','debt','guy','person','someone']);
 export function extractCounterparty(segment: string): string | null {
   const patterns = [
     /\b([A-Za-z]+(?: [A-Za-z]+)?) owes me\b/i,
@@ -483,6 +540,8 @@ export function extractCounterparty(segment: string): string | null {
     /\bborrow(?:ed)?\b[^.]*?\bfrom (?:my )?([A-Za-z]+(?: [A-Za-z]+)?)/i,
     /\b(?:lent|lend|loaned) (?:my )?([A-Za-z]+(?: [A-Za-z]+)?)/i,
     /\bloan (?:from|to) (?:my )?([A-Za-z]+(?: [A-Za-z]+)?)/i,
+    /\b([A-Za-z]+(?: [A-Za-z]+)?) gave me\b/i,
+    /\bcollected\b[^.]*?\bfrom (?:my )?([A-Za-z]+(?: [A-Za-z]+)?)/i,
   ];
   for (const re of patterns) {
     const m = segment.match(re);
@@ -493,7 +552,85 @@ export function extractCounterparty(segment: string): string | null {
   return null;
 }
 
-export function classifySegment(segment: string, now: Date = new Date()): DumpProposal {
+
+export function extractVenue(segment: string): string | null {
+  const m = segment.match(/\b(RM|Room|LAB|Lab|ELT|LT|DLI)\s*([A-Za-z0-9][A-Za-z0-9/& ]{0,18}?)(?=\s+(?:tomorrow|today|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday|at|by|before)\b|\s*$)/i)
+    || segment.match(/\b(DLI\s+A1\/A2\/B\s+Hall)\b/i);
+  if (!m) return null;
+  const venue = (m[2] ? `${m[1].toUpperCase()} ${m[2]}` : m[1]).replace(/\s+/g, ' ').trim();
+  return venue.length >= 3 ? venue : null;
+}
+
+export function extractDurationHours(segment: string): number | null {
+  const m = segment.match(/\b(\d+(?:\.\d+)?)\s*h\b(?!undred)/i)
+    || segment.match(/\bfor\s+(\d+(?:\.\d+)?)\s*hours?\b/i);
+  return m ? Number(m[1]) : null;
+}
+
+// --- Personal correction memory -------------------------------------------
+// A correction teaches the pattern, not the exact sentence: entities
+// (amount/course/date/duration) are normalised away and wording is
+// synonym-folded, so "borrowed 2000 from Tunde" -> Debt also adapts
+// "I collected 3k from Faith" and "Faith gave me 5k, I will pay her back".
+const SYNONYMS: Record<string, string> = {
+  collected: 'borrowed', collect: 'borrowed', gave: 'lent-to-me', borrow: 'borrowed',
+  lend: 'lent', loaned: 'lent', repaid: 'paidback', repay: 'paidback',
+  saved: 'savings', save: 'savings', printed: 'printing', print: 'printing',
+  bought: 'spent', buy: 'spent', paid: 'spent', pay: 'spent',
+  received: 'income', sent: 'income', credited: 'income',
+  test: 'assessment', exam: 'assessment', quiz: 'assessment', ca: 'assessment',
+  read: 'study', revise: 'study', study: 'study',
+};
+const STOP = new Set(['i','me','my','the','a','an','to','for','from','of','on','in','at','it','is','was','will','go','don','na','o','abeg','please','today','tomorrow','yesterday','last','night','morning','evening','tonight','yesterday','this','that','with','and','him','her','them','he','she','they','we','you','your']);
+function patternTokens(segment: string): Set<string> {
+  let s = segment.toLowerCase();
+  s = s.replace(/\bgave me\b/g, ' borrowed ').replace(/\bpay (?:him|her|them) back\b/g, ' paidback ');
+  s = s.replace(/[₦$£€]\s*[\d,]+(?:\.\d+)?\s*k?\b/g, ' AMOUNT ');
+  s = s.replace(/\b\d+(?:\.\d+)?k\b/g, ' AMOUNT ');
+  s = s.replace(/\b\d+(?:\.\d+)?\s*hundred\b/g, ' AMOUNT ');
+  s = s.replace(/\b[\d,]{3,}\b/g, ' AMOUNT ');
+  s = s.replace(/\b[a-z]{2,4}[\s-]?\d{3}\b/g, ' COURSE ');
+  s = s.replace(/\b\d+(?:\.\d+)?h\b/g, ' DURATION ');
+  s = s.replace(/\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|next week|this week|next month)\b/g, ' DAY ');
+  const toks = (s.match(/[a-z']+|AMOUNT|COURSE|DURATION|DAY/g) ?? [])
+    .map((t) => SYNONYMS[t] ?? t)
+    .filter((t) => !STOP.has(t));
+  return new Set(toks);
+}
+function semanticFamilies(segment: string): Set<string> {
+  const s = segment.toLowerCase(); const f = new Set<string>();
+  if (/\b(borrow\w*|owe\w*|collected|gave me)\b/.test(s) && !/\b(repaid|paid back)\b/.test(s)) f.add('debt-in');
+  if (/\b(lent|lend|owes me|loaned)\b/.test(s)) f.add('debt-out');
+  if (/\b(repaid|paid back|pay (?:him|her|them) back)\b/.test(s)) f.add('repayment');
+  if (/\b(refund|paid me back|returned the)\b/.test(s)) f.add('refund-in');
+  if (SAVINGS.test(s)) f.add('savings');
+  if (BILL_WORD.test(s)) f.add(/\b(paid|spent)\b/.test(s) ? 'bill-paid' : 'bill-future');
+  if (EXPECTED.test(s)) f.add('expected');
+  if (BUDGET.test(s)) f.add('budget');
+  if (/\b(assignment|homework|test|exam|quiz|practical|ca)\b/.test(s)) f.add('assessment');
+  if (/\b(printed|printing|photocopy|handout)\b/.test(s)) f.add('printing');
+  if (/\b(transport|fare|keke|okada|cab|bus|bolt|uber)\b/.test(s)) f.add('transport');
+  if (/\b(data|airtime|recharge)\b/.test(s)) f.add('data');
+  if (/\b(work ?out|exercise|pray|meditate|run|jog)\b/.test(s)) f.add('habit');
+  if (/\b(read|study|revise|practice)\b/.test(s)) f.add('study');
+  return f;
+}
+export function correctionSimilarity(segment: string, correction: DumpCorrection): number {
+  const a = patternTokens(segment), b = patternTokens(correction.rawSegment);
+  const inter = [...a].filter((t) => b.has(t)).length;
+  const union = new Set([...a, ...b]).size || 1;
+  const jaccard = inter / union;
+  const fa = semanticFamilies(segment), fb = semanticFamilies(correction.rawSegment);
+  const famShared = [...fa].filter((t) => fb.has(t)).length;
+  const famScore = fa.size && fb.size ? famShared / Math.sqrt(fa.size * fb.size) : 0;
+  const entity = (t: Set<string>) => ['AMOUNT', 'COURSE', 'DURATION', 'DAY'].filter((e) => t.has(e));
+  const ea = entity(a), eb = entity(b);
+  const entScore = ea.length || eb.length
+    ? ea.filter((e) => eb.includes(e)).length / Math.max(ea.length, eb.length, 1) : 0.5;
+  return Math.round((0.5 * jaccard + 0.35 * famScore + 0.15 * entScore) * 1000) / 1000;
+}
+
+export function classifySegment(segment: string, now: Date = new Date(), corrections: DumpCorrection[] = [], options: SortDumpOptions = {}): DumpProposal {
   const reasons: string[] = [];
   const money = extractMoney(segment);
   const amount = money?.amount ?? null;
@@ -507,9 +644,21 @@ export function classifySegment(segment: string, now: Date = new Date()): DumpPr
   const dateReason = weekday != null
     ? 'repeats on a named weekday — no one-off date invented'
     : extracted.reason;
+  // Named-weekday schedule = recurring task ("read MTH 101 every Monday",
+  // "practice piano every Saturday"). Course study on a named weekday is a
+  // task even with "I want/need to"; other activities need bare schedule
+  // wording, so "I want to workout every Monday" stays a habit goal.
+  const courseStudy = Boolean(courseCode) && STUDY_VERB.test(segment);
+  const recurringTask = amount == null
+    && frequency === 'weekly'
+    && RECURRING_TASK_VERB.test(segment)
+    && !EXPLICIT_GOAL.test(segment)
+    && (weekday != null
+      ? (!HABIT_INTENT.test(segment) || courseStudy)
+      : courseStudy && !HABIT_INTENT.test(segment));
   // Repeated intention (daily/weekly) with no money attached is a habit
   // goal; one-off errand verbs stay tasks even when repeated.
-  const habitGoal = amount == null
+  const habitGoal = !recurringTask && amount == null
     && (frequency === 'daily' || frequency === 'weekly')
     && (HABIT_INTENT.test(segment) || HABIT_VERB_DAILY.test(segment))
     && !/\b(buy|pay|spend|send|call|submit|download|finish|assignment|homework|test|exam)\b/i.test(segment);
@@ -524,7 +673,7 @@ export function classifySegment(segment: string, now: Date = new Date()): DumpPr
   if (!date && weekday == null) reasons.push('no date stated — kept tentative, not invented');
   const counterparty = extractCounterparty(segment);
   const debtKind: DumpProposal['debtKind'] = DEBT_OWED.test(segment) ? 'receivable' : DEBT_OWE.test(segment) ? 'liability' : null;
-  const direction: DumpProposal['direction'] = /\b(will pay|expecting to pay|fees? (?:is )?coming|pay .{0,30}(?:next|end of)|spend)\b/i.test(segment) ? 'expense' : 'income';
+  const direction: DumpProposal['direction'] = /\b(will pay|expecting to pay|fees? (?:is )?coming|pay .{0,30}(?:next|end of)|spend)\b|\b(?:school )?fees?\b[^.]*\b(?:dey come|coming|next month|due)\b/i.test(segment) ? 'expense' : 'income';
   const wealthCategory = extractWealthCategory(segment);
   if (frequency) reasons.push(`repeats: ${frequency}`);
   let type: DumpItemType = 'note';
@@ -546,7 +695,7 @@ export function classifySegment(segment: string, now: Date = new Date()): DumpPr
   } else if (BILL_WORD.test(segment) && (frequency != null || BILL_FUTURE.test(segment)) && !(EXPECTED.test(segment) && !frequency) && !/\b(paid|spent|bought)\b/i.test(segment)) {
     type = 'bill'; confidence = amount != null ? 0.9 : 0.65;
     reasons.push(`recurring bill (${wealthCategory}${frequency ? `, ${frequency}` : ''}) — counts against safe-to-spend when due`);
-  } else if (EXPECTED.test(segment) && !EXPECTED_DONE.test(segment) && (amount != null || /\b(money|allowance|salary|payment|transfer|alert|fees|send|pay)\b/i.test(segment))) {
+  } else if (!debtKind && EXPECTED.test(segment) && !EXPECTED_DONE.test(segment) && (amount != null || /\b(money|allowance|salary|payment|transfer|alert|fees|send|pay)\b/i.test(segment))) {
     type = 'expected'; confidence = amount != null ? 0.85 : 0.6;
     reasons.push(direction === 'income' ? 'money expected in — not landed yet' : 'money expected out — not paid yet');
   } else if (debtKind && !/\b(repaid|repay|paid back)\b/i.test(segment)) {
@@ -555,10 +704,10 @@ export function classifySegment(segment: string, now: Date = new Date()): DumpPr
       ? `you owe${counterparty ? ` ${counterparty}` : ' someone'} — tracked as a debt to repay`
       : `${counterparty ?? 'Someone'} owes you — tracked as money to collect`);
     if (!counterparty) reasons.push('who is it with? add the name on the card');
-  } else if (/\b(repaid|repay|debt repayment)\b/i.test(segment)) {
+  } else if (/\b(repaid|repay|debt repayment)\b/i.test(segment) && !REPAYMENT_TO_ME.test(segment)) {
     type = 'expense'; confidence = amount != null ? 0.9 : 0.7;
     reasons.push('repaid a debt — money out');
-  } else if (WITHDREW_SAVINGS.test(segment) || /\b(refunded|refund|paid me back|returned the|don return my)\b/i.test(segment)) {
+  } else if (WITHDREW_SAVINGS.test(segment) || REPAYMENT_TO_ME.test(segment) || /\b(refunded|refund|returned the)\b/i.test(segment)) {
     type = 'income'; confidence = amount != null ? 0.9 : 0.7;
     reasons.push(WITHDREW_SAVINGS.test(segment) ? 'withdrew from savings — money back in hand'
       : /refund/i.test(segment) ? 'refund — money returned to you'
@@ -573,6 +722,11 @@ export function classifySegment(segment: string, now: Date = new Date()): DumpPr
     reasons.push(amount != null ? 'spending wording with amount' : 'spending wording, no amount found — add it when confirming');
   } else if (ASSIGNMENT.test(segment)) {
     type = 'assignment'; confidence = courseCode || date ? 0.85 : 0.65; reasons.push('school deadline wording');
+  } else if (recurringTask) {
+    type = 'task'; confidence = 0.9;
+    reasons.push(weekday != null
+      ? `recurring ${WEEKDAY_NAMES[weekday]} task — schedule kept, not a goal`
+      : 'recurring weekly task — schedule kept, not a goal');
   } else if (habitGoal) {
     type = 'goal'; confidence = 0.85;
     reasons.push(`${frequency} habit you want — filed as a goal, frequency kept`);
@@ -592,14 +746,15 @@ export function classifySegment(segment: string, now: Date = new Date()): DumpPr
     : SAVINGS.test(low) && !WITHDREW_SAVINGS.test(low) ? 'goal'
     : BUDGET.test(low) && amount != null ? 'budget'
     : BILL_WORD.test(low) && (frequency != null || BILL_FUTURE.test(low)) && !(EXPECTED.test(low) && !frequency) && !/\b(paid|spent|bought)\b/.test(low) ? 'bill'
-    : EXPECTED.test(low) && !EXPECTED_DONE.test(low) && (amount != null || /\b(money|allowance|salary|payment|transfer|alert|fees|send|pay)\b/.test(low)) ? 'expected'
+    : !debtKind && EXPECTED.test(low) && !EXPECTED_DONE.test(low) && (amount != null || /\b(money|allowance|salary|payment|transfer|alert|fees|send|pay)\b/.test(low)) ? 'expected'
     : debtKind && !/\b(repaid|repay|paid back)\b/.test(low) ? 'debt'
-    : /\b(repaid|repay|debt repayment)\b/.test(low) ? 'expense'
-    : WITHDREW_SAVINGS.test(low) || /\b(refunded|refund|paid me back|returned the|don return my)\b/.test(low) ? 'income'
+    : /\b(repaid|repay|debt repayment)\b/.test(low) && !REPAYMENT_TO_ME.test(low) ? 'expense'
+    : WITHDREW_SAVINGS.test(low) || REPAYMENT_TO_ME.test(low) || /\b(refunded|refund|returned the)\b/.test(low) ? 'income'
     : PAID_BACK.test(low) ? 'expense'
     : /\b(credit alert|alert don enter|cashed out|cash out|allowance|salary|credited)\b/.test(low) ? 'income'
-    : /\b(assignment|homework|exam|quiz|practical|ca test)\b/.test(low) ? 'assignment'
-    : /\b(sapa|aza|billing)\b/.test(low) && !/\b(sent|received|paid|spent)\b/.test(low) ? 'note'
+    : /\b(assignment|homework|exam|quiz|practical|ca test)\b/.test(low) || (courseCode && /\bca\b/.test(low)) ? 'assignment'
+    : NOTE_SLANG.test(low) && amount == null && !/\b(sent|received|paid|spent)\b/.test(low) ? 'note'
+    : recurringTask ? 'task'
     : habitGoal ? 'goal'
     : /\b(goal|target|aim)\b/.test(low) ? 'goal'
     : null;
@@ -607,7 +762,7 @@ export function classifySegment(segment: string, now: Date = new Date()): DumpPr
     if (strong !== type) reasons.push(`strong signal: ${strong}`);
     type = strong; confidence = Math.max(confidence, 0.85);
   } else if (confidence < 0.8) {
-    const ml = mlClassify(segment);
+    const ml = mlClassify(segment, options.model);
     if (ml.confidence >= 0.55) {
       reasons.push(`trained sorter: ${ml.type} (${confidenceLabel(ml.confidence).toLowerCase()})`);
       type = ml.type;
@@ -623,12 +778,90 @@ export function classifySegment(segment: string, now: Date = new Date()): DumpPr
   if (UNCERTAIN.test(segment)) { confidence -= 0.1; reasons.push('uncertain wording'); }
   confidence = Math.max(0.1, Math.min(0.95, Math.round(confidence * 100) / 100));
 
+  const venue = extractVenue(segment);
+  const durationHours = extractDurationHours(segment);
+  if (venue) reasons.push(`venue: ${venue}`);
+  if (durationHours != null) reasons.push(`duration: ${durationHours}h`);
+
+  // Personal correction memory: the user's corrected filing wins over the
+  // first suggestion for similar-fashion dumps. Amount/date/course always
+  // come from THIS dump, never copied from the old one.
+  let finalType = type;
+  let finalCategory = category;
+  let finalWealthCategory = ['bill', 'budget', 'expected'].includes(type) ? wealthCategory : null;
+  let finalDebtKind = type === 'debt' ? debtKind : null;
+  let finalDirection = type === 'expected' ? direction : null;
+  let finalFrequency = frequency;
+  let finalCounterparty = type === 'debt' ? counterparty : null;
+  let correctionSettled = false;
+  let correctionConflict = false;
+  if (corrections.length) {
+    const scored = corrections
+      .map((c) => ({ c, score: correctionSimilarity(segment, c) }))
+      .filter((x) => x.score >= 0.45)
+      .sort((a, b) => b.score - a.score);
+    const best = scored[0];
+    const conflict = scored.find((x) => x.c.correctedType !== best?.c.correctedType && x.score >= (best?.score ?? 0) - 0.08);
+    if (best && conflict) {
+      // Conflicting corrections ASK, never guess: the question blocks
+      // filing until he chooses, and that choice becomes the newest lesson.
+      correctionConflict = true;
+      confidence = Math.min(confidence, 0.5);
+      reasons.unshift('your past corrections point two ways here — check me');
+    } else if (best) {
+      const c = best.c;
+      correctionSettled = ['debt', 'income'].includes(c.correctedType);
+      const savingsGuard = category === 'savings' && c.correctedType === 'expense';
+      if (!savingsGuard && c.correctedType !== type) {
+        reasons.unshift(`Learned from your correction — similar to "${c.rawSegment}" which you filed as ${c.correctedType}, not ${c.proposedType}`);
+        finalType = c.correctedType;
+        confidence = Math.max(confidence, Math.min(0.92, 0.55 + best.score * 0.45));
+      } else if (savingsGuard) {
+        reasons.push('savings is never filed as spending — check me if this was not savings');
+        confidence = Math.min(confidence, 0.65);
+      } else {
+        reasons.unshift(`Learned from your correction — matches how you filed "${c.rawSegment}" before`);
+        confidence = Math.max(confidence, Math.min(0.92, 0.6 + best.score * 0.4));
+      }
+      if (c.corrected?.category) finalCategory = c.corrected.category;
+      if (c.corrected?.wealthCategory && ['bill', 'budget', 'expected'].includes(finalType)) finalWealthCategory = c.corrected.wealthCategory;
+      if (finalType === 'debt') {
+        finalDebtKind = c.corrected?.debtKind ?? finalDebtKind ?? 'liability';
+        finalCounterparty = counterparty
+          ?? (c.corrected?.counterparty && segment.toLowerCase().includes(c.corrected.counterparty.toLowerCase())
+            ? c.corrected.counterparty : null);
+        if (!finalCounterparty) confidence = Math.min(confidence, 0.7);
+      }
+      if (finalType === 'expected') finalDirection = c.corrected?.direction ?? finalDirection ?? 'income';
+      if (c.corrected?.frequency && !finalFrequency) finalFrequency = c.corrected.frequency;
+    }
+  }
+  // Always ask on bare money-in from a person: no debt/income default.
+  // The provisional type is only a card placeholder; the question blocks
+  // filing until Emmanuel chooses (see dump-box), and that choice is
+  // recorded as a correction so similar-fashion dumps settle next time.
+  const ambiguousMoneyIn = amount != null
+    && MONEY_IN_FROM_PERSON.test(segment)
+    && !MONEY_IN_SETTLED.test(segment)
+    && !correctionSettled;
+  let question: string | null = null;
+  if (correctionConflict) {
+    confidence = Math.min(confidence, 0.5);
+    question = 'Your past corrections point two ways for dumps like this. Choose the type before confirming.';
+  } else if (ambiguousMoneyIn) {
+    confidence = Math.min(confidence, 0.5);
+    question = `Is this a debt you must repay${counterparty ? ` to ${counterparty}` : ''}, income/gift, or repayment to you? Choose the type before confirming.`;
+    reasons.push('collected from someone could be a loan, gift or repayment — asking, not defaulting');
+  }
+  confidence = Math.max(0.1, Math.min(0.95, Math.round(confidence * 100) / 100));
+  type = finalType;
+
   const title = cleanDumpTitle(segment, {
-    type,
+    type: finalType,
     amount,
     courseCode,
-    category,
-    wealthCategory: ['bill', 'budget', 'expected'].includes(type) ? wealthCategory : null,
+    category: finalCategory,
+    wealthCategory: finalWealthCategory,
   });
   if (title.toLowerCase() !== segment.replace(/\s+/g, ' ').trim().toLowerCase()) {
     reasons.push(`clean title: "${title}" (your words kept as the raw dump)`);
@@ -640,23 +873,26 @@ export function classifySegment(segment: string, now: Date = new Date()): DumpPr
     amount,
     currency: money?.currency ?? null,
     amountApproximate: money?.approximate ?? false,
-    category,
+    category: finalCategory,
     courseCode,
     date,
     dateCertainty: certainty,
     confidence,
     confidenceLabel: confidenceLabel(confidence),
-    needsReview: confidence < 0.8,
+    needsReview: confidence < 0.8 || question != null,
+    question,
     reasons,
-    frequency,
+    frequency: finalFrequency,
     weekday,
-    counterparty: type === 'debt' ? counterparty : null,
-    debtKind: type === 'debt' ? debtKind : null,
-    direction: type === 'expected' ? direction : null,
-    wealthCategory: ['bill', 'budget', 'expected'].includes(type) ? wealthCategory : null,
+    counterparty: finalType === 'debt' ? finalCounterparty : ambiguousMoneyIn ? counterparty : null,
+    debtKind: finalType === 'debt' ? (finalDebtKind ?? (ambiguousMoneyIn ? 'liability' : null)) : ambiguousMoneyIn ? 'liability' : null,
+    direction: finalType === 'expected' ? finalDirection : null,
+    wealthCategory: finalWealthCategory,
+    venue,
+    durationHours,
   };
 }
 
-export function sortDump(text: string, now: Date = new Date()): DumpProposal[] {
-  return splitDump(text).map((segment) => classifySegment(segment, now));
+export function sortDump(text: string, now: Date = new Date(), corrections: DumpCorrection[] = [], options: SortDumpOptions = {}): DumpProposal[] {
+  return splitDump(text).map((segment) => classifySegment(segment, now, corrections, options));
 }

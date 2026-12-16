@@ -42,7 +42,8 @@ type Item = {
   extracted?: {
     confidenceLabel?: string; amountApproximate?: boolean; category?: string | null;
     frequency?: string | null; counterparty?: string | null; debtKind?: string | null;
-    direction?: string | null; wealthCategory?: string | null;
+    direction?: string | null; wealthCategory?: string | null; venue?: string | null; durationHours?: number | null;
+    question?: string | null;
   } | null;
   final_type?: string | null;
   created_record_type?: string | null;
@@ -172,9 +173,11 @@ export function DumpBox() {
   const [message, setMessage] = useState<string | null>(null);
   const [watchlist, setWatchlist] = useState<Item[]>([]);
   const [counterparties, setCounterparties] = useState<Record<string, string>>({});
+  const [fieldEdits, setFieldEdits] = useState<Record<string, { title?: string; amount?: string; eventDate?: string }>>({});
   const [history, setHistory] = useState<Array<{ id: string; raw_text: string; created_at: string; items: Item[] }> | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const learnedRef = useRef<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -229,21 +232,41 @@ export function DumpBox() {
 
   async function act(item: Item, action: 'confirm' | 'dismiss'): Promise<boolean> {
     const correctedType = edits[item.id];
+    // Always-ask cards (e.g. bare "collected 3k from Faith") cannot file
+    // on a default: Emmanuel must choose the type first.
+    if (action === 'confirm' && item.extracted?.question && !correctedType) {
+      setMessage(item.extracted.question);
+      return false;
+    }
     try {
       const counterparty = counterparties[item.id]?.trim();
+      const fe = fieldEdits[item.id] ?? {};
+      const amountEdit = fe.amount?.trim() ? Number(fe.amount.replace(/,/g, '')) : null;
       const data = await post(`/api/dumps/items/${item.id}/confirm`, {
         action,
-        ...(action === 'confirm' && correctedType && correctedType !== item.proposed_type
+        ...(action === 'confirm' && correctedType
+          && (correctedType !== item.proposed_type || item.extracted?.question)
           ? { correctedType }
           : {}),
         ...(action === 'confirm' && counterparty ? { counterparty } : {}),
+        ...(action === 'confirm' && fe.title?.trim() && fe.title.trim() !== item.title
+          ? { title: fe.title.trim() } : {}),
+        ...(action === 'confirm' && amountEdit != null && Number.isFinite(amountEdit) && amountEdit > 0
+          && amountEdit !== Number(item.amount ?? 0) ? { amount: amountEdit } : {}),
+        ...(action === 'confirm' && fe.eventDate && fe.eventDate !== item.event_date
+          ? { eventDate: fe.eventDate, dateCertainty: 'confirmed' } : {}),
       });
       setItems((prev) => {
         const next = prev.filter((i) => i.id !== item.id);
         if (next.length === 0) setSheetOpen(false);
         return next;
       });
-      if (data?.note) setMessage(data.note);
+      // Show the learning immediately: "Learned — similar dumps will come
+      // back as Debt." Filed-note follows when there is one.
+      if (data?.learned) {
+        learnedRef.current = data.learned;
+        setMessage(data.note ? `${data.learned} ${data.note}` : data.learned);
+      } else if (data?.note) setMessage(data.note);
       return true;
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'That did not save. Try again.');
@@ -253,6 +276,11 @@ export function DumpBox() {
 
   async function confirmAll() {
     if (confirmingAll || items.length === 0) return;
+    const unanswered = items.find((item) => item.extracted?.question && !edits[item.id]);
+    if (unanswered) {
+      setMessage(unanswered.extracted?.question ?? 'Choose a type for the highlighted card first.');
+      return;
+    }
     setConfirmingAll(true);
     let filed = 0;
     for (const item of [...items]) {
@@ -262,7 +290,11 @@ export function DumpBox() {
       if (!ok) break;
       filed += 1;
     }
-    if (filed > 0) setMessage(`Filed ${filed} item${filed === 1 ? '' : 's'} to their places.`);
+    if (filed > 0) {
+      const filedMsg = `Filed ${filed} item${filed === 1 ? '' : 's'} to their places.`;
+      setMessage(learnedRef.current ? `${learnedRef.current} ${filedMsg}` : filedMsg);
+      learnedRef.current = null;
+    }
     setConfirmingAll(false);
   }
 
@@ -397,7 +429,7 @@ export function DumpBox() {
                   Check before saving
                 </h2>
                 <p className="mt-0.5 text-xs text-[var(--theme-text-muted)]">
-                  {items.length} item{items.length === 1 ? '' : 's'} from your dump. Fix any type,
+                  {items.length} item{items.length === 1 ? '' : 's'} from your dump. Fix the type, title, amount or date,
                   then Confirm all — each one files to its place. Amber = Not sure, check me.
                 </p>
               </div>
@@ -446,11 +478,53 @@ export function DumpBox() {
                         {item.extracted?.frequency ? ` · ${item.extracted.frequency.replace('_', ' ')}` : ''}
                         {item.extracted?.wealthCategory ? ` · ${item.extracted.wealthCategory}` : ''}
                         {item.extracted?.counterparty ? ` · with ${item.extracted.counterparty}` : ''}
+                        {item.extracted?.venue ? ` · ${item.extracted.venue}` : ''}
+                        {item.extracted?.durationHours != null ? ` · ${item.extracted.durationHours}h` : ''}
                         {item.event_date
                           ? ` · ${item.event_date}${item.date_certainty !== 'confirmed' ? ' (tentative)' : ''}`
                           : ' · date not announced'}
                         {` · ${confidenceLabel(item)}`}
                       </p>
+                      {item.extracted?.question && (
+                        <p className="mt-1 rounded-lg bg-amber-300/15 px-2 py-1 text-xs font-semibold leading-snug text-amber-100">
+                          {item.extracted.question}
+                        </p>
+                      )}
+                      {item.reasons?.length > 0 && (
+                        <p className="mt-0.5 text-[11px] leading-snug text-white/55">
+                          {[...item.reasons]
+                            .sort((a, b) => Number(b.startsWith('Learned from your correction')) - Number(a.startsWith('Learned from your correction')))
+                            .slice(0, 3)
+                            .join(' · ')}
+                        </p>
+                      )}
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        <label className="sr-only" htmlFor={`dump-title-${item.id}`}>Correct title for {item.title}</label>
+                        <input
+                          id={`dump-title-${item.id}`}
+                          value={fieldEdits[item.id]?.title ?? item.title}
+                          onChange={(e) => setFieldEdits((prev) => ({ ...prev, [item.id]: { ...prev[item.id], title: e.target.value } }))}
+                          className="min-h-10 min-w-36 flex-1 rounded-lg border border-white/10 bg-black/30 px-2 text-xs text-white"
+                        />
+                        <label className="sr-only" htmlFor={`dump-amount-${item.id}`}>Correct amount for {item.title}</label>
+                        <input
+                          id={`dump-amount-${item.id}`}
+                          inputMode="decimal"
+                          value={fieldEdits[item.id]?.amount ?? (item.amount != null ? String(item.amount) : '')}
+                          onChange={(e) => setFieldEdits((prev) => ({ ...prev, [item.id]: { ...prev[item.id], amount: e.target.value } }))}
+                          placeholder="Amount"
+                          className="min-h-10 w-24 rounded-lg border border-white/10 bg-black/30 px-2 text-xs text-white placeholder:text-white/40"
+                        />
+                        <label className="sr-only" htmlFor={`dump-date-${item.id}`}>Correct date for {item.title}</label>
+                        <input
+                          id={`dump-date-${item.id}`}
+                          type="date"
+                          value={fieldEdits[item.id]?.eventDate ?? item.event_date ?? ''}
+                          onChange={(e) => setFieldEdits((prev) => ({ ...prev, [item.id]: { ...prev[item.id], eventDate: e.target.value } }))}
+                          className="min-h-10 rounded-lg border border-white/10 bg-black/30 px-2 text-xs text-white"
+                        />
+                      </div>
+                      <p className="mt-1 text-[11px] text-white/45">Fix anything wrong — CrysTrack learns from your correction.</p>
                       {notSure && (
                         <span className="mt-1 inline-block rounded-full bg-amber-300 px-2 py-0.5 text-[11px] font-bold text-amber-950">
                           Not sure — check me
@@ -478,12 +552,15 @@ export function DumpBox() {
                     </label>
                     <select
                       id={`dump-type-${item.id}`}
-                      value={edits[item.id] ?? item.proposed_type}
+                      value={edits[item.id] ?? (item.extracted?.question ? '' : item.proposed_type)}
                       onChange={(e) =>
                         setEdits((prev) => ({ ...prev, [item.id]: e.target.value }))
                       }
                       className="min-h-10 rounded-lg border border-white/10 bg-black/30 px-2 text-xs text-white"
                     >
+                      {item.extracted?.question && !edits[item.id] && (
+                        <option value="" disabled>Choose type</option>
+                      )}
                       {TYPES.map((t) => (
                         <option key={t} value={t}>
                           {TYPE_META[t].label}
@@ -493,8 +570,9 @@ export function DumpBox() {
                     <button
                       type="button"
                       onClick={() => act(item, 'confirm')}
+                      disabled={Boolean(item.extracted?.question && !edits[item.id])}
                       aria-label={`Confirm ${item.title}`}
-                      className="inline-flex min-h-10 items-center gap-1 rounded-lg bg-emerald-500/20 px-3 text-xs font-semibold text-emerald-100"
+                      className="inline-flex min-h-10 items-center gap-1 rounded-lg bg-emerald-500/20 px-3 text-xs font-semibold text-emerald-100 disabled:opacity-40"
                     >
                       <Check className="h-3.5 w-3.5" aria-hidden="true" /> Confirm
                     </button>

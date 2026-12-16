@@ -43,6 +43,10 @@ const CASES = [
   ['I aim to read 10 pages every day', 'goal', 'Read 10 Pages', { frequency: 'daily', amount: null }],
   ['I want to workout every Monday', 'goal', 'Workout', { frequency: 'weekly', weekday: 1, date: null }],
   ['I need to revise PHY 101 every week', 'goal', 'Revise PHY 101', { frequency: 'weekly', courseCode: 'PHY 101' }],
+  // Emmanuel 2026-12-16: named-weekday course reading is a recurring task.
+  ['read MTH 101 every Monday', 'task', 'Read MTH 101', { frequency: 'weekly', weekday: 1, date: null, courseCode: 'MTH 101' }],
+  ['study PHY 101 every Tuesday', 'task', 'Study PHY 101', { frequency: 'weekly', weekday: 2, date: null }],
+  ['practice piano every Saturday', 'task', 'Practice Piano', { frequency: 'weekly', weekday: 6, date: null }],
   ['my goal is to get first class', 'goal', 'Get First Class', {}],
   ['I want to reach 90 percent in PHY 101', 'goal', 'Reach 90 Percent in PHY 101', { courseCode: 'PHY 101', amount: null }],
   // Tasks: filler stripped, action kept, date kept as metadata.
@@ -140,4 +144,35 @@ test('dump box placeholder is simple, no dummy example text', () => {
   const box = fs.readFileSync('src/components/dump/dump-box.tsx', 'utf8');
   assert.match(box, /placeholder="Dump it here"/);
   assert.doesNotMatch(box, /placeholder="e\.g\./);
+});
+
+test('every-Monday course reading is a recurring task; daily workout stays a goal', () => {
+  const read = one('read MTH 101 every Monday');
+  assert.equal(read.type, 'task');
+  assert.equal(read.frequency, 'weekly');
+  assert.equal(read.weekday, 1);
+  assert.equal(read.date, null);
+  assert.ok(read.reasons.some((r) => r.includes('recurring Monday task')));
+  for (const text of [
+    'study PHY 101 every Tuesday',
+    'revise GST 111 every Friday',
+    'practice piano every Saturday',
+    'attend church every Sunday',
+    'read MTH 101 every week',
+  ]) {
+    const item = one(text);
+    assert.equal(item.type, 'task', text);
+    assert.equal(item.frequency, 'weekly', text);
+    assert.equal(item.date, null, text);
+  }
+  // Habit intentions and explicit goals are not demoted to tasks.
+  for (const text of [
+    'I want to workout daily',
+    'workout daily',
+    'I want to workout every Monday',
+    'I need to revise PHY 101 every week',
+    'my goal is to read MTH 101 every Monday',
+  ]) {
+    assert.equal(one(text).type, 'goal', text);
+  }
 });
