@@ -32,8 +32,15 @@ export function FrostCanvas({ pathname }: { pathname: string }) {
     let idleId = 0; let timerId = 0;
     const start = () => { if (!destroyed) void boot(); };
     const ric = (window as any).requestIdleCallback as undefined | ((cb: () => void, o: object) => number);
-    if (ric) idleId = ric(start, { timeout: window.innerWidth <= 760 ? 6000 : 2500 });
-    else timerId = window.setTimeout(start, window.innerWidth <= 760 ? 5000 : 1200) as unknown as number;
+    const scheduleStart = () => {
+      const compact = window.matchMedia('(max-width: 760px)').matches;
+      timerId = window.setTimeout(() => {
+        if (ric) idleId = ric(start, { timeout: 1500 });
+        else start();
+      }, compact ? 2500 : 750);
+    };
+    if (document.readyState === 'complete') scheduleStart();
+    else window.addEventListener('load', scheduleStart, { once: true });
     const boot = async () => {
       try {
         const THREE = await import('three');
@@ -162,7 +169,13 @@ export function FrostCanvas({ pathname }: { pathname: string }) {
         };
       } catch { /* CSS forest scene remains the fallback */ }
     };
-    return () => { destroyed = true; if (idleId) (window as any).cancelIdleCallback?.(idleId); clearTimeout(timerId); cleanup(); };
+    return () => {
+      destroyed = true;
+      window.removeEventListener('load', scheduleStart);
+      if (idleId) (window as any).cancelIdleCallback?.(idleId);
+      clearTimeout(timerId);
+      cleanup();
+    };
   }, []);
 
   return <canvas ref={ref} className="frost-canvas" aria-hidden="true" />;

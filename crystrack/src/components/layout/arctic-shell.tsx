@@ -12,7 +12,10 @@ import { useTheme } from './theme-provider';
 import { isRestrictedPreview } from '@/lib/preview/mode';
 import { ArcticIntro } from './arctic-intro';
 const FrostCanvas = dynamic(() => import('./frost-canvas').then(m => m.FrostCanvas), { ssr: false });
-const DumpBox = dynamic(() => import('@/components/dump/dump-box').then(m => m.DumpBox), { ssr: false });
+const DumpBox = dynamic(() => import('@/components/dump/dump-box').then(m => m.DumpBox), {
+  ssr: false,
+  loading: () => <div className="dump-command-wrap" aria-hidden="true"><div className="dump-command" /></div>,
+});
 
 export function ArcticShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -25,6 +28,7 @@ export function ArcticShell({ children }: { children: React.ReactNode }) {
   const greeting = !Number.isFinite(localHour) ? 'Hello' : localHour < 12 ? 'Good morning' : localHour < 17 ? 'Good afternoon' : 'Good evening';
   const [moreOpen, setMoreOpen] = useState(false);
   const [compactDump, setCompactDump] = useState(false);
+  const [tourRail, setTourRail] = useState(false);
   useEffect(() => {
     const desktop = matchMedia('(min-width: 761px)');
     const closeCompact = (event: MediaQueryListEvent) => {
@@ -37,6 +41,14 @@ export function ArcticShell({ children }: { children: React.ReactNode }) {
   }, []);
   const activeIndex = navItems.findIndex(item => navItemIsActive(pathname, item));
   const moreActive = activeIndex >= 0 && ![0, 1, 5].includes(activeIndex);
+  useEffect(() => {
+    const highlight = (event: Event) => {
+      if (!(event instanceof CustomEvent)) return;
+      setTourRail(event.detail === 'rail');
+    };
+    window.addEventListener('crystrack-arctic-tour', highlight);
+    return () => window.removeEventListener('crystrack-arctic-tour', highlight);
+  }, []);
   const name = String(user?.user_metadata?.full_name || user?.user_metadata?.name || user?.email?.split('@')[0] || 'there');
   const first = name.split(' ')[0];
   return (
@@ -62,7 +74,7 @@ export function ArcticShell({ children }: { children: React.ReactNode }) {
           <span aria-hidden="true" style={{fontSize:12,opacity:.7}}>⌄</span>
         </Link>
       </header>
-      <nav className="arctic-rail" aria-label="Main navigation">
+      <nav className={`arctic-rail${tourRail ? ' is-touring' : ''}`} aria-label="Main navigation">
         {activeIndex >= 0 && <span className="arctic-rail-selection" aria-hidden="true" style={{ transform: `translateY(${activeIndex * 48}px)` }} />}
         {navItems.map(item => {
           const active = navItemIsActive(pathname, item);
@@ -98,7 +110,7 @@ export function ArcticShell({ children }: { children: React.ReactNode }) {
           </Dialog.Trigger>
           <Dialog.Portal>
             <Dialog.Overlay className="fixed inset-0 z-[89] bg-black/60" />
-            <Dialog.Content className="class-sheet" aria-describedby={undefined}>
+            <Dialog.Content className="class-sheet" aria-modal="true" aria-describedby={undefined}>
               <div className="flex items-center justify-between">
                 <Dialog.Title className="font-semibold">Your space</Dialog.Title>
                 <Dialog.Close className="grid h-11 w-11 place-items-center" aria-label="Close more navigation"><X size={22} /></Dialog.Close>

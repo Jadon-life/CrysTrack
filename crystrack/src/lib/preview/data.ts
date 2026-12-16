@@ -1,3 +1,5 @@
+import { DEMO_USER } from './identity';
+export { DEMO_USER } from './identity';
 /** Bundled fictional DTOs. No SDK, environment credentials, database, clock, or outbound calls.
  * DATA ISOLATION: this fictional fixture is reachable
  * ONLY in env-gated synthetic preview (VERCEL_ENV=preview +
@@ -10,11 +12,7 @@ import { EXPERIENCE_CONFIG } from '../../config/experience';
 // personal data). Reference-state pixel QA injects its data via local
 // Playwright route interception in qa/capture-app.mjs, never shipped here.
 export const DEMO_DAY = '2026-12-16';
-export const DEMO_USER = {
-  id:'00000000-0000-4000-8000-000000000011', email:'demo@example.invalid',
-  app_metadata:{}, user_metadata:{full_name:'Alex Example'},
-  aud:'synthetic-demo', created_at:'2026-12-16T08:00:00Z',
-};
+
 const taskId = '00000000-0000-4000-8000-000000000012';
 const conversationId = '00000000-0000-4000-8000-000000000014';
 const mkTask=(n:number,title:string,weekday:number,status:string,due:string)=>({id:`00000000-0000-4000-8000-00000000001${n}`,user_id:DEMO_USER.id,title,description:'Synthetic reference-state task.',

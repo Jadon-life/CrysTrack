@@ -50,18 +50,24 @@ function recentBalance(report: WealthReport) {
     kind: entry.flow_kind ?? entry.type,
   }));
   const oldestDay = entries.at(-1)?.day;
-  if (ledgerCount > entries.length && (!oldestDay || oldestDay >= days[0])) return null;
+  if (!report.week && ledgerCount > entries.length && (!oldestDay || oldestDay >= days[0])) return null;
 
   let closing = kobo(report.summary.availableBalance);
   let spent = BigInt(0);
   const movement = new Map<string, bigint>();
-  for (const entry of entries) {
-    if (entry.day < days[0]) continue;
-    const delta = ['income', 'borrow', 'receivable_repayment', 'savings_release'].includes(entry.kind) ? entry.amount
-      : ['expense', 'saving', 'lend', 'liability_repayment'].includes(entry.kind) ? -entry.amount : BigInt(0);
-    if (entry.day > today) { closing -= delta; continue; }
-    if (entry.kind === 'expense') spent += entry.amount;
-    movement.set(entry.day, (movement.get(entry.day) ?? BigInt(0)) + delta);
+  if (report.week) {
+    for (const entry of report.week.days) {
+      spent += kobo(entry.expense);
+      movement.set(entry.day, kobo(entry.movement));
+    }
+  } else {
+    for (const entry of entries) {
+      if (entry.day < days[0]) continue;
+      const delta = ['income', 'borrow', 'receivable_repayment', 'savings_release'].includes(entry.kind) ? entry.amount
+        : ['expense', 'saving', 'lend', 'liability_repayment'].includes(entry.kind) ? -entry.amount : BigInt(0);
+      if (entry.kind === 'expense') spent += entry.amount;
+      movement.set(entry.day, (movement.get(entry.day) ?? BigInt(0)) + delta);
+    }
   }
   const balances = days.toReversed().map(day => {
     const endOfDay = closing;
@@ -147,6 +153,14 @@ export default function DashboardPage() {
   const [undoAction, setUndoAction] = useState<{ taskId: string; title: string; action: TodayMutation; dateKey: string } | null>(null);
   const { currency, setCurrency, rate, loadingRate } = useWealthCurrency();
   const [weekSelection, setWeekSelection] = useState<string | null>(null);
+  const [tourWeek, setTourWeek] = useState(false);
+  useEffect(() => {
+    const highlight = (event: Event) => {
+      if (event instanceof CustomEvent) setTourWeek(event.detail === 'week');
+    };
+    window.addEventListener('crystrack-arctic-tour', highlight);
+    return () => window.removeEventListener('crystrack-arctic-tour', highlight);
+  }, []);
   const [classCtx, setClassCtx] = useState<any>(null);
   const [weekClasses, setWeekClasses] = useState<number[]>([]);
   useEffect(() => { let on = true; fetcher('/api/courses').then((d: any) => { if (!on) return; const counts = [0,0,0,0,0,0,0]; for (const t of d?.timetable || []) if (counts[t.weekday] !== undefined) counts[t.weekday]++; setWeekClasses(counts); }).catch(() => {}); return () => { on = false; }; }, []);
@@ -344,7 +358,8 @@ export default function DashboardPage() {
   const commitments = progress.total + (classCtx?.classes.length || 0) + dueThisWeek + submitted;
   const commitmentsDone = completedTasks + (classCtx?.attendedCount || 0) + submitted;
   const momentumPct = commitments ? Math.round((commitmentsDone / commitments) * 100) : 0;
-  const activeWeekDay = loadDays.find(day => day.key === weekSelection) ?? loadDays.find(day => day.today) ?? loadDays[0];
+  const activeWeekDay = tourWeek ? loadDays[4]
+    : loadDays.find(day => day.key === weekSelection) ?? loadDays.find(day => day.today) ?? loadDays[0];
   return (
     <div className="pb-6">
       <div className="today-grid">

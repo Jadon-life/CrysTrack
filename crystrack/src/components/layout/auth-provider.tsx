@@ -42,7 +42,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refreshUser = React.useCallback(async () => {
     if (!supabase) {
       // Lazy: demo identity must not ship in the production bundle.
-      const demoUser = previewMode() === 'preview-demo' ? (await import('@/lib/preview/data')).DEMO_USER as User : null;
+      const demoUser = previewMode() === 'preview-demo' ? (await import('@/lib/preview/identity')).DEMO_USER as User : null;
       setUser(demoUser);
       return demoUser;
     }

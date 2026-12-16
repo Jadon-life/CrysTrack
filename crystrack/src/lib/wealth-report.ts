@@ -57,6 +57,12 @@ const entry = z
     category: z.string().nullable(),
   })
   .passthrough();
+const weekSchema = z.object({
+  days: z.array(z.object({
+    day, count, income: nonnegative, expense: nonnegative, saving: nonnegative, movement: money,
+  }).strict()).length(7),
+  entries: z.array(entry).max(100),
+}).strict();
 const target = z
   .object({
     ...identity,
@@ -107,6 +113,7 @@ export const snapshotSchema = z
     count,
     buckets: z.array(bucket).max(12000),
     entries: z.array(entry).max(14),
+    week: weekSchema.optional(),
     targets: z.array(target).max(10000),
     debts: z.array(debt).max(10000),
     expectedFlows: z.array(flow).max(10000),
@@ -217,6 +224,7 @@ const cashflow = z
 export const reportSchema = z
   .object({
     entries: z.array(entry).max(14),
+    week: weekSchema.optional(),
     targets: z.array(target).max(10000),
     debts: z.array(debt).max(10000),
     expectedFlows: z.array(flow).max(10000),
@@ -243,7 +251,7 @@ export function buildWealthReport(raw: unknown, owner: string): WealthReport {
     elapsed = B(Number(s.today.slice(8))),
     [year, m] = month.split('-').map(Number),
     days = B(new Date(Date.UTC(year, m, 0)).getUTCDate());
-  for (const collection of [s.entries, s.targets, s.debts, s.expectedFlows, s.billOccurrences]) {
+  for (const collection of [s.entries, s.targets, s.debts, s.expectedFlows, s.billOccurrences, s.week?.entries ?? []]) {
     const ids = new Set<string>();
     for (const row of collection) {
       if (row.user_id !== owner || ids.has(row.id)) throw Error('Invalid owner/identity coverage');
@@ -251,6 +259,20 @@ export function buildWealthReport(raw: unknown, owner: string): WealthReport {
     }
   }
   if (s.entries.length !== Math.min(s.count, 14)) throw Error('Incomplete recent coverage');
+  if (s.week) {
+    const start = Date.parse(s.today + 'T12:00:00Z') - 6 * 86400000;
+    const earliest = new Date(start).toISOString().slice(0, 10);
+    const expected = s.week.days.reduce((total, item, index) => {
+      if (item.day !== new Date(start + index * 86400000).toISOString().slice(0, 10))
+        throw Error('Invalid weekly coverage');
+      return total + item.count;
+    }, 0);
+    if (expected > s.count || s.week.entries.length !== Math.min(expected, 100) ||
+        s.week.entries.some(entry => {
+          const value = localDay(entry.date, s.timezone);
+          return value < earliest || value > s.today;
+        })) throw Error('Incomplete weekly coverage');
+  }
   const keys = new Set<string>();
   let rows = B(0);
   const months = new Set<string>();
@@ -418,6 +440,7 @@ export function buildWealthReport(raw: unknown, owner: string): WealthReport {
   };
   return reportSchema.parse({
     entries: s.entries,
+    ...(s.week ? { week: s.week } : {}),
     targets: s.targets,
     debts: s.debts,
     expectedFlows: s.expectedFlows,

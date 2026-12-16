@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { fetcher, isQueued, post } from '@/lib/api';
 import { pendingClassAttendance } from '@/lib/offline-first';
@@ -16,21 +16,23 @@ export function useClassAttendance(owner: string | undefined, day: string) {
   const scope = JSON.stringify([owner, day]);
   const url = '/api/attendance?day=' + day;
   const generation = useRef(0);
+  const activeScope = useRef(scope);
   const writing = useRef(false);
   const [snapshot, setSnapshot] = useState<{ scope: string; records: Attendance[]; pending: Record<string, boolean> } | null>(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const preview = isRestrictedPreview();
   const invalidate = useCallback(() => { generation.current++; }, []);
+  useLayoutEffect(() => { activeScope.current = scope; }, [scope]);
 
   const refresh = useCallback(async () => {
-    if (!owner) return;
+    if (!owner || activeScope.current !== scope) return;
     const id = ++generation.current;
     const [data, queued] = await Promise.all([
       fetcher(url).then(value => response.parse(value)).catch(() => null),
       pendingClassAttendance(day),
     ]);
-    if (id !== generation.current) return;
+    if (id !== generation.current || activeScope.current !== scope) return;
     const pending = Object.fromEntries(queued.flatMap(item =>
       typeof item.timetableId === 'string' && typeof item.attended === 'boolean' ? [[item.timetableId, item.attended]] : []));
     if (data) setSnapshot({ scope, records: data.records, pending });
@@ -78,9 +80,7 @@ export function useClassAttendance(owner: string | undefined, day: string) {
       const data = await post('/api/attendance', {
         day, timetableId, attended: desired, revision, requestId: crypto.randomUUID(),
       });
-      if (isQueued(data)) {
-        setMessage('Attendance saved on this device. It will sync when you reconnect.');
-      } else {
+      if (!isQueued(data)) {
         const next = record.parse(data);
         setSnapshot(state => state?.scope === scope ? {
           ...state, records: [...state.records.filter(item => item.timetable_id !== timetableId), next],

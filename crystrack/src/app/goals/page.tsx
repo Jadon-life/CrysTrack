@@ -252,12 +252,12 @@ export default function GoalsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-x-5">
-        <header className="page-head">
+      <header className="page-head">
         <span className="proto-eyebrow">A little, often</span>
         <h1>Goals, checked in.</h1>
         <p>Build the habits you want to keep, one small check-in at a time.</p>
       </header>
+      <div className="flex justify-end">
         <Button variant="primary" onClick={() => setShowCreate(true)}><Plus className="w-4 h-4 mr-1.5" />New goal</Button>
       </div>
 

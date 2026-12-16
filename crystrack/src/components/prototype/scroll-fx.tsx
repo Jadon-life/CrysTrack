@@ -26,22 +26,16 @@ export function ScrollFx() {
     let disposed = false;
     let cleanup = () => {};
 
-    (async () => {
+    const run = async () => {
       try {
+        const eligible = 'main .proto-pin-hero, main .proto-hero-ghost, main .pinea-ghost, main .proto-panel, main .proto-class-row, main .glass-card, main .pinea-card, main .pinea-kpi-tile';
+        if (!document.querySelector(eligible)) return;
         const [{ gsap }, { ScrollTrigger }] = await Promise.all([
           import('gsap'),
           import('gsap/ScrollTrigger'),
         ]);
         if (disposed) return;
         gsap.registerPlugin(ScrollTrigger);
-        // Page heroes render after data loads; wait for real content
-        // so pin/parallax triggers attach to the actual hero.
-        for (let i = 0; i < 40 && !disposed; i++) {
-          if (document.querySelector('main .pinea-canvas, main .proto-hero')) break;
-          await new Promise((resolve) => setTimeout(resolve, 100));
-        }
-        if (disposed) return;
-
         const finePointer = window.matchMedia('(pointer: fine)').matches;
         let lenis: any = null;
         let rafTick: ((time: number) => void) | null = null;
@@ -102,8 +96,9 @@ export function ScrollFx() {
           const revealTargets = gsap.utils.toArray<HTMLElement>(
             'main .proto-panel, main .proto-class-row, main .glass-card, main .pinea-card, main .pinea-kpi-tile',
           );
-          gsap.set(revealTargets, { y: 26, opacity: 0 });
-          ScrollTrigger.batch(revealTargets, {
+          const belowFold = revealTargets.filter(panel => panel.getBoundingClientRect().top > innerHeight);
+          gsap.set(belowFold, { y: 26, opacity: 0 });
+          ScrollTrigger.batch(belowFold, {
             start: 'top 92%',
             once: true,
             onEnter: (batch) =>
@@ -121,10 +116,22 @@ export function ScrollFx() {
       } catch {
         // GSAP/Lenis unavailable: native scroll + CSS scene remain.
       }
-    })();
+    };
+    let started = false;
+    const start = () => {
+      if (started) return;
+      started = true;
+      void run();
+    };
+    window.addEventListener('scroll', start, { passive: true, once: true });
+    window.addEventListener('pointerdown', start, { passive: true, once: true });
+    window.addEventListener('keydown', start, { once: true });
 
     return () => {
       disposed = true;
+      window.removeEventListener('scroll', start);
+      window.removeEventListener('pointerdown', start);
+      window.removeEventListener('keydown', start);
       cleanup();
     };
   }, [pathname]);

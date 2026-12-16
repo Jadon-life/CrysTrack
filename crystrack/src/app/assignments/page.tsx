@@ -160,12 +160,12 @@ export default function AssignmentsPage() {
   const zone = data?.timezone;
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-x-5">
-        <header className="page-head">
+      <header className="page-head">
         <span className="proto-eyebrow">Keep the important dates</span>
         <h1>Assignments, honest dates.</h1>
         <p>A firm day goes on the calendar. A rough date stays on your Watchlist.</p>
       </header>
+      <div className="flex justify-end">
         <Button variant="primary" disabled={!zone} onClick={() => setEditor('new')}>
           <Plus className="mr-1.5 h-4 w-4" />
           New assignment

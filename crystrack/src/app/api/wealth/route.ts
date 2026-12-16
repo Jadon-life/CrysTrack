@@ -13,7 +13,7 @@ export async function GET() {
       { status: 401, headers: wealthReadHeaders },
     );
   try {
-    return NextResponse.json(await readWealthReport(c, user.id), { headers: wealthReadHeaders });
+    return NextResponse.json(await readWealthReport(c, user.id, true), { headers: wealthReadHeaders });
   } catch {
     console.error('Wealth reporting temporarily unavailable');
     return NextResponse.json(

@@ -36,12 +36,14 @@ export function TodayClasses({ timezone, onContext }: { timezone: string; headin
   const [timetable, setTimetable] = useState<TimetableEntry[]>([]);
   const [state, setState] = useState<'loading'|'ready'|'error'>('loading');
   const [now, setNow] = useState(() => new Date());
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedPin, setSelectedId] = useState<string | null>(null);
+  const [tourClass, setTourClass] = useState<'closed' | 'open' | 'marked'>('closed');
   const stageRef = useRef<HTMLDivElement>(null);
   const pinRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const [compact, setCompact] = useState(false);
   const cardRef = useRef<HTMLElement>(null);
   const attendRef = useRef<HTMLButtonElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
   const animation = useRef<Animation | null>(null);
 
   useEffect(() => {
@@ -55,10 +57,25 @@ export function TodayClasses({ timezone, onContext }: { timezone: string; headin
   const weekday = day.weekday;
   const nowMinutes = minutesInTimezone(timezone, now);
   const classes = detailedClassesForWeekday(weekday, timetable, courses, nowMinutes);
+  const tourPin = tourClass === 'closed' ? undefined : classes[0]?.entry.id;
+  const selectedId = tourClass === 'closed' ? selectedPin : tourPin ?? null;
+  useEffect(() => {
+    const tour = (event: Event) => {
+      if (!(event instanceof CustomEvent)) return;
+      if (event.detail === 'open-class') {
+        setCompact(matchMedia('(max-width: 760px)').matches);
+        setTourClass('open');
+      } else if (event.detail === 'mark-class') setTourClass('marked');
+      else if (event.detail === 'overview' || event.detail === 'end') setTourClass('closed');
+    };
+    window.addEventListener('crystrack-arctic-tour', tour);
+    return () => window.removeEventListener('crystrack-arctic-tour', tour);
+  }, []);
   const focus = classes.find(i => i.status === 'current') ?? classes.find(i => i.status === 'next') ?? null;
   const doneCount = classes.filter(i => i.status === 'done').length;
   const attendance = useClassAttendance(user?.id, day.dateKey);
-  const attendedCount = classes.filter(i => attendance.attended(i.entry.id)).length;
+  const attended = (id: string) => id === tourPin ? tourClass === 'marked' : attendance.attended(id);
+  const attendedCount = classes.filter(i => attended(i.entry.id)).length;
   const starts = classes.map(i => { const m = clock(i.entry.start_time).match(/^(\d+):(\d+)$/); return m ? Number(m[1])*60+Number(m[2]) : 0; });
   const ends = classes.map(i => { const m = clock(i.entry.end_time).match(/^(\d+):(\d+)$/); return m ? Number(m[1])*60+Number(m[2]) : 0; });
   const dayPercent = classes.length && Math.max(...ends) > Math.min(...starts)
@@ -94,7 +111,7 @@ export function TodayClasses({ timezone, onContext }: { timezone: string; headin
   };
   const dismiss = useEffectEvent((restoreFocus: boolean) => close(restoreFocus));
   useEffect(() => {
-    if (!selectedId) return;
+    if (!selectedId || tourPin) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !compact) dismiss(true);
     };
@@ -116,7 +133,7 @@ export function TodayClasses({ timezone, onContext }: { timezone: string; headin
       document.removeEventListener('pointerdown', onPointer);
       window.removeEventListener('resize', onResize);
     };
-  }, [compact, selectedId]);
+  }, [compact, selectedId, tourPin]);
 
   useLayoutEffect(() => {
     const card = cardRef.current;
@@ -152,7 +169,11 @@ export function TodayClasses({ timezone, onContext }: { timezone: string; headin
       candidateTop >= rect.bottom + 5 || candidateTop + height <= rect.top - 5)) ?? candidates[0];
     card.style.left = `${left - stageRect.left}px`;
     card.style.top = `${y - stageRect.top}px`;
-    const focus = () => attendRef.current?.focus({ preventScroll: true });
+    const focus = () => {
+      if (tourPin) return;
+      const control = attendRef.current?.disabled ? closeRef.current : attendRef.current;
+      control?.focus({ preventScroll: true });
+    };
     if (reducedMotion || matchMedia('(prefers-reduced-motion: reduce)').matches) {
       focus();
       return;
@@ -164,7 +185,7 @@ export function TodayClasses({ timezone, onContext }: { timezone: string; headin
     animation.current = opening;
     void opening.finished.then(focus, () => {});
     return () => animation.current?.cancel();
-  }, [compact, selectedId, reducedMotion]);
+  }, [compact, selectedId, reducedMotion, tourPin]);
 
   const openPin = (item: DetailedClass) => {
     setCompact(matchMedia('(max-width: 760px)').matches);
@@ -174,7 +195,7 @@ export function TodayClasses({ timezone, onContext }: { timezone: string; headin
     <>
       <div className="class-image flex items-end justify-between gap-3 p-3">
         <span className="inline-flex items-center gap-2 text-xs"><Leaf size={14} aria-hidden="true" />A little space for learning</span>
-        <button type="button" onClick={() => close()} aria-label="Close class details" className="grid h-11 w-11 place-items-center rounded-full border border-white/20 bg-black/30"><X className="h-4 w-4" /></button>
+        <button ref={closeRef} type="button" onClick={() => close()} aria-label="Close class details" className="grid h-11 w-11 place-items-center rounded-full border border-white/20 bg-black/30"><X className="h-4 w-4" /></button>
       </div>
       <div className="class-card-body">
         <span className="text-xs" style={{color:'var(--muted)'}}>{item.status === 'current' ? 'Now' : item.status === 'next' ? 'Next' : item.status === 'done' ? 'Done' : 'Later'} · {pretty(item.entry.start_time)}–{pretty(item.entry.end_time)}</span>
@@ -185,10 +206,11 @@ export function TodayClasses({ timezone, onContext }: { timezone: string; headin
         {item.entry.venue && <span className="inline-flex items-center gap-1"><MapPin className="h-3.5 w-3.5" />{item.entry.venue}</span>}
         {item.entry.kind && <span className="capitalize">{item.entry.kind}</span>}
       </p>
-      <button ref={attendRef} type="button" onClick={() => void attendance.toggle(item.entry.id)} aria-pressed={attendance.attended(item.entry.id)}
-        disabled={attendance.disabled || attendance.pending(item.entry.id)}
-        className="arctic-btn mt-4 w-full justify-center" style={attendance.attended(item.entry.id) ? {background:'var(--accent)',color:'var(--accent-ink)'} : undefined}>
-        {attendance.attended(item.entry.id) ? <><Check className="h-4 w-4" /> Attended · tap to undo</> : 'Mark attended'}
+      <button ref={attendRef} type="button" onClick={() => { if (!tourPin) void attendance.toggle(item.entry.id); }}
+        aria-pressed={attended(item.entry.id)}
+        disabled={Boolean(tourPin) || attendance.disabled || attendance.pending(item.entry.id)}
+        className="arctic-btn mt-4 w-full justify-center" style={attended(item.entry.id) ? {background:'var(--accent)',color:'var(--accent-ink)'} : undefined}>
+        {attended(item.entry.id) ? <><Check className="h-4 w-4" /> Attended · tap to undo</> : 'Mark attended'}
       </button>
       {attendance.pending(item.entry.id) && <p role="status" className="mt-2 text-xs">Waiting to sync</p>}
       {attendance.message && <p role="status" className="mt-2 text-xs">{attendance.message}</p>}
@@ -210,13 +232,13 @@ export function TodayClasses({ timezone, onContext }: { timezone: string; headin
           return (
             <button key={item.entry.id} type="button" ref={el => { pinRefs.current[item.entry.id] = el; }}
               onClick={() => openPin(item)}
-              className={`class-pin${isSel ? ' is-expanded' : ''}${attendance.attended(item.entry.id) ? ' attended' : ''}`}
+              className={`class-pin${isSel ? ' is-expanded' : ''}${attended(item.entry.id) ? ' attended' : ''}`}
               style={{ '--pin-x': `${x}%`, '--pin-y': `${y}px` } as React.CSSProperties}
               aria-expanded={isSel} aria-controls={isSel && !compact ? 'arctic-pin-detail' : undefined}
-              aria-label={`${item.course?.code ?? 'Course'}, ${pretty(item.entry.start_time)} to ${pretty(item.entry.end_time)}${item.entry.venue ? `, ${item.entry.venue}` : ''}${attendance.attended(item.entry.id) ? ', attended' : ''}. View details`}>
-              {attendance.attended(item.entry.id) && <Check className="h-4 w-4" aria-hidden="true" />}
+              aria-label={`${item.course?.code ?? 'Course'}, ${pretty(item.entry.start_time)} to ${pretty(item.entry.end_time)}${item.entry.venue ? `, ${item.entry.venue}` : ''}${attended(item.entry.id) ? ', attended' : ''}. View details`}>
+              {attended(item.entry.id) && <Check className="h-4 w-4" aria-hidden="true" />}
               <span><strong>{item.course?.code ?? 'Course'}</strong>
-              <small>{attendance.attended(item.entry.id) ? 'Attended' : pretty(item.entry.start_time).replace(':00','')}</small></span>
+              <small>{attended(item.entry.id) ? 'Attended' : pretty(item.entry.start_time).replace(':00','')}</small></span>
             </button>
           );
         })}
@@ -227,12 +249,14 @@ export function TodayClasses({ timezone, onContext }: { timezone: string; headin
         )}
         {classes.length > 0 && <p className="stage-note">Tap a class. Make it yours.</p>}
       </div>
-      {selected && compact && <Dialog.Root open onOpenChange={open => { if (!open) close(); }}>
+      {selected && compact && tourPin && <div className="class-sheet" aria-hidden="true">{detailBody(selected)}</div>}
+      {selected && compact && !tourPin && <Dialog.Root open onOpenChange={open => { if (!open) close(); }}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-[89] bg-black/60" />
-          <Dialog.Content className="class-sheet" aria-describedby={undefined} onOpenAutoFocus={event => {
+          <Dialog.Content className="class-sheet" aria-modal="true" aria-describedby={undefined} onOpenAutoFocus={event => {
             event.preventDefault();
-            attendRef.current?.focus({ preventScroll: true });
+            const control = attendRef.current?.disabled ? closeRef.current : attendRef.current;
+            control?.focus({ preventScroll: true });
           }}>
             <Dialog.Title className="sr-only">{selected.course?.code ?? 'Course'} details</Dialog.Title>
             {detailBody(selected)}

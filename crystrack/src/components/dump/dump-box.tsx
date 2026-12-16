@@ -313,7 +313,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
       {command && <Dialog.Root open={compactOpen} onOpenChange={onCompactOpenChange}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-[89] bg-black/60" />
-          <Dialog.Content className="class-sheet" onOpenAutoFocus={event => {
+          <Dialog.Content className="class-sheet" aria-modal="true" onOpenAutoFocus={event => {
             event.preventDefault();
             composerRef.current?.focus();
           }} onCloseAutoFocus={event => {

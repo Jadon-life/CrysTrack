@@ -55,6 +55,7 @@ import { Gauge } from '@/components/prototype/scene';
 
 const emptyData = {
   entries: [] as any[],
+  week: undefined as WealthReport['week'],
   targets: [] as any[],
   debts: [] as any[],
   expectedFlows: [] as any[],
@@ -115,7 +116,7 @@ export default function WealthPage() {
     try {
       const nextData = reportSchema.parse(await fetcher('/api/wealth', { cache: 'no-store' }));
       if (generation!==readGeneration.current) return;
-      setData(nextData);setStatus('');
+      setData({ ...nextData, week: nextData.week });setStatus('');
       setLedgerRevision(n=>n+1);
     } catch (error: any) {
       if(generation===readGeneration.current){setData(emptyData);setStatus('Wealth is temporarily unavailable. Refresh to verify your balances; no records were changed.');}
@@ -270,21 +271,23 @@ export default function WealthPage() {
 
   const anchorDay = data.reporting?.today || new Date().toISOString().slice(0, 10);
   const ledgerZone = data.reporting?.timezone || 'UTC';
-  const datedEntries = (data.entries as WealthReport['entries']).map(item => ({
+  const datedEntries = (data.week?.entries ?? data.entries as WealthReport['entries']).map(item => ({
     item, key: dayInTimezone(ledgerZone, new Date(item.date)).dateKey,
   }));
   const barDays = Array.from({ length: 7 }, (_, i) => {
     const day = new Date(`${anchorDay}T12:00:00Z`); day.setUTCDate(day.getUTCDate() - (6 - i));
     const key = day.toISOString().slice(0, 10);
     const rows = datedEntries.filter(row => row.key === key && (row.item.flow_kind || row.item.type) === flowTab);
-    const total = rows.reduce((sum, row) => sum + kobo(row.item.amount), BigInt(0));
+    const daily = data.week?.days[i];
+    const total = daily ? kobo(daily[flowTab]) : rows.reduce((sum, row) => sum + kobo(row.item.amount), BigInt(0));
     return { label: i === 6 ? 'Today' : ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][day.getUTCDay()], total, key, rows };
   });
   const flowTotal = barDays.reduce((sum, day) => sum + day.total, BigInt(0));
   const maxFlow = barDays.reduce((max, day) => day.total > max ? day.total : max, BigInt(1));
   const selectedFlow = barDays.find(day => day.key === flowDay);
   const oldestEntry = datedEntries.at(-1)?.key;
-  const fullWeek = !(data.reporting?.ledgerCount > datedEntries.length && (!oldestEntry || oldestEntry >= barDays[0].key));
+  const fullWeek = Boolean(data.week) || !(data.reporting?.ledgerCount > datedEntries.length && (!oldestEntry || oldestEntry >= barDays[0].key));
+  const completeRows = data.week ? data.week.days.reduce((sum, day) => sum + day.count, 0) <= data.week.entries.length : fullWeek;
   const recordRows = (selectedFlow?.rows ?? barDays.toReversed().flatMap(day => day.rows)).map(({ item }) => item);
   const flowLabel = { expense: 'Spending', income: 'Income', saving: 'Savings' }[flowTab];
   const flowRange = `${new Date(`${barDays[0].key}T12:00:00Z`).toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'})} – ${new Date(`${anchorDay}T12:00:00Z`).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})}`;
@@ -359,7 +362,7 @@ export default function WealthPage() {
         <div className="flex items-center justify-between mb-3">
           <div>
             <h2 className="dashboard-panel-title text-base">The weekly record</h2>
-            <p className="text-xs text-[var(--theme-text-muted)] mt-1">{flowLabel} · {selectedFlow?.label ?? 'Whole week'} · {recordRows.length} {fullWeek ? 'entries' : 'recent entries'}</p>
+            <p className="text-xs text-[var(--theme-text-muted)] mt-1">{flowLabel} · {selectedFlow?.label ?? 'Whole week'} · {recordRows.length} {completeRows ? 'entries' : 'recent entries shown'}</p>
           </div>
           <button type="button" onClick={() => openEntry('expense')} className="inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-[var(--theme-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]">+ Add</button>
         </div>
@@ -389,6 +392,7 @@ export default function WealthPage() {
           })}
         </div>
         {!recordRows.length && <p className="text-xs text-[var(--theme-text-muted)] py-6 text-center">No matching entries in the recent ledger.</p>}
+        {!completeRows && <p className="mt-3 text-xs text-[var(--muted)]">Use CSV tools under More for the complete record.</p>}
         {recordRows.length > 4 && <button type="button" aria-expanded={showRecent} aria-controls="recent-money-rows" onClick={()=>setShowRecent(value=>!value)} className="mt-3 inline-flex min-h-10 items-center rounded-lg px-3 text-sm font-semibold text-[#A9E4F7] hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]">{showRecent ? 'Show fewer transactions' : `Show all ${recordRows.length} recent transactions`}</button>}
       </GlassCard>
 

@@ -1,7 +1,10 @@
 import { buildWealthReport } from './wealth-report';
-export async function readWealthReport(client: any, owner: string) {
+export async function readWealthReport(client: any, owner: string, withWeek = false) {
   try {
-    const { data, error } = await client.rpc('wealth_overview_read');
+    let { data, error } = await client.rpc(withWeek ? 'wealth_overview_week_read' : 'wealth_overview_read');
+    if (withWeek && (error?.code === 'PGRST202' || error?.code === '42883')) {
+      ({ data, error } = await client.rpc('wealth_overview_read'));
+    }
     if (error) throw Error('Read failed');
     // Bills count against safe-to-spend. The overview RPC already requires
     // the bill tables, so a failed read here is a real failure, not a

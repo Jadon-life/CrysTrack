@@ -20,7 +20,7 @@ export function ArcticTour({ onStop }: { onStop: () => void }) {
   const stopButton = useRef<HTMLButtonElement>(null);
   const stop = useEffectEvent(onStop);
   const [step, setStep] = useState(0);
-  const [still, setStill] = useState(reducedMotion);
+  const [still, setStill] = useState(() => reducedMotion || matchMedia('(prefers-reduced-motion: reduce)').matches);
 
   useEffect(() => {
     const camera = document.querySelector<HTMLElement>('.arctic-camera');
@@ -35,6 +35,7 @@ export function ArcticTour({ onStop }: { onStop: () => void }) {
     const timers: number[] = [];
     let disposed = false;
     let motion: typeof import('gsap').gsap | undefined;
+    const show = (action: string) => window.dispatchEvent(new CustomEvent('crystrack-arctic-tour', { detail: action }));
 
     camera.inert = true;
     stopButton.current?.focus({ preventScroll: true });
@@ -83,6 +84,16 @@ export function ArcticTour({ onStop }: { onStop: () => void }) {
       stops.forEach((frame, index) => timers.push(window.setTimeout(() => {
         setStep(index);
         if (!captionsOnly && frame.duration) move(frame);
+        if (captionsOnly) return;
+        if (index === 1) show('rail');
+        if (index === 2) {
+          show('classes');
+          timers.push(window.setTimeout(() => show('open-class'), 1100));
+        }
+        if (index === 3) show('mark-class');
+        if (index === 4) show('overview');
+        if (index === 6) show('week');
+        if (index === 7) show('end');
       }, 1000 * (captionsOnly ? frame.stillAt : frame.at))));
       timers.push(window.setTimeout(() => stop(), captionsOnly ? 15000 : 24000));
     };
@@ -93,6 +104,7 @@ export function ArcticTour({ onStop }: { onStop: () => void }) {
       motion?.killTweensOf(camera);
       camera.style.cssText = positionBefore;
       camera.inert = wasInert;
+      show('end');
       window.removeEventListener('resize', cancel);
       prefersStill.removeEventListener('change', cancel);
       document.removeEventListener('keydown', onKey);

@@ -31,6 +31,10 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en" suppressHydrationWarning>
+      <head>
+        <link rel="preload" as="image" fetchPriority="high"
+          imageSrcSet="/arctic/forest-828.webp 828w, /arctic/forest.webp 1672w" imageSizes="100vw" />
+      </head>
       <body className={`${interTight.variable} ${instrumentSerif.variable} min-h-screen overflow-x-hidden`}>
         <AuthProvider>
           <ThemeProvider>
