@@ -180,6 +180,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
   const [reviewMessage, setReviewMessage] = useState<string | null>(null);
   const [actingId, setActingId] = useState<string | null>(null);
   const actionLock = useRef(false);
+  const removedIds = useRef(new Set<string>());
   const pendingRef = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [confirmingAll, setConfirmingAll] = useState(false);
@@ -199,7 +200,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
       .then((data) => {
         if (active) {
           const waiting: Item[] = Array.isArray(data?.items) ? data.items : [];
-          setItems(prev => [...prev, ...waiting.filter(item => !prev.some(existing => existing.id === item.id))]);
+          setItems(prev => [...prev, ...waiting.filter(item => !removedIds.current.has(item.id) && !prev.some(existing => existing.id === item.id))]);
           setWatchlist(Array.isArray(data?.watchlist) ? data.watchlist : []);
         }
       })
@@ -233,7 +234,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
         setMessage('Saved on this device. It will be sorted automatically when the connection returns.');
         return;
       }
-      const fresh: Item[] = data.items ?? [];
+      const fresh: Item[] = (data.items ?? []).filter((item: Item) => ['proposed', 'needs_review'].includes(item.status) && !removedIds.current.has(item.id));
       if (fresh.length === 0) {
         setMessage('No reviewable items were returned. Your input is still here; try again.');
         return;
@@ -252,6 +253,33 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
     }
   }
 
+  async function discard(itemIds: string[]) {
+    // Online-only acknowledgement: never hide a cancelled batch on a failed write.
+    const data = await post('/api/dumps/cancel', { itemIds });
+    if (isQueued(data) || data?.cancelled !== true) throw new Error('Cancellation could not be verified. Please retry.');
+    for (const id of itemIds) removedIds.current.add(id);
+    setItems(prev => prev.filter(item => !removedIds.current.has(item.id)));
+    setHistory(null);
+    setHistoryOpen(false);
+  }
+
+  async function cancelReview() {
+    if (actionLock.current || reviewItems.length === 0) return;
+    actionLock.current = true;
+    setActingId('cancel');
+    setReviewMessage(null);
+    try {
+      await discard(reviewItems.map(item => item.id));
+      setSheetOpen(false);
+      setMessage('Dump cancelled. Unconfirmed items discarded.');
+    } catch (error) {
+      setReviewMessage(error instanceof Error ? error.message : 'Could not cancel. Please retry.');
+    } finally {
+      actionLock.current = false;
+      setActingId(null);
+    }
+  }
+
   async function act(item: Item, action: 'confirm' | 'dismiss'): Promise<'filed' | 'queued' | 'failed'> {
     const correctedType = edits[item.id];
     // Always-ask cards (e.g. bare "collected 3k from Faith") cannot file
@@ -261,10 +289,14 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
       return 'failed';
     }
     try {
+      if (action === 'dismiss') {
+        await discard([item.id]);
+        return 'filed';
+      }
       const counterparty = counterparties[item.id]?.trim();
       const fe = fieldEdits[item.id] ?? {};
       const amountEdit = fe.amount?.trim() ? Number(fe.amount.replace(/,/g, '')) : null;
-      if (action === 'confirm') {
+      {
         if (fe.title !== undefined && !fe.title.trim()) {
           setReviewMessage('Add a title for this item before confirming.');
           return 'failed';
@@ -276,19 +308,22 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
       }
       const data = await post(`/api/dumps/items/${item.id}/confirm`, {
         action,
-        ...(action === 'confirm' && correctedType
+        ...(correctedType
           && (correctedType !== item.proposed_type || item.extracted?.question)
           ? { correctedType }
           : {}),
-        ...(action === 'confirm' && counterparty ? { counterparty } : {}),
-        ...(action === 'confirm' && fe.title?.trim() && fe.title.trim() !== item.title
+        ...(counterparty ? { counterparty } : {}),
+        ...(fe.title?.trim() && fe.title.trim() !== item.title
           ? { title: fe.title.trim() } : {}),
-        ...(action === 'confirm' && fe.amount !== undefined && amountEdit !== (item.amount == null ? null : Number(item.amount))
+        ...(fe.amount !== undefined && amountEdit !== (item.amount == null ? null : Number(item.amount))
           ? { amount: amountEdit } : {}),
-        ...(action === 'confirm' && fe.eventDate !== undefined
+        ...(fe.eventDate !== undefined
           ? { eventDate: fe.eventDate || null, dateCertainty: fe.eventDate ? 'confirmed' : 'unknown' } : {}),
       });
+      removedIds.current.add(item.id);
       setItems(prev => prev.filter(i => i.id !== item.id));
+      setHistory(null);
+      setHistoryOpen(false);
       if (isQueued(data)) {
         setReviewMessage('Queued on this device. Not filed on the server yet.');
         return 'queued';
@@ -357,7 +392,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
 
   return (
     <section className={command ? 'dump-command-wrap' : 'proto-hero min-w-0 p-6 sm:p-7'} aria-label="Dump it here">
-      {command && <Dialog.Root open={compactOpen} onOpenChange={onCompactOpenChange}>
+      {command && <Dialog.Root open={compactOpen} onOpenChange={open => { if (!open && busy) return; if (!open) { setText(''); setMessage(null); } onCompactOpenChange?.(open); }}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-[89] bg-black/60" />
           <Dialog.Content className="class-sheet" aria-modal="true" onOpenAutoFocus={event => {
@@ -369,7 +404,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
           }}>
             <div className="flex items-center justify-between gap-3">
               <Dialog.Title className="text-xl font-semibold">Dump it here.</Dialog.Title>
-              <Dialog.Close className="grid h-11 w-11 place-items-center" aria-label="Close composer"><X size={20} /></Dialog.Close>
+              <Dialog.Close disabled={busy} className="grid h-11 w-11 place-items-center" aria-label="Close composer"><X size={20} /></Dialog.Close>
             </div>
             <Dialog.Description className="text-sm text-[var(--muted)]">A task, a money moment, a thought.</Dialog.Description>
             <form className="mt-4 space-y-4" onSubmit={event => { event.preventDefault(); void submit(); }}>
@@ -495,10 +530,11 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
         </div>
       )}
 
-      <Dialog.Root open={sheetOpen && reviewItems.length > 0} onOpenChange={open => { if (!actionLock.current) setSheetOpen(open); }}>
+      <Dialog.Root open={sheetOpen && reviewItems.length > 0} onOpenChange={open => { if (!open) void cancelReview(); }}>
         <Dialog.Portal>
           <Dialog.Overlay className="dump-review-overlay" />
           <Dialog.Content className="dump-review-dialog"
+            onInteractOutside={event => event.preventDefault()}
             onOpenAutoFocus={event => { event.preventDefault(); closeRef.current?.focus(); }}
             onCloseAutoFocus={event => {
               event.preventDefault();
@@ -516,9 +552,9 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
               <button
                 ref={closeRef}
                 type="button"
-                onClick={() => { if (!actionLock.current) setSheetOpen(false); }}
+                onClick={() => void cancelReview()}
                 disabled={confirmingAll || actingId !== null}
-                aria-label="Close without saving"
+                aria-label="Cancel dump and close" title="Cancel and discard unconfirmed items"
                 className="inline-flex min-h-10 items-center rounded-lg bg-white/5 px-2 text-xs text-white/70"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
@@ -688,8 +724,9 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                 )}
                 Confirm all ({reviewItems.length})
               </button>
+              <button type="button" onClick={() => void cancelReview()} disabled={confirmingAll || actingId !== null} className="mt-2 min-h-11 w-full rounded-lg text-sm text-[var(--text)] underline underline-offset-4">Cancel dump</button>
               <p className="mt-2 text-center text-xs text-[var(--theme-text-muted)]">
-                Nothing is filed until you confirm. Closing keeps unconfirmed items waiting.
+                Nothing is filed until you confirm. Cancel discards the unconfirmed items in this review.
               </p>
             </div>
           </Dialog.Content>
