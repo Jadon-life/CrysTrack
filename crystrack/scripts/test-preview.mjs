@@ -94,7 +94,8 @@ try {
  for(const route of routes) {
   console.log('Browser route:',route);
   assert.equal((await page.goto(origin+route)).status(),200,route);
-  await page.getByText('Synthetic read-only demo',{exact:false}).first().waitFor({state:'visible'}).catch(async error=>{
+  const previewNotice=route==='/auth/reset-password' ? 'Account recovery is unavailable in the read-only CrysTrack demo.' : 'Synthetic read-only demo';
+  await page.getByText(previewNotice,{exact:false}).first().waitFor({state:'visible'}).catch(async error=>{
     const dir=path.join(root,'.preview-test');fs.mkdirSync(dir,{recursive:true});
     fs.writeFileSync(path.join(dir,'failure.txt'),JSON.stringify({route,errors:browserErrors,text:await page.locator('body').innerText()},null,2));
     await page.screenshot({path:path.join(dir,'failure.png'),fullPage:true});throw error;
@@ -255,6 +256,25 @@ try {
  await rail.getByRole('link',{name:'Assignments',exact:true}).focus();
  await waitRailWidth(178);
  console.log('PASS: desktop rail collapses after pointer exit, selected state remains, keyboard focus remains accessible.');
+
+ // Targeted polish: input focus is contained by the bar, and amount inspection
+ // stays usable without the dotted line or translucent dialog.
+ await page.goto(origin+'/finance');
+ await page.locator('.dump-command input').waitFor();
+ const dumpInput=page.locator('.dump-command input');
+ await dumpInput.focus();
+ assert.equal(await dumpInput.evaluate(el=>getComputedStyle(el).outlineStyle),'none');
+ await page.getByRole('heading',{name:/Money, counted/}).waitFor();
+ const amountTrigger=page.locator('.money-amount-trigger').first();
+ if(await amountTrigger.count()) {
+  assert.equal(await amountTrigger.evaluate(el=>getComputedStyle(el).textDecorationLine),'none');
+  await amountTrigger.click();
+  const details=page.getByRole('dialog',{name:'Amount details'});
+  await details.waitFor();
+  assert.equal(await details.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(20, 37, 46)');
+  await details.getByRole('button',{name:'Close details'}).click();
+  await details.waitFor({state:'hidden'});
+ }
 
  // The restricted Preview must show the same Arctic brand and forest scene,
  // without creating a real Supabase client or exposing live auth controls.
