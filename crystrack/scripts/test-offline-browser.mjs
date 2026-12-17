@@ -17,11 +17,32 @@ const routes = new Map([
   ['/api/private', ['application/json', '{"marker":"SYNTHETIC_PRIVATE_RESPONSE"}']],
 ]);
 let originReachable = true;
-const server = createServer((request, response) => {
+const financeRequests = [];
+const acceptedFinanceIds = new Set();
+const server = createServer(async (request, response) => {
   if (!originReachable) {
     // Chromium's page offline setting may not propagate to a restarted worker.
     // Cut the origin transport as well, so any actual network fetch rejects.
     request.socket.destroy();
+    return;
+  }
+  if (request.method === 'POST' && request.url === '/api/finance/entries') {
+    let input;
+    try {
+      const chunks = [];
+      for await (const chunk of request) chunks.push(chunk);
+      input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    } catch {
+      response.writeHead(400).end();
+      return;
+    }
+    financeRequests.push(input);
+    if (input.amount === '1.001') {
+      response.writeHead(400).end();
+      return;
+    }
+    acceptedFinanceIds.add(input.requestId);
+    response.writeHead(201).end();
     return;
   }
   if (request.url === '/redirect-to-auth') {
@@ -156,15 +177,6 @@ try {
   };
   const owner = '11111111-1111-4111-8111-111111111111';
   const otherOwner = '22222222-2222-4222-8222-222222222222';
-  const requests = [];
-  const accepted = new Set();
-  await context.route(origin + '/api/finance/entries', async route => {
-    const input = route.request().postDataJSON();
-    requests.push(input);
-    if (input.amount === '1.001') return route.fulfill({ status: 400 });
-    accepted.add(input.requestId);
-    await route.fulfill({ status: 201 });
-  });
   await installEngine(page, owner);
   const requestId = '33333333-3333-4333-8333-333333333333';
   const date = '2026-11-12T22:30:00.000Z';
@@ -186,14 +198,18 @@ try {
   }, 'crystrack-outbox-change');
   const entry = await reopened.evaluate(async () => (await window.offlineTest.failedCaptures())[0]);
   assert.equal(entry.body.date, date);
+  const sent = reopened.waitForResponse(response => response.url() === origin + '/api/finance/entries' && response.status() === 201);
   await reopened.evaluate(item => window.offlineTest.resolveFailedCapture(item, 'retry', '1.01'), entry);
+  await sent;
   await tab.waitForFunction(() => window.sawOutboxSignal);
   await reopened.waitForFunction(async () => {
     const status = await window.offlineTest.outboxStatus();
     return status.pending === 0 && status.failed === 0;
   });
-  assert.ok(requests.every(input => input.requestId === requestId && input.date === date));
-  assert.deepEqual([...accepted], [requestId]);
+  assert.ok(financeRequests.some(input => input.amount === '1.001'));
+  assert.ok(financeRequests.some(input => input.amount === '1.01'));
+  assert.ok(financeRequests.every(input => input.requestId === requestId && input.date === date));
+  assert.deepEqual([...acceptedFinanceIds], [requestId]);
   await tab.evaluate(id => window.offlineTest.setOfflineOwner(id), otherOwner);
   assert.equal(await tab.evaluate(item => window.offlineTest.resolveFailedCapture(item, 'dismiss').then(() => false, () => true), entry), true);
   await reopened.close();
