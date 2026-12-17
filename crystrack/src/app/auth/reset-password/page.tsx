@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { createClient } from '@/lib/supabase/client';
 import { isRestrictedPreview } from '@/lib/preview/mode';
 import { AuthBrand } from '@/components/auth/auth-brand';
+import { AuthPanel } from '@/components/auth/auth-panel';
 import { Loader2 } from 'lucide-react';
 
 export default function ResetPasswordPage() {
@@ -14,12 +15,12 @@ export default function ResetPasswordPage() {
   if (isRestrictedPreview()) {
     return <div className="auth-page">
       <AuthBrand />
-      <div className="auth-card auth-card--preview">
+      <AuthPanel variant="preview">
         <span className="auth-kicker">ACCOUNT SECURITY</span>
         <h1 className="auth-title mt-3">Password recovery</h1>
         <p className="auth-subtitle mt-3">Account recovery is unavailable in the read-only CrysTrack demo.</p>
         <Link className="auth-text-link mt-5 inline-flex min-h-11 items-center" href="/">Back to the demo</Link>
-      </div>
+      </AuthPanel>
     </div>;
   }
   return <LiveResetPasswordPage />;
@@ -86,7 +87,7 @@ function LiveResetPasswordPage() {
   return (
     <div className="auth-page">
       <AuthBrand />
-      <div className="auth-card auth-card--recovery">
+      <AuthPanel variant="recovery">
         <div className="auth-card-heading">
           <span className="auth-kicker">ACCOUNT SECURITY</span>
           <h1 className="auth-title">Choose a new password</h1>
@@ -126,7 +127,7 @@ function LiveResetPasswordPage() {
             <Link href="/auth" className="auth-text-link mt-5 inline-flex min-h-11 items-center">Back to sign in</Link>
           </>
         )}
-      </div>
+      </AuthPanel>
       <p className="auth-footnote">Your space. Your pace. Your data.</p>
     </div>
   );
