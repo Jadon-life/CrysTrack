@@ -426,7 +426,7 @@ function emit(name: string, detail?: Record<string, unknown>) {
 async function pendingEntries(owner: string): Promise<OutboxEntry[]> {
   const all = await tx<StoredRecord[]>('outbox', false, (s) => s.getAll() as IDBRequest<StoredRecord[]>);
   return (await Promise.all((all ?? []).map(record => decodeRecord<OutboxEntry>(owner, 'outbox', record))))
-    .filter((entry) => validEntry(entry, owner))
+    .filter((entry): entry is OutboxEntry => validEntry(entry, owner))
     .sort((a, b) => a.createdAt - b.createdAt);
 }
 
@@ -750,7 +750,7 @@ export async function cacheRead(url: string, data: unknown): Promise<void> {
     const mine = all.filter((r): r is ReadCacheRecord | SealedRecord => r.owner === owner && !isProtection(r))
       .sort((a, b) => (b.savedAt ?? 0) - (a.savedAt ?? 0));
     for (const stale of mine.slice(READ_CACHE_LIMIT)) {
-      await tx('reads', true, (s) => s.delete(stale.key));
+      await tx('reads', true, (s) => s.delete(recordKey(stale, 'reads')));
     }
   } catch {
     /* cache writes are best-effort */
@@ -874,6 +874,7 @@ type SendResult =
   | { outcome: 'paused' };
 
 async function sendEntry(entry: OutboxEntry): Promise<SendResult> {
+  if (await protectionRecord(entry.owner) && !ownerKey(entry.owner)) return { outcome: 'paused' };
   if (currentOwner !== entry.owner) return { outcome: 'paused' };
   let response: Response;
   try {
