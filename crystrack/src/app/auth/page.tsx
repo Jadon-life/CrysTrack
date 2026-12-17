@@ -5,7 +5,6 @@ import { useRouter } from 'next/navigation';
 import { isRestrictedPreview } from '@/lib/preview/mode';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
-import { GlassCard } from '@/components/shared/glass-card';
 import { Button } from '@/components/ui/button';
 import { Mail, Lock, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { AuthBrand } from '@/components/auth/auth-brand';
@@ -14,12 +13,12 @@ export default function AuthPage() {
   if (isRestrictedPreview()) return (
     <div className="auth-page">
       <AuthBrand />
-      <GlassCard padding="lg" className="auth-card auth-card--preview">
+      <div className="auth-card auth-card--preview">
         <span className="auth-kicker">PRIVATE PERSONAL WORKSPACE</span>
         <h1 className="auth-title mt-3">Explore <span className="auth-title__serif">CrysTrack.</span></h1>
         <p className="auth-subtitle mt-3">Synthetic read-only demo. No sign-in, signup or personal data is connected.</p>
         <Link className="auth-submit auth-preview-link mt-6" href="/">Enter the demo</Link>
-      </GlassCard>
+      </div>
     </div>
   );
   return <LiveAuthPage />;
@@ -110,7 +109,7 @@ function LiveAuthPage() {
   return (
     <div className="auth-page">
       <AuthBrand />
-      <GlassCard padding="lg" className="auth-card">
+      <div className="auth-card">
         <div className="auth-card-heading">
           <span className="auth-kicker">YOUR PERSONAL SPACE</span>
           <h1 className="auth-title">
@@ -200,7 +199,7 @@ function LiveAuthPage() {
             {forgotPassword ? 'Back to sign in' : isSignUp ? 'Already have an account? Sign in' : "New to CrysTrack? Create an account"}
           </button>
         </div>
-      </GlassCard>
+      </div>
       <p className="auth-footnote">Your space. Your pace. Your data.</p>
     </div>
   );
