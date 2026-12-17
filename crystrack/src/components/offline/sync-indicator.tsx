@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import * as Dialog from '@radix-ui/react-dialog';
 import { failedCaptures, offlineOwner, OUTBOX_SIGNAL_KEY, outboxStatus, resolveFailedCapture, syncOutbox, type OutboxEntry } from '@/lib/offline-first';
 import { isRestrictedPreview } from '@/lib/preview/mode';
@@ -46,16 +47,16 @@ export function SyncIndicator() {
   };
   return (
     <Dialog.Root open={open} onOpenChange={value => { setOpen(value); setRows([]); setError(''); }}>
-    {(pending > 0 || failed > 0) && <button
+    {(pending > 0 || failed > 0) && createPortal(<button
       type="button"
       onClick={() => failed ? setOpen(true) : void syncOutbox()}
-      className="fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] left-1/2 z-[71] -translate-x-1/2 rounded-full border border-white/15 bg-[#0B2A3D]/85 px-4 py-2 text-xs text-[#E6F8FF] shadow-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7] min-[761px]:bottom-4"
+      className="arctic-sync-indicator rounded-full border border-white/15 bg-[#0B2A3D]/85 px-4 py-2 text-xs text-[#E6F8FF] shadow-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]"
       aria-live="polite"
       aria-haspopup={failed ? 'dialog' : undefined}
     >
       {failed > 0 && `${failed} unsynced ${failed === 1 ? 'change needs' : 'changes need'} review. `}
       {pending > 0 && `Saved on this device · ${pending} ${pending === 1 ? 'change' : 'changes'} will sync automatically`}
-    </button>}
+    </button>, document.body)}
     <Dialog.Portal>
       <Dialog.Overlay className="arctic-utility-overlay" />
       <Dialog.Content className="arctic-utility-dialog">

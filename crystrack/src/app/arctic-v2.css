@@ -650,6 +650,8 @@ a:focus-visible,summary:focus-visible,button:focus-visible,input:focus-visible,s
 .arctic-settings .settings-switch.is-on span{transform:translateX(22px);background:var(--selection-ink)}
 .arctic-motion-settings{grid-column:1/-1}
 .arctic-utility-overlay{position:fixed;inset:0;z-index:89;background:rgba(0,0,0,.65)}
+.arctic-sync-indicator{position:fixed;z-index:80;bottom:16px;left:50%;transform:translateX(-50%);max-width:calc(100vw - 24px)}
+@media(max-width:760px){.arctic-sync-indicator{bottom:calc(88px + env(safe-area-inset-bottom))}}
 .arctic-utility-dialog{position:fixed;z-index:90;top:50%;left:50%;transform:translate(-50%,-50%);width:min(620px,calc(100vw - 28px));max-height:85dvh;overflow:auto;border:1px solid var(--line);border-radius:24px;background:var(--base);color:var(--text);padding:20px;box-shadow:var(--shadow)}
 @media(max-width:1020px){.arctic-goals-workspace,.arctic-assignments .assignment-board.has-watchlist{grid-template-columns:minmax(0,1fr)}.arctic-assignments .assignment-board.has-watchlist .assignment-watchlist{grid-column:1;grid-row:2}}
 @media(max-width:760px){.arctic-habit-row{grid-template-columns:minmax(0,1fr) auto auto}.arctic-habit-row .habit-main{grid-column:1/-1}.arctic-history .history-timeline .arctic-history-entry{grid-template-columns:63px minmax(0,1fr);gap:14px}.arctic-secondary .filter-pills button,.arctic-secondary .assignment-views button{padding-inline:11px}}
