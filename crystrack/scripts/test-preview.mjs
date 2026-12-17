@@ -265,7 +265,17 @@ try {
  await dumpInput.focus();
  assert.equal(await dumpInput.evaluate(el=>getComputedStyle(el).outlineStyle),'none');
  await page.getByRole('heading',{name:/Money, counted/}).waitFor();
- await page.getByRole('button',{name:'
+ await page.getByRole('button',{name:'$',exact:true}).click();
+ const amountTrigger=page.locator('.wealth-balance .money-amount-trigger');
+ await amountTrigger.waitFor();
+ assert.equal(await amountTrigger.evaluate(el=>getComputedStyle(el).textDecorationLine),'none');
+ await amountTrigger.click();
+ const details=page.getByRole('dialog',{name:'Amount details'});
+ await details.waitFor();
+ assert.equal(await details.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(20, 37, 46)');
+ await details.getByRole('button',{name:'Close details'}).click();
+ await details.waitFor({state:'hidden'});
+ await page.getByRole('button',{name:'₦',exact:true}).click();
 
  // The restricted Preview must show the same Arctic brand and forest scene,
  // without creating a real Supabase client or exposing live auth controls.
