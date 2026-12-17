@@ -265,16 +265,217 @@ try {
  await dumpInput.focus();
  assert.equal(await dumpInput.evaluate(el=>getComputedStyle(el).outlineStyle),'none');
  await page.getByRole('heading',{name:/Money, counted/}).waitFor();
- const amountTrigger=page.locator('.money-amount-trigger').first();
- if(await amountTrigger.count()) {
-  assert.equal(await amountTrigger.evaluate(el=>getComputedStyle(el).textDecorationLine),'none');
-  await amountTrigger.click();
-  const details=page.getByRole('dialog',{name:'Amount details'});
-  await details.waitFor();
-  assert.equal(await details.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(20, 37, 46)');
-  await details.getByRole('button',{name:'Close details'}).click();
-  await details.waitFor({state:'hidden'});
+ await page.getByRole('button',{name:'
+
+ // The restricted Preview must show the same Arctic brand and forest scene,
+ // without creating a real Supabase client or exposing live auth controls.
+ await page.goto(origin+'/auth');
+ await page.getByRole('heading',{name:/Explore/}).waitFor();
+ await page.locator('.auth-environment').waitFor();
+ await page.locator('.auth-brand').waitFor();
+ const authEmblem=page.locator('.auth-brand__mark img');
+ const authForest=page.locator('.auth-environment__image');
+ assert.equal(await authEmblem.getAttribute('src'),'/arctic/ct-emblem.webp');
+ await page.waitForFunction(()=>[...document.querySelectorAll('.auth-brand__mark img,.auth-environment__image')].every(img=>img.complete&&img.naturalWidth>0),'Auth imagery must finish loading');
+ assert.ok(await authEmblem.evaluate(img=>img.naturalWidth>0),'Approved CrysTrack emblem must load on auth');
+ assert.ok(await authForest.evaluate(img=>img.naturalWidth>0),'Approved Arctic forest background must load on auth');
+ assert.equal(await page.locator('.auth-card').count(),1);
+ assert.equal(await page.locator('input[type=password]').count(),0,'Synthetic auth preview must never expose real sign-in');
+ const glass=await page.locator('.auth-card').evaluate(el=>getComputedStyle(el));
+ assert.ok(glass.backdropFilter.includes('blur'),'Auth panel must retain the Arctic glass treatment');
+ await page.screenshot({path:path.join(root,'.preview-test/auth-arctic-desktop.png'),fullPage:true});
+ await page.setViewportSize({width:390,height:844});
+ await page.goto(origin+'/auth');
+ await page.getByRole('heading',{name:/Explore/}).waitFor();
+ await page.waitForFunction(()=>[...document.querySelectorAll('.auth-brand__mark img,.auth-environment__image')].every(img=>img.complete&&img.naturalWidth>0));
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),'Mobile auth must not overflow horizontally');
+ await page.screenshot({path:path.join(root,'.preview-test/auth-arctic-mobile.png'),fullPage:true});
+ await page.setViewportSize({width:1280,height:900});
+ await page.goto(origin+'/auth/reset-password');
+ await page.getByRole('heading',{name:'Password recovery',exact:true}).waitFor();
+ await page.waitForFunction(()=>[...document.querySelectorAll('.auth-brand__mark img,.auth-environment__image')].every(img=>img.complete&&img.naturalWidth>0));
+ assert.ok(await page.locator('.auth-environment__image').evaluate(img=>img.naturalWidth>0));
+ await page.screenshot({path:path.join(root,'.preview-test/auth-recovery-arctic-desktop.png'),fullPage:true});
+ console.log('PASS: authentication and recovery use the approved emblem, forest scene and Arctic glass preview without live Auth.');
+
+
+ await page.goto(origin+'/settings');
+ await page.getByText('Synthetic read-only demo',{exact:false}).first().waitFor();
+ const reminderSwitch=page.getByRole('switch',{name:'Class reminders',exact:true});
+ const before=await reminderSwitch.getAttribute('aria-checked');
+ await reminderSwitch.click();
+ await reminderSwitch.and(page.locator(`[aria-checked="${before==='true'?'false':'true'}"]`)).waitFor();
+ await reminderSwitch.click();
+ await reminderSwitch.and(page.locator(`[aria-checked="${before}"]`)).waitFor();
+ await page.getByRole('button',{name:'Account',exact:true}).click();
+ const upload=page.getByRole('dialog',{name:'Account'}).locator('input[type=file]');
+ assert.ok(await upload.count(),'Avatar upload control must be probed');
+ await upload.first().setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:Buffer.from('synthetic demo bytes')});
+ await page.getByText('Uploads are disabled in the synthetic demo.',{exact:true}).waitFor();
+ assert.equal(await page.evaluate(()=>localStorage.length),0,'Demo interactions must not persist data');
+ await page.getByRole('button',{name:'Close settings',exact:true}).click();
+ await page.getByRole('button',{name:'Manage',exact:true}).first().click();
+ await page.getByRole('button',{name:'Connect Telegram',exact:true}).click();
+ await page.getByText('This is a read-only synthetic demo. Changes and integrations are disabled.',{exact:true}).waitFor();
+ await page.getByRole('button',{name:/^(Retry setup|Enable reminders)$/}).click();
+ await page.getByText('Push is disabled in the synthetic demo.',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'Close settings',exact:true}).click();
+ await page.getByText('Arctic Dark is the CrysTrack theme.',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'Privacy & Data',exact:true}).click();
+ await page.getByTestId('ai-privacy-controls').waitFor();
+ assert.equal(await page.getByRole('switch',{name:'Use external AI',exact:true}).isDisabled(),true);
+ assert.equal(await page.getByRole('switch',{name:'Include my Wealth data',exact:true}).isDisabled(),true);
+ assert.equal(await page.getByRole('button',{name:'Clear local AI history',exact:true}).isDisabled(),true);
+ await page.getByRole('button',{name:'Review what AI receives',exact:true}).click();
+ await page.getByLabel('Current automatic AI context',{exact:true}).waitFor();
+ assert.match(await page.getByLabel('Current automatic AI context',{exact:true}).textContent(),/Synthetic context only/);
+ assert.equal(await page.evaluate(()=>localStorage.length),0,'Synthetic privacy review never persists permission');
+ signals.push(await page.evaluate(()=>window.__previewSignals));
+ assert.deepEqual(outbound,[],'The browser attempted an external network request');
+ for(const sample of signals) {
+  assert.equal(sample.offlineStorage,0);assert.equal(sample.offlineLocks,0);assert.equal(sample.geolocation,0);assert.equal(sample.push,0);assert.equal(sample.worker,0);assert.deepEqual(sample.socket,[]);assert.deepEqual(sample.beacon,[]);
+  for(const url of sample.fetch) assert.equal(new URL(url,origin).origin,origin,'Browser transport left the demo origin');
  }
+ assert.deepEqual(browserErrors,[],'Browser runtime errors');
+ const artifactDir=path.join(root,'.preview-test');fs.mkdirSync(artifactDir,{recursive:true});
+ await page.goto(origin+'/');await page.getByRole('heading',{name:'Life overview',exact:true}).waitFor();
+ await page.screenshot({path:path.join(artifactDir,'synthetic-today.png'),fullPage:true});
+ await page.setViewportSize({width:390,height:844});await page.goto(origin+'/tasks');
+ await page.getByText('Synthetic read-only demo',{exact:false}).first().waitFor();
+ const mobileForest=await page.locator('.arctic-scene img').evaluate(async image=>{await image.decode();return new URL(image.currentSrc).pathname;});
+ assert.equal(mobileForest,'/arctic/forest-828.webp');
+ await page.screenshot({path:path.join(artifactDir,'synthetic-mobile.png'),fullPage:true});
+
+ // Persist actual rendered synthetic screenshots for the eight approved doors.
+ // No real account, production URL, write, hosted credentials or private HTML.
+ // This is evidence capture, not a claim that pixels match the reference.
+ await page.emulateMedia({reducedMotion:'reduce'});
+ // The fictional timetable and reporting fixture are pinned to this day.
+ // Set only the browser clock for screenshot consistency, not production data.
+ await page.clock.setFixedTime(new Date('2026-12-16T14:08:00+01:00'));
+ const visualRoutes=[
+  ['today','/','Life overview'],
+  ['tasks','/tasks','Your tasks'],
+  ['assignments','/assignments','Assignments, honest dates.'],
+  ['goals','/goals','Goals, checked in.'],
+  ['calendar','/calendar','Calendar, with the timetable.'],
+  ['wealth','/finance','Money moved'],
+  ['history','/history','History, as recorded.'],
+  ['settings','/settings','Settings.'],
+ ];
+ const visualDir=path.join(artifactDir,'visual');fs.mkdirSync(visualDir,{recursive:true});
+ const measurements=[];
+ for(const viewport of [{width:1440,height:900},{width:1366,height:768},{width:1280,height:600},{width:1024,height:768},{width:768,height:1024},{width:390,height:844},{width:360,height:800}]) {
+  await page.setViewportSize(viewport);
+  for(const [name,route,heading] of visualRoutes) {
+   assert.equal((await page.goto(origin+route)).status(),200,route);
+   await page.getByText('Synthetic read-only demo',{exact:false}).first().waitFor({state:'visible'});
+   await page.getByRole('heading',{name:heading,exact:true}).first().waitFor({state:'visible'});
+   await page.locator('#dump-box-input').waitFor({state:'visible'});
+   if(name==='today'){
+    await page.locator('.panorama[data-class-state="ready"]').waitFor({state:'visible'});
+    await page.locator('.panorama .class-pin').first().waitFor({state:'visible'});
+    await page.locator('.today-head .day-context').getByText('2 classes',{exact:true}).waitFor({state:'visible'});
+    await page.locator('.overview-panel .balance-value').first().waitFor({state:'visible'});
+    const gauge=page.locator('.rhythm-panel .gauge-wrap');
+    await gauge.waitFor({state:'visible'});
+    assert.equal(await gauge.locator('.gauge-ticks line').count(),25,'Approved gauge tick marks');
+    const g=await gauge.evaluate(el=>{const r=el.getBoundingClientRect(),n=el.querySelector('.gauge-number').getBoundingClientRect();return{w:r.width,h:r.height,x:n.x+n.width/2-r.x,y:n.y-r.y,n:n.height};});
+    assert.ok(Math.abs(g.x-g.w/2)<1&&Math.abs(g.y-(g.h/2-g.n*.22))<1,'Percentage is centered at approved vertical offset');
+    assert.equal(await page.locator('.week-panel .chart-grid span').count(),3,'Chart scale/gridlines');
+    assert.equal(await page.locator('.week-panel .bar-column').count(),7,'Seven weekly bars');
+    assert.equal(await page.locator('.week-panel .bar-column[aria-pressed=true]').count(),1,'Selected weekday and tooltip');
+    assert.equal(await page.locator('.week-panel .bar-column.selected .bar-tooltip').count(),1);
+
+   }
+   if(name==='history'){await page.locator('.arctic-history-toolbar').waitFor({state:'visible'});await page.locator('.history-timeline').waitFor({state:'visible'});}
+   if(name==='assignments') await page.locator('.assignment-horizon').waitFor({state:'visible'});
+   if(name==='goals'){await page.locator('.arctic-goal-summary').waitFor({state:'visible'});await page.getByRole('heading',{name:'Savings, with purpose'}).waitFor({state:'visible'});}
+   if(name==='calendar'){
+    await page.locator('[data-calendar-state="ready"] .arctic-calendar-grid').waitFor({state:'visible'});
+    assert.equal(await page.locator('.calendar-grid .calendar-day').count(),42,'Approved month grid always has six rows');
+    assert.equal(await page.locator('.arctic-agenda-panel details').count(),0,'Agenda is flat, not legacy accordion');
+    await page.locator('.agenda-class .agenda-time strong').first().waitFor({state:'visible'});
+    await page.locator('.agenda-class .agenda-copy h3').first().waitFor({state:'visible'});
+    const dot=page.locator('.calendar-dots i').first();
+    const geometry=await dot.evaluate(el=>({w:el.getBoundingClientRect().width,h:el.getBoundingClientRect().height,r:getComputedStyle(el).borderRadius}));
+    assert.ok(Math.abs(geometry.w-4)<.5&&Math.abs(geometry.h-4)<.5&&geometry.r==='50%','Calendar uses circular 4px dots');
+   }
+   if(name==='wealth') await page.locator('.arctic-balance-panel').waitFor({state:'visible'});
+   // History can keep a connection open. Capture after the rendered UI, fonts and images are ready instead of requiring network silence.
+   await page.waitForLoadState('domcontentloaded');
+   await page.evaluate(async()=>{
+    await document.fonts.ready;
+    await Promise.all(Array.from(document.images).filter(image=>image.loading!=='lazy').map(image=>image.decode().catch(()=>{})));
+    window.scrollTo(0,0);
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+   });
+   const metrics=await page.evaluate(()=>{
+    const rect=selector=>{
+     const el=document.querySelector(selector);
+     if(!el)return null;
+     const r=el.getBoundingClientRect();
+     return {x:r.x,y:r.y,width:r.width,height:r.height};
+    };
+    return {
+     viewport:{width:innerWidth,height:innerHeight},
+     document:{width:document.documentElement.scrollWidth,height:document.documentElement.scrollHeight},
+     header:rect('.arctic-topbar'),rail:rect('.arctic-rail'),main:rect('.arctic-main'),
+     overview:rect('.overview-panel'),stage:rect('.pin-stage'),
+     dock:rect('.arctic-dock'),
+     fonts:[...document.fonts].map(font=>({family:font.family,status:font.status})),
+    };
+   });
+   assert.ok(metrics.document.width<=viewport.width+1,name+' has horizontal overflow at '+viewport.width);
+   const filename=name+'-'+viewport.width+'x'+viewport.height+'.png';
+   await page.screenshot({path:path.join(visualDir,filename),fullPage:false,animations:'disabled'});
+   if([1440,390].includes(viewport.width)){
+    await page.screenshot({path:path.join(visualDir,name+'-full-'+viewport.width+'x'+viewport.height+'.png'),fullPage:true,animations:'disabled'});
+   }
+   measurements.push({name,route,filename,...metrics});
+   console.log('Visual evidence: '+filename+'; document width '+metrics.document.width);
+   if(name==='today' && [1440,390].includes(viewport.width)){
+    assert.ok(metrics.stage && metrics.stage.height>0,'Class timeline must be rendered');
+    const pins=page.locator('.panorama .class-pin');
+    for(let i=0;i<Math.min(2,await pins.count());i++){
+     await pins.nth(i).click();
+     const detail=page.getByRole('dialog').filter({has:page.getByRole('button',{name:'Close class details'})});
+     await detail.waitFor({state:'visible'});
+     await detail.locator('.class-forest-photo').evaluate(async image=>{await image.decode();if(!image.naturalWidth)throw Error('Class forest failed to decode');});
+     await page.screenshot({path:path.join(visualDir,'today-class-'+(i+1)+'-'+viewport.width+'x'+viewport.height+'.png'),fullPage:false,animations:'disabled'});
+     await detail.getByRole('button',{name:'Close class details'}).click();
+     await detail.waitFor({state:'hidden'});
+    }
+   }
+  }
+ }
+ assert.deepEqual(outbound,[],'Visual evidence must remain on the local synthetic origin');
+ assert.deepEqual(browserErrors,[],'Visual capture browser runtime errors');
+ fs.writeFileSync(path.join(visualDir,'measurements.json'),JSON.stringify({
+  revision:process.env.GITHUB_SHA||null,
+  mode:'synthetic-v1',browser:'Chromium',reducedMotion:true,
+  note:'Synthetic data and safety banner differ from private reference; screenshots are not a pixel-diff verdict.',
+  measurements,
+ },null,2));
+ await browser.close();browser=undefined;await stop();
+ console.log('PASS: Chromium navigation across 13 routes, switch interaction and upload probe made zero external requests, no geolocation/push/session transport, and no runtime errors.');
+ const blocked=await start({...demoEnv,CRYSTRACK_PREVIEW_MODE:''});
+ for(const route of ['/','/api/profile','/api/auth/callback?code=fake','/_next/static/synthetic.js']) assert.equal((await fetch(blocked+route)).status,503,route);
+ await stop();
+ console.log('PASS: missing runtime demo flag fails closed, including API, callback and static assets.');
+ fs.writeFileSync(path.join(artifactDir,'result.json'),JSON.stringify({routes,apiWriters:apiWriterInventory().length,externalRequests:outbound,offlineStorageActivations:signals.reduce((n,s)=>n+s.offlineStorage,0),offlineLockRequests:signals.reduce((n,s)=>n+s.offlineLocks,0),clientArtifactMarkersAbsent:markers.length,blockedMode:'passed',browserErrors},null,2));
+} finally {if(browser)await browser.close();await stop();}
+,exact:true}).click();
+ const amountTrigger=page.locator('.wealth-balance .money-amount-trigger');
+ await amountTrigger.waitFor();
+ assert.equal(await amountTrigger.evaluate(el=>getComputedStyle(el).textDecorationLine),'none');
+ await amountTrigger.click();
+ const details=page.getByRole('dialog',{name:'Amount details'});
+ await details.waitFor();
+ assert.equal(await details.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(20, 37, 46)');
+ await details.getByRole('button',{name:'Close details'}).click();
+ await details.waitFor({state:'hidden'});
+ await page.getByRole('button',{name:'₦',exact:true}).click();
 
  // The restricted Preview must show the same Arctic brand and forest scene,
  // without creating a real Supabase client or exposing live auth controls.
