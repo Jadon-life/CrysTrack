@@ -92,7 +92,7 @@ function entry(
   const sql = `INSERT INTO money_entries(id,user_id,type,flow_kind,category,amount,date${extra ? ',expected_flow_id' : ''}) VALUES('${id}','${u}',${q(type)},${kind === null ? 'NULL' : q(kind)},${category === null ? 'NULL' : q(category)},${q(amount)},${q(date)}${extra ? ',' + q(extra) : ''})`;
   // Preserve the legacy shape (e.g. expense type with savings flow) as
   // historical synthetic data rather than giving the browser DML rights.
-  if (['saving', 'savings_release'].includes(kind)) localSql(sql);
+  if (extra || ['saving', 'savings_release', 'borrow', 'lend', 'liability_repayment', 'receivable_repayment'].includes(kind)) localSql(sql);
   else owner(u, sql);
   return id;
 }

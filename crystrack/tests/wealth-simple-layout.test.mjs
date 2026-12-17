@@ -37,8 +37,8 @@ test('Wealth has only the approved four main panels, with contextual access to o
  for(const section of ['>Bills coming</h2>','>Debts</h2>','title="Expected money"'])assert.ok(at(section)>commitments);
  assert.doesNotMatch(page,/<MonthlyBudgets|<CsvTools|title="More"|Spending insights & forecast/);
  assert.match(page,/<RecurringBills currency=\{currency\} rate=\{rate\} ledgerRevision=\{ledgerRevision\} onChange=\{load\} \/>/);
- assert.match(page,/patch\('\/api\/wealth\/debts'/);
- assert.match(page,/patch\('\/api\/wealth\/expected'/);
+ assert.match(page,/saveCommitment\('debt_repay', patch, '\/api\/wealth\/debts'/);
+ assert.match(page,/saveCommitment\('expected_confirm', patch, '\/api\/wealth\/expected'/);
 });
 
 test('no tab view hides the overview any more', () => {

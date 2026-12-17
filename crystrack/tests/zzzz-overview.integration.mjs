@@ -60,7 +60,7 @@ const fixture = (zone = 'Africa/Lagos') => {
 const read = (u) => build(json(u, 'wealth_overview_read()'), u);
 const add = (u, amount = '1.00', date = '2026-10-02T12:00Z', kind = 'income', extra = '') => {
   const sql = `INSERT INTO money_entries(user_id,type,flow_kind,amount,date,category) VALUES('${u}','${kind === 'savings_release' ? 'transfer' : ['borrow', 'receivable_repayment'].includes(kind) ? 'income' : ['lend', 'liability_repayment'].includes(kind) ? 'expense' : kind}','${kind}',${amount},${q(date)},'Food')${extra}`;
-  return ['saving', 'savings_release'].includes(kind) ? localSql(sql) : owner(u, sql);
+  return ['saving', 'savings_release', 'borrow', 'lend', 'liability_repayment', 'receivable_repayment'].includes(kind) ? localSql(sql) : owner(u, sql);
 };
 const fail = (f) => assert.throws(f, /psql|docker/);
 const snapshot = (u) =>
@@ -278,8 +278,7 @@ test('foreign debt origin is either rejected by existing guards or refused by re
   const a = fixture(),
     b = fixture(),
     debt = randomUUID();
-  owner(
-    b,
+  localSql(
     `INSERT INTO wealth_debts(id,user_id,kind,counterparty,original_amount,outstanding_amount) VALUES('${debt}','${b}','liability','Synthetic foreign',1,1)`,
   );
   try {
@@ -296,12 +295,11 @@ test('concurrent atomic source/debt transaction never creates mixed report snaps
   const u = fixture();
   add(u, '100.00');
   const debt = randomUUID();
-  owner(
-    u,
+  localSql(
     `INSERT INTO wealth_debts(id,user_id,kind,counterparty,original_amount,outstanding_amount) VALUES('${debt}','${u}','liability','Synthetic atomic',10,10)`,
   );
   assertTarget();
-  const sql = `BEGIN;SET LOCAL ROLE authenticated;SET LOCAL request.jwt.claims='{"sub":"${u}","role":"authenticated"}';INSERT INTO money_entries(user_id,type,flow_kind,amount,date) VALUES('${u}','income','income',10,'2026-10-01');SELECT pg_sleep(0.2);UPDATE wealth_debts SET outstanding_amount=0,status='settled' WHERE id='${debt}';COMMIT;`;
+  const sql = `BEGIN;SET LOCAL ROLE authenticated;SET LOCAL request.jwt.claims='{"sub":"${u}","role":"authenticated"}';SELECT wealth_commitment_submit('${randomUUID()}','debt_repay','{"id":"${debt}","amount":"10.00","occurredAt":"2026-10-01"}');SELECT pg_sleep(0.2);COMMIT;`;
   const child = spawn(
     'docker',
     [
@@ -332,11 +330,11 @@ test('concurrent atomic source/debt transaction never creates mixed report snaps
     const s = read(u).summary;
     assert.ok(
       (s.availableBalance === '100.00' && s.liabilities === '10.00') ||
-        (s.availableBalance === '110.00' && s.liabilities === '0.00'),
+        (s.availableBalance === '90.00' && s.liabilities === '0.00'),
     );
   }
   await done;
-  assert.equal(read(u).summary.netPosition, '110.00');
+  assert.equal(read(u).summary.netPosition, '90.00');
 });
 test('real local Auth/PostgREST rejects forged JWT/owner arguments and exposes only owned snapshot', async () => {
   const keys = readLocalKeys(),

@@ -123,7 +123,7 @@ test('every-weekday is schedule metadata, never an invented one-off date', () =>
 });
 
 test('confirm filing preserves frequency where the schema supports it', () => {
-  const confirm = fs.readFileSync('src/db/migrations/0035_dump_filing_transaction.sql', 'utf8');
+  const confirm = fs.readFileSync('src/db/migrations/0041_dump_confirmation_semantics.sql', 'utf8');
   // Goals: checkin_config daily / weekly-on-named-day (migration 0002 column).
   assert.match(confirm, /INSERT INTO public\.goals\([^\n]*checkin_config/);
   assert.match(confirm, /frequency = 'daily' THEN '\[\]'::jsonb ELSE jsonb_build_array\(weekday\)/);

@@ -5,14 +5,14 @@ import { createClient } from '@supabase/supabase-js';
 import { readLocalKeys } from '../scripts/local-supabase.mjs';
 
 const keys = readLocalKeys();
-const client = () => createClient(keys.NEXT_PUBLIC_SUPABASE_URL, keys.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+const client = (key = keys.NEXT_PUBLIC_SUPABASE_ANON_KEY) => createClient(keys.NEXT_PUBLIC_SUPABASE_URL, key,
   { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
 async function account() {
   const actor = client();
   const { data, error } = await actor.auth.signUp({ email: `dump-${randomUUID()}@example.invalid`, password: randomUUID() + 'aA1!' });
   assert.equal(error, null);
   assert.ok(data.session);
-  return actor;
+  return { actor, id: data.user.id };
 }
 
 test('Dump capture is owner scoped, transactional and replayable after an unobserved response', async () => {
@@ -22,10 +22,13 @@ test('Dump capture is owner scoped, transactional and replayable after an unobse
       position: 0, raw_segment: 'Synthetic task', title: 'Synthetic task', proposed_type: 'task',
       confidence: 0.9, date_certainty: 'unknown', reasons: [], extracted: {}, status: 'proposed',
     }] };
-  const submit = (actor, body) => actor.rpc('dump_capture_submit', body);
+  const service = client(keys.SUPABASE_SERVICE_ROLE_KEY);
+  const submit = (account, body) => service.rpc('dump_capture_classified', { ...body, p_owner: account.id });
+  assert.ok((await owner.actor.rpc('dump_capture_submit', request)).error);
+  assert.ok((await owner.actor.rpc('dump_capture_classified', { ...request, p_owner: other.id })).error);
   const malformed = { ...request, p_proposals: [...request.p_proposals, { ...request.p_proposals[0] }] };
   assert.equal((await submit(owner, malformed)).error?.code, '23505');
-  assert.deepEqual((await owner.from('dumps').select('id').eq('idempotency_key', request.p_request_id)).data, []);
+  assert.deepEqual((await owner.actor.from('dumps').select('id').eq('idempotency_key', request.p_request_id)).data, []);
 
   const duplicate = await Promise.all([submit(owner, request), submit(owner, request)]);
   assert.ok(duplicate.every(result => !result.error));
@@ -35,7 +38,7 @@ test('Dump capture is owner scoped, transactional and replayable after an unobse
   assert.equal(duplicate[0].data.dump.capture_timezone, 'Africa/Lagos');
   assert.equal(Date.parse(duplicate[0].data.dump.captured_at), Date.parse(request.p_captured_at));
   assert.equal((await submit(owner, { ...request, p_text: 'Changed text' })).error?.code, 'PT409');
-  assert.deepEqual((await other.from('dump_items').select('id').eq('id', duplicate[0].data.items[0].id)).data, []);
+  assert.deepEqual((await other.actor.from('dump_items').select('id').eq('id', duplicate[0].data.items[0].id)).data, []);
   assert.equal((await submit(other, request)).data.replayed, false);
-  assert.ok((await submit(client(), request)).error);
+  assert.ok((await client().rpc('dump_capture_classified', { ...request, p_owner: owner.id })).error);
 });

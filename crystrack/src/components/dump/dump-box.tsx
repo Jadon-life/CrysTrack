@@ -187,7 +187,10 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
   const [message, setMessage] = useState<string | null>(null);
   const [watchlist, setWatchlist] = useState<Item[]>([]);
   const [counterparties, setCounterparties] = useState<Record<string, string>>({});
-  const [fieldEdits, setFieldEdits] = useState<Record<string, { title?: string; amount?: string; eventDate?: string; frequency?: string }>>({});
+  const [fieldEdits, setFieldEdits] = useState<Record<string, {
+    title?: string; amount?: string; eventDate?: string; frequency?: string;
+    debtKind?: string; debtMovement?: string; direction?: string; budgetMonth?: string;
+  }>>({});
   const [history, setHistory] = useState<Array<{ id: string; raw_text: string; created_at: string; items: Item[] }> | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -322,6 +325,10 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
         ...(fe.eventDate !== undefined
           ? { eventDate: fe.eventDate || null, dateCertainty: fe.eventDate ? 'confirmed' : 'unknown' } : {}),
         ...(fe.frequency ? { frequency: fe.frequency } : {}),
+        ...(fe.debtKind ? { debtKind: fe.debtKind } : {}),
+        ...(fe.debtMovement ? { debtMovement: fe.debtMovement } : {}),
+        ...(fe.direction ? { direction: fe.direction } : {}),
+        ...(fe.budgetMonth ? { budgetMonth: fe.budgetMonth } : {}),
       });
       removedIds.current.add(item.id);
       setItems(prev => prev.filter(i => i.id !== item.id));
@@ -645,7 +652,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                           onChange={(e) => setFieldEdits((prev) => ({ ...prev, [item.id]: { ...prev[item.id], eventDate: e.target.value } }))}
                           className="min-h-10 rounded-lg border border-white/10 bg-black/30 px-2 text-xs text-white"
                         />
-                        {effectiveType === 'bill' && (
+                        {(effectiveType === 'bill' || effectiveType === 'expected') && (
                           <>
                             <label className="sr-only" htmlFor={`dump-frequency-${item.id}`}>Repeat schedule for {item.title}</label>
                             <select
@@ -655,14 +662,19 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                               className="min-h-10 rounded-lg border border-white/10 bg-black/30 px-2 text-xs text-white"
                             >
                               <option value="" disabled>Choose repeat schedule</option>
+                              {effectiveType === 'expected' && <option value="one_off">One off</option>}
                               <option value="weekly">Weekly</option>
                               <option value="monthly">Monthly</option>
                               <option value="quarterly">Quarterly</option>
                               <option value="yearly">Yearly</option>
+                              {effectiveType === 'expected' && <option value="irregular">Irregular</option>}
                             </select>
                           </>
                         )}
                       </div>
+                      {(effectiveType === 'expense' || effectiveType === 'income') && !item.event_date && !fieldEdits[item.id]?.eventDate && (
+                        <p className="text-xs text-white/70">Uses the original capture time unless you choose a date.</p>
+                      )}
                       <p className="mt-1 text-[11px] text-white/45">Fix anything wrong — CrysTrack learns from your correction.</p>
                       {notSure && (
                         <span className="dump-review-uncertainty mt-1 inline-block rounded-full px-2 py-0.5 text-xs font-semibold">
@@ -684,7 +696,39 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                           placeholder="Who with?"
                           className="min-h-10 w-28 rounded-lg border border-white/10 bg-black/30 px-2 text-xs text-white placeholder:text-white/40"
                         />
+                        <select aria-label={`Who owes the money for ${item.title}`}
+                          value={fieldEdits[item.id]?.debtKind ?? ''}
+                          onChange={e => setFieldEdits(prev => ({ ...prev, [item.id]: { ...prev[item.id], debtKind: e.target.value } }))}
+                          className="min-h-10 rounded-lg border border-white/10 bg-black/30 px-2 text-xs text-white">
+                          <option value="" disabled>Choose who owes</option>
+                          <option value="liability">I owe someone</option>
+                          <option value="receivable">Someone owes me</option>
+                        </select>
+                        <select aria-label={`Cash movement for ${item.title}`}
+                          value={fieldEdits[item.id]?.debtMovement ?? ''}
+                          onChange={e => setFieldEdits(prev => ({ ...prev, [item.id]: { ...prev[item.id], debtMovement: e.target.value } }))}
+                          className="min-h-10 rounded-lg border border-white/10 bg-black/30 px-2 text-xs text-white">
+                          <option value="" disabled>Choose whether cash moved</option>
+                          <option value="existing">Existing debt · no new movement</option>
+                          <option value="new">New borrowing or lending</option>
+                        </select>
                       </>
+                    )}
+                    {effectiveType === 'expected' && (
+                      <select aria-label={`Expected direction for ${item.title}`}
+                        value={fieldEdits[item.id]?.direction ?? item.extracted?.direction ?? ''}
+                        onChange={e => setFieldEdits(prev => ({ ...prev, [item.id]: { ...prev[item.id], direction: e.target.value } }))}
+                        className="min-h-10 rounded-lg border border-white/10 bg-black/30 px-2 text-xs text-white">
+                        <option value="" disabled>Choose direction</option>
+                        <option value="income">Expected income</option>
+                        <option value="expense">Expected expense</option>
+                      </select>
+                    )}
+                    {effectiveType === 'budget' && (
+                      <input type="month" aria-label={`Budget month for ${item.title}`}
+                        value={fieldEdits[item.id]?.budgetMonth ?? ''}
+                        onChange={e => setFieldEdits(prev => ({ ...prev, [item.id]: { ...prev[item.id], budgetMonth: e.target.value } }))}
+                        className="min-h-10 rounded-lg border border-white/10 bg-black/30 px-2 text-xs text-white" />
                     )}
                     <label className="sr-only" htmlFor={`dump-type-${item.id}`}>
                       Correct type for {item.title}

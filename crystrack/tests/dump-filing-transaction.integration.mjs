@@ -5,6 +5,8 @@ import { createClient } from '@supabase/supabase-js';
 import { localSql, readLocalKeys } from '../scripts/local-supabase.mjs';
 
 const keys = readLocalKeys();
+const trusted = createClient(keys.NEXT_PUBLIC_SUPABASE_URL, keys.SUPABASE_SERVICE_ROLE_KEY,
+  { auth: { persistSession: false, autoRefreshToken: false } });
 async function account() {
   const client = createClient(keys.NEXT_PUBLIC_SUPABASE_URL, keys.NEXT_PUBLIC_SUPABASE_ANON_KEY,
     { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
@@ -17,9 +19,10 @@ async function account() {
   return { client, id };
 }
 
-async function capture(owner, kind, extra = {}) {
-  const { data, error } = await owner.client.rpc('dump_capture_submit', {
-    p_request_id: randomUUID(), p_text: 'Synthetic filing', p_source: 'manual_dump', p_captured_at: null, p_timezone: 'Africa/Lagos',
+async function capture(owner, kind, extra = {}, capturedAt = null) {
+  const { data, error } = await trusted.rpc('dump_capture_classified', {
+    p_owner: owner.id,
+    p_request_id: randomUUID(), p_text: 'Synthetic filing', p_source: 'manual_dump', p_captured_at: capturedAt, p_timezone: 'Africa/Lagos',
     p_proposals: [{ position: 0, raw_segment: 'Synthetic filing', title: 'Synthetic filing', proposed_type: kind,
       confidence: 0.9, date_certainty: 'unknown', reasons: [], extracted: {}, status: 'proposed', ...extra }],
   });
@@ -28,6 +31,22 @@ async function capture(owner, kind, extra = {}) {
 }
 const file = (actor, id, edits = {}) => actor.client.rpc('dump_item_file', { p_id: id, p_input: { action: 'confirm', ...edits } });
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+
+function destinationFingerprint(owner) {
+  const tables = [
+    'money_entries', 'finance_targets', 'goals', 'assignments', 'recurring_tasks', 'notes',
+    'wealth_recurring_bills', 'wealth_bill_occurrences', 'wealth_monthly_budgets', 'wealth_expected_flows',
+    'wealth_debts', 'activity_events', 'reminders', 'dump_items', 'dump_corrections',
+    'crystrack_finance_write.receipts', 'crystrack_finance_write.commitment_receipts',
+    'crystrack_dump_filing.receipts',
+  ];
+  const hash = source => `SELECT md5(coalesce(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text)::text,'[]')) FROM ${source}`;
+  return localSql([
+    ...tables.map(table => hash(`${table} t WHERE t.user_id='${owner}'`)),
+    ...['task_schedules','task_occurrences'].map(table => hash(
+      `${table} t JOIN recurring_tasks r ON r.id=t.task_id WHERE r.user_id='${owner}'`)),
+  ].join(';'));
+}
 
 test('all supported filing destinations commit and return the original receipt on retry', async () => {
   const owner = await account();
@@ -43,27 +62,82 @@ test('all supported filing destinations commit and return the original receipt o
     ['note', 'note', {}],
     ['bill', 'wealth_recurring_bill', { amount: 124.32, event_date: today, date_certainty: 'confirmed',
       extracted: { wealthCategory: 'Utilities', frequency: 'monthly' } }],
-    ['budget', 'wealth_monthly_budget', { amount: 74.42, extracted: { wealthCategory: 'Food' } }],
-    ['expected', 'wealth_expected_flow', { amount: 12.53, extracted: { direction: 'expense' } }],
-    ['debt', 'wealth_debt', { amount: 42.67, extracted: { counterparty: 'Synthetic person', debtKind: 'liability' } }],
+    ['budget', 'wealth_monthly_budget', { amount: 74.42, extracted: { wealthCategory: 'Food' } }, { budgetMonth: today.slice(0, 7) }],
+    ['expected', 'wealth_expected_flow', { amount: 12.53, extracted: { direction: 'expense', frequency: 'one_off' } }],
+    ['debt', 'wealth_debt', { amount: 42.67, extracted: { counterparty: 'Synthetic person', debtKind: 'liability' } }, { debtKind: 'liability', debtMovement: 'existing' }],
   ];
-  for (const [kind, destination, extra] of scenarios) {
+  // Abort after every destination, including any child writes and linked
+  // receipts. Execute both the failure and successful replay for each card.
+  const guard = 'phase4_filing_fault_' + owner.id.replaceAll('-', '');
+  localSql(`CREATE FUNCTION crystrack_dump_filing.${guard}() RETURNS trigger LANGUAGE plpgsql AS
+    $$BEGIN IF NEW.user_id='${owner.id}' THEN RAISE EXCEPTION 'Synthetic end-of-filing failure'; END IF; RETURN NEW; END$$;`);
+  try {
+  for (const [kind, destination, extra, edits] of scenarios) {
     const id = await capture(owner, kind, extra);
-    const committed = await file(owner, id);
+    const before = destinationFingerprint(owner.id);
+    localSql(`CREATE TRIGGER ${guard} BEFORE INSERT ON crystrack_dump_filing.receipts
+      FOR EACH ROW EXECUTE FUNCTION crystrack_dump_filing.${guard}();`);
+    try {
+      assert.equal((await file(owner, id, edits)).error?.message, 'Synthetic end-of-filing failure', destination);
+      assert.equal(destinationFingerprint(owner.id), before, destination);
+    } finally {
+      localSql(`DROP TRIGGER ${guard} ON crystrack_dump_filing.receipts;`);
+    }
+    const committed = await file(owner, id, edits);
     assert.equal(committed.error, null, `${kind} ${JSON.stringify(committed.error)}`);
     assert.equal(committed.data.item.created_record_type, destination);
-    const replay = await file(owner, id);
+    const replay = await file(owner, id, edits);
     assert.equal(replay.data.replayed, true);
     assert.equal(replay.data.item.created_record_id, committed.data.item.created_record_id);
     if (destination === 'dump_item_watchlist') {
-      const firm = await file(owner, id, { eventDate: today, dateCertainty: 'confirmed' });
+      const firmEdits = { eventDate: today, dateCertainty: 'confirmed' };
+      const watchlist = destinationFingerprint(owner.id);
+      localSql(`CREATE TRIGGER ${guard} BEFORE INSERT ON crystrack_dump_filing.receipts
+        FOR EACH ROW EXECUTE FUNCTION crystrack_dump_filing.${guard}();`);
+      try {
+        assert.equal((await file(owner, id, firmEdits)).error?.message, 'Synthetic end-of-filing failure');
+        assert.equal(destinationFingerprint(owner.id), watchlist);
+      } finally {
+        localSql(`DROP TRIGGER ${guard} ON crystrack_dump_filing.receipts;`);
+      }
+      const firm = await file(owner, id, firmEdits);
       assert.equal(firm.error, null, JSON.stringify(firm.error));
       assert.equal(firm.data.item.created_record_type, 'assignment');
       assert.equal((await file(owner, id, { eventDate: today, dateCertainty: 'confirmed' })).data.replayed, true);
     }
   }
+  } finally {
+    localSql(`DROP FUNCTION crystrack_dump_filing.${guard}();`);
+  }
   assert.equal(localSql(`SELECT current_amount FROM public.finance_targets WHERE user_id='${owner.id}'`), '9.87');
   assert.equal(localSql(`SELECT count(*) FROM public.activity_events WHERE user_id='${owner.id}' AND type='finance_entry'`), '3');
+});
+
+test('capture accounting, tentative dates, budget month and debt choices survive server validation', async () => {
+  const owner = await account();
+  const captureTime = '2026-11-30T23:42:00Z'; // already Dec 1 in Lagos
+  const expense = await capture(owner, 'expense', { amount: '9.30' }, captureTime);
+  assert.equal((await file(owner, expense)).error, null);
+  assert.equal(localSql(`SELECT date = '${captureTime}'::timestamptz FROM money_entries WHERE id='${expense}'`), 't');
+  const goal = await capture(owner, 'goal', { event_date: '2090-01-02', date_certainty: 'tentative' });
+  assert.equal((await file(owner, goal)).error, null);
+  assert.equal(localSql(`SELECT deadline IS NULL FROM goals WHERE id='${goal}'`), 't');
+  const expected = await capture(owner, 'expected', { amount: '3.75', event_date: '2090-01-02', date_certainty: 'tentative',
+    extracted: { frequency: 'weekly' } });
+  assert.equal((await file(owner, expected)).error?.code, 'PT400');
+  assert.equal((await file(owner, expected, { direction: 'expense' })).error, null);
+  assert.equal(localSql(`SELECT direction, expected_on IS NULL, timing_hint FROM wealth_expected_flows WHERE id='${expected}'`),
+    'expense|t|Tentative date from Dump: 2090-01-02');
+  const bill = await capture(owner, 'budget', { amount: '100.00', extracted: { wealthCategory: 'Food' } });
+  assert.equal((await file(owner, bill)).error?.code, 'PT400');
+  assert.equal((await file(owner, bill, { budgetMonth: '2020-01' })).error?.code, 'PT409');
+  const debt = await capture(owner, 'debt', { amount: '5.00', extracted: { counterparty: 'Synthetic person' } });
+  assert.equal((await file(owner, debt)).error?.code, 'PT400');
+  assert.equal((await file(owner, debt, { debtKind: 'receivable', debtMovement: 'existing' })).error, null);
+  assert.equal(localSql(`SELECT count(*) FROM money_entries WHERE debt_id='${debt}'`), '0');
+  const repayment = await capture(owner, 'expense', { amount: '5.00', extracted: { requiresLinkedDebt: true } });
+  assert.equal((await file(owner, repayment)).error?.code, 'PT400');
+  assert.equal(localSql(`SELECT count(*) FROM money_entries WHERE id='${repayment}'`), '0');
 });
 
 test('Dump bill without a confirmed schedule leaves no commitment, correction or receipt', async () => {
@@ -108,7 +182,6 @@ test('filing rejects foreign and changed submissions, and serializes a bulk canc
 test('finance and Dump RPCs expose only authenticated execution and keep receipt tables private', () => {
   const functions = [
     'public.finance_entry_submit(uuid,text,numeric,timestamptz,text,text,text,uuid)',
-    'public.dump_capture_submit(uuid,text,text,timestamptz,text,jsonb)',
     'public.dump_item_file(uuid,jsonb)',
     'public.dump_items_cancel(uuid[])',
   ];
@@ -118,6 +191,9 @@ test('finance and Dump RPCs expose only authenticated execution and keep receipt
       has_function_privilege('anon',oid,'EXECUTE'), has_function_privilege('service_role',oid,'EXECUTE')
       FROM pg_proc WHERE oid='${signature}'::regprocedure`), 't|t|t|f|f');
   }
+  assert.equal(localSql(`SELECT has_function_privilege('authenticated',oid,'EXECUTE'),
+    has_function_privilege('anon',oid,'EXECUTE'), has_function_privilege('service_role',oid,'EXECUTE')
+    FROM pg_proc WHERE oid='public.dump_capture_classified(uuid,uuid,text,text,timestamptz,text,jsonb)'::regprocedure`), 'f|f|t');
   for (const table of ['crystrack_finance_write.receipts', 'crystrack_dump_filing.receipts']) {
     assert.equal(localSql(`SELECT relrowsecurity, has_table_privilege('authenticated',oid,'SELECT'),
       has_table_privilege('authenticated',oid,'INSERT') FROM pg_class WHERE oid='${table}'::regclass`), 't|f|f');
@@ -155,9 +231,9 @@ test('Dump ownership and lifecycle fields cannot be written directly', async () 
   assert.equal((await owner.client.from('dump_shadow_scores').insert({
     dump_item_id: foreignItem, user_id: owner.id, live_version: 'synthetic', shadow_version: 'synthetic',
     live_type_correct: false, shadow_type_correct: false, live_fully_correct: false, shadow_fully_correct: false,
-  })).error?.code, '23503');
+  })).error?.code, '42501');
   assert.equal((await owner.client.from('dump_model_state')
-    .insert({ user_id: owner.id, live_version: 'candidate-r24-2026-12' })).error?.code, '23514');
+    .insert({ user_id: owner.id, live_version: 'candidate-r24-2026-12' })).error?.code, '42501');
   assert.equal(localSql(`SELECT status FROM public.dump_items WHERE id='${item}'`), 'proposed');
 });
 

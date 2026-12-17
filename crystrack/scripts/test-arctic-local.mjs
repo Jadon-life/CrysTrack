@@ -77,7 +77,7 @@ try {
   assert.equal(wealth.reporting.ledgerCount, 0);
   assert.deepEqual(wealth.debts, []);
   assert.ok((await file(a, item.id, { action: 'confirm' }, 400)).error);
-  const filed = await file(a, item.id, { action: 'confirm', correctedType: 'debt', debtKind: 'liability' });
+  const filed = await file(a, item.id, { action: 'confirm', correctedType: 'debt', debtKind: 'liability', debtMovement: 'existing' });
   assert.match(filed.learned, /Learned/i);
   const debt = (await get(a, '/api/wealth')).debts;
   assert.equal(debt.length, 1);

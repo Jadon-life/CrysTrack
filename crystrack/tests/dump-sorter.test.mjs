@@ -100,7 +100,7 @@ test('migration 0026 keeps raw text, certainty, RLS and idempotency', () => {
 test('confirm route reuses item UUID for money (no double-count) and logs corrections', () => {
   const route = fs.readFileSync('src/app/api/dumps/items/[id]/confirm/route.ts', 'utf8');
   assert.match(route, /rpc\('dump_item_file', \{ p_id: id/);
-  const filing = fs.readFileSync('src/db/migrations/0035_dump_filing_transaction.sql', 'utf8');
+  const filing = fs.readFileSync('src/db/migrations/0041_dump_confirmation_semantics.sql', 'utf8');
   assert.match(filing, /finance_entry_submit\(p_id, kind/);
   assert.match(filing, /INSERT INTO public\.dump_corrections/);
   assert.match(filing, /INSERT INTO crystrack_dump_filing\.receipts/);

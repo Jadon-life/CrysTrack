@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import {
@@ -30,7 +31,9 @@ const schema = z
     frequency: z.enum(['one_off', 'daily', 'weekly', 'monthly', 'quarterly', 'yearly', 'irregular']).optional(),
     weekday: z.number().int().min(0).max(6).optional(),
     debtKind: z.enum(['liability', 'receivable']).optional(),
+    debtMovement: z.enum(['existing', 'new']).optional(),
     direction: z.enum(['income', 'expense']).optional(),
+    budgetMonth: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(),
     wealthCategory: z.string().trim().min(1).max(80).optional(),
     venue: z.string().trim().min(1).max(120).optional(),
   })
@@ -98,7 +101,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         truth,
       );
       const shadowScore = scoreProposal(shadow.proposal, truth);
-      const { error: scoreError } = await supabase.from('dump_shadow_scores').insert({
+      const trustedWriter = createAdminClient();
+      const { error: scoreError } = await trustedWriter.from('dump_shadow_scores').insert({
         dump_item_id: item.id,
         user_id: user.id,
         live_version: shadow.liveVersion,
@@ -115,13 +119,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       if (!scoreError) {
         const { data: stateRow } = await supabase
           .from('dump_model_state').select('*').eq('user_id', user.id).maybeSingle();
-        const state = stateFromRow(stateRow ?? null, user.id);
+        const state = stateFromRow(stateRow?.verified_scores ? stateRow : null, user.id);
         if (state.status === 'shadowing'
           && state.liveVersion === shadow.liveVersion
           && state.shadowVersion === shadow.shadowVersion) {
           const result = applyScoredDump(state, { userId: user.id, live: liveScore, shadow: shadowScore });
-          await supabase.from('dump_model_state')
-            .upsert(stateToRow(result.state), { onConflict: 'user_id' });
+          await trustedWriter.from('dump_model_state')
+            .upsert({ ...stateToRow(result.state), verified_scores: true }, { onConflict: 'user_id' });
           if (result.decision.action !== 'continue') {
             modelDecision = {
               action: result.decision.action,

@@ -63,23 +63,19 @@ test('manual finance commits once, uses exact balances and rolls back a failed l
 
 test('legacy ledger links preserve owner binding and same-owner unlink behavior', async () => {
   const [owner, other] = await Promise.all([account(), account()]);
-  const debt = await other.client.rpc('create_wealth_debt', {
-    p_kind: 'liability', p_counterparty: 'Synthetic lender', p_amount: '8.50',
-  });
-  assert.equal(debt.error, null);
-  const flow = await other.client.from('wealth_expected_flows').insert({
-    user_id: other.id, direction: 'income', title: 'Synthetic inflow', amount_min: '8.50',
-  }).select('id').single();
-  assert.equal(flow.error, null);
-  for (const link of [{ debt_id: debt.data.id }, { expected_flow_id: flow.data.id }]) {
+  const debt = randomUUID(), flow = randomUUID(), entry = randomUUID();
+  localSql(`INSERT INTO wealth_debts(id,user_id,kind,counterparty,original_amount,outstanding_amount)
+    VALUES('${debt}','${other.id}','liability','Synthetic lender',8.50,8.50);
+    INSERT INTO wealth_expected_flows(id,user_id,direction,title,amount_min)
+    VALUES('${flow}','${other.id}','income','Synthetic forecast',8.50);`);
+  for (const [column,id] of [['debt_id',debt], ['expected_flow_id',flow]]) {
+    assert.throws(() => localSql(`INSERT INTO money_entries(user_id,type,amount,${column}) VALUES('${owner.id}','expense',8.50,'${id}')`), /docker/);
     assert.equal((await owner.client.from('money_entries').insert({
-      user_id: owner.id, type: 'expense', flow_kind: 'expense', amount: '8.50', ...link,
-    })).error?.code, '23503');
+      user_id: owner.id, type: 'expense', flow_kind: 'expense', amount: '8.50', [column]: id,
+    })).error?.code, '42501');
   }
-  const { data: entry, error } = await other.client.from('money_entries').insert({
-    user_id: other.id, type: 'income', flow_kind: 'income', amount: '8.50', expected_flow_id: flow.data.id,
-  }).select('id').single();
-  assert.equal(error, null);
-  assert.equal((await other.client.from('wealth_expected_flows').delete().eq('id', flow.data.id)).error, null);
-  assert.equal(localSql(`SELECT user_id, expected_flow_id IS NULL FROM public.money_entries WHERE id='${entry.id}'`), `${other.id}|t`);
+  localSql(`INSERT INTO money_entries(id,user_id,type,amount,expected_flow_id)
+    VALUES('${entry}','${other.id}','income',8.50,'${flow}');
+    DELETE FROM wealth_expected_flows WHERE id='${flow}';`);
+  assert.equal(localSql(`SELECT user_id, expected_flow_id IS NULL FROM public.money_entries WHERE id='${entry}'`), `${other.id}|t`);
 });

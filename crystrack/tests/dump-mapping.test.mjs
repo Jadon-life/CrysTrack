@@ -10,7 +10,7 @@ new Function('require','module','exports',ts.transpileModule(fs.readFileSync(f,'
 ((n)=>(n.startsWith('.')?load(path.resolve(path.dirname(f),n+'.ts')):native(n)),mod,mod.exports);return mod.exports;}
 const { sortDump } = load('src/lib/dump-sorter.ts');
 const now = new Date('2026-12-12T08:00:00Z'); // Saturday
-const confirm = fs.readFileSync('src/db/migrations/0035_dump_filing_transaction.sql','utf8');
+const confirm = fs.readFileSync('src/db/migrations/0041_dump_confirmation_semantics.sql','utf8');
 
 test('assignment before Friday converts to Friday deadline', () => {
   const [i] = sortDump('I want to do PHY 101 assignment before Friday', now);

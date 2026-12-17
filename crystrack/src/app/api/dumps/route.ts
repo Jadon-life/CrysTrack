@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { sortDump, resolveDumpTimezone, type DumpCorrection } from '@/lib/dump-sorter';
@@ -107,6 +108,12 @@ export async function POST(request: Request) {
   if (!Number.isFinite(captureTime.getTime()) || captureTime.getTime() > receivedAt.getTime() + 300_000) {
     return NextResponse.json({ error: 'Check the capture time on your device.' }, { status: 400, ...noStore });
   }
+  let trustedWriter: ReturnType<typeof createAdminClient>;
+  try {
+    trustedWriter = createAdminClient();
+  } catch {
+    return unavailable();
+  }
 
   // Personal correction memory: past corrected cards adapt similar-fashion
   // dumps immediately. Private to this user; failure here never blocks sorting.
@@ -137,9 +144,12 @@ export async function POST(request: Request) {
   try {
     const { data: stateRow } = await supabase
       .from('dump_model_state').select('*').eq('user_id', user.id).maybeSingle();
-    shadowState = stateFromRow(stateRow ?? null, user.id);
-    if (!stateRow) {
-      await supabase.from('dump_model_state').upsert(stateToRow(shadowState), { onConflict: 'user_id' });
+    if (stateRow?.verified_scores) {
+      shadowState = stateFromRow(stateRow, user.id);
+    } else {
+      await trustedWriter.from('dump_model_state').upsert({
+        ...stateToRow(shadowState), verified_scores: true,
+      }, { onConflict: 'user_id' });
     }
   } catch { /* shadow storage not set up yet — live sorting continues */ }
   // Manual relative dates mean the calendar day at capture, not UTC midnight.
@@ -170,6 +180,7 @@ export async function POST(request: Request) {
       category: p.category, frequency: p.frequency, weekday: p.weekday, counterparty: p.counterparty, debtKind: p.debtKind,
       direction: p.direction, wealthCategory: p.wealthCategory, venue: p.venue, durationHours: p.durationHours,
       question: p.question,
+      requiresLinkedDebt: /\b(?:repa(?:id|y(?:ment|ing)?)|pa(?:id|y)\b[^.!?\n]{0,45}\bback)\b/i.test(p.raw),
       // Hidden shadow proposal: scored on confirm, stripped from responses.
       shadow: sp ? {
         liveVersion: shadowState.liveVersion, shadowVersion: shadowState.shadowVersion,
@@ -186,7 +197,8 @@ export async function POST(request: Request) {
     status: p.needsReview ? 'needs_review' : 'proposed',
     };
   });
-  const { data, error } = await supabase.rpc('dump_capture_submit', {
+  const { data, error } = await trustedWriter.rpc('dump_capture_classified', {
+    p_owner: user.id,
     p_request_id: idempotencyKey ?? null, p_text: text, p_source: source,
     p_captured_at: capturedAt ?? null, p_timezone: parsed.data.timezone ?? null, p_proposals: rows,
   });
