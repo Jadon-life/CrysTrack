@@ -293,3 +293,19 @@ test('comma and full-stop separators handle a mixed dump, with or without spaces
   assert.equal(money.amount, 1500000.5);
   assert.equal(task.courseCode, 'MTH 101');
 });
+
+test('relative dump dates follow Nigeria local midnight, not UTC', () => {
+  const instant = new Date('2026-12-16T23:59:00Z');
+  const options = { timezone: 'Africa/Lagos' };
+  const items = sortDump('Spent 12k today, call mum tomorrow, bought food for 500 yesterday', instant, [], options);
+  assert.deepEqual(items.map(item => item.date), ['2026-12-17','2026-12-18','2026-12-16']);
+  assert.equal(sortDump('Spent 12k today', new Date('2026-12-16T22:59:00Z'), [], options)[0].date, '2026-12-16');
+  assert.equal(sortDump('Spent 12k today', instant, [], { timezone:'UTC' })[0].date, '2026-12-16');
+  assert.equal(sortDump('MTH101 test 2026-12-21', instant, [], options)[0].date, '2026-12-21');
+});
+test('invalid capture zone falls back to the valid saved timezone', () => {
+  const { resolveDumpTimezone } = load('src/lib/dump-sorter.ts');
+  assert.equal(resolveDumpTimezone('Not/A_Zone', 'Africa/Lagos'), 'Africa/Lagos');
+  assert.equal(resolveDumpTimezone(undefined, 'America/New_York'), 'America/New_York');
+  assert.equal(resolveDumpTimezone(null), 'Africa/Lagos');
+});

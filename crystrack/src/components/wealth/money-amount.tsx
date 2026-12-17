@@ -31,19 +31,19 @@ export function MoneyAmount({
           aria-label={`Inspect ${view.text}. ${view.detail}`}
           data-money-presentation
           title="Inspect amount"
-          className="min-h-10 max-w-full rounded-md text-left tabular-nums underline decoration-dotted decoration-white/40 underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]"
+          className="money-amount-trigger min-h-10 max-w-full rounded-md text-left tabular-nums"
         >
           {view.text}
         </button>
       </Dialog.Trigger>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[100] bg-black/60" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-[101] w-[min(92vw,420px)] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-white/25 bg-[#0B2A3D] p-5 text-white shadow-2xl">
+        <Dialog.Overlay className="money-details-overlay" />
+        <Dialog.Content className="money-details-dialog">
           <Dialog.Title className="text-lg font-semibold">Amount details</Dialog.Title>
-          <Dialog.Description className="mt-3 text-sm text-[#E6F8FF] tabular-nums">
+          <Dialog.Description className="mt-3 text-sm text-[var(--text)] tabular-nums">
             {view.detail}
           </Dialog.Description>
-          <p className="mt-3 text-sm text-[#A9E4F7]">
+          <p className="mt-3 text-sm text-[var(--muted)]">
             Rounded and indicative displays are for reading only. Displayed approximations may not
             add up; recorded amounts and calculations stay unchanged.
           </p>

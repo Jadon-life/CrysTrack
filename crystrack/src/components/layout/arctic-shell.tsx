@@ -52,6 +52,35 @@ export function ArcticShell({ children }: { children: React.ReactNode }) {
   }, []);
   const name = String(user?.user_metadata?.full_name || user?.user_metadata?.name || user?.email?.split('@')[0] || 'there');
   const first = name.split(' ')[0];
+  const [avatar, setAvatar] = useState<{ owner: string; url: string | null } | null>(null);
+  useEffect(() => {
+    const owner = user?.id;
+    if (!owner || isRestrictedPreview()) return;
+    let active = true;
+    let generation = 0;
+    const refresh = async () => {
+      const request = ++generation;
+      try {
+        const response = await fetch('/api/profile', { cache: 'no-store' });
+        if (!response.ok) return;
+        const profile = await response.json();
+        if (active && request === generation && profile.user_id === owner) {
+          setAvatar({ owner, url: typeof profile.avatar_signed_url === 'string' ? profile.avatar_signed_url : null });
+        }
+      } catch { /* keep the initial fallback when offline */ }
+    };
+    void refresh();
+    window.addEventListener('crystrack-profile-updated', refresh);
+    window.addEventListener('focus', refresh);
+    window.addEventListener('online', refresh);
+    return () => {
+      active = false;
+      window.removeEventListener('crystrack-profile-updated', refresh);
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('online', refresh);
+    };
+  }, [user?.id]);
+  const avatarUrl = avatar?.owner === user?.id ? avatar?.url : null;
   return (
     <>
     <div ref={contentRef} className="arctic-camera relative min-h-screen">
@@ -69,7 +98,12 @@ export function ArcticShell({ children }: { children: React.ReactNode }) {
         </Link>
         <DumpBox variant="command" compactOpen={compactDump} onCompactOpenChange={setCompactDump} />
         <Link href="/settings" className="arctic-profile" aria-label="Open your settings">
-          <span className="arctic-avatar">{first.slice(0, 1).toUpperCase()}</span>
+          <span className="arctic-avatar">
+            {avatarUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={avatarUrl} alt="" referrerPolicy="no-referrer" onError={() => setAvatar(current => current && current.owner === user?.id && current.url === avatarUrl ? { ...current, url: null } : current)} />
+            ) : first.slice(0, 1).toUpperCase()}
+          </span>
           <span className="profile-text"><small>{greeting},</small><strong>{first}</strong></span>
           <span aria-hidden="true" style={{fontSize:12,opacity:.7}}>⌄</span>
         </Link>

@@ -94,7 +94,8 @@ try {
  for(const route of routes) {
   console.log('Browser route:',route);
   assert.equal((await page.goto(origin+route)).status(),200,route);
-  await page.getByText('Synthetic read-only demo',{exact:false}).first().waitFor({state:'visible'}).catch(async error=>{
+  const previewNotice=route==='/auth/reset-password' ? 'Account recovery is unavailable in the read-only CrysTrack demo.' : 'Synthetic read-only demo';
+  await page.getByText(previewNotice,{exact:false}).first().waitFor({state:'visible'}).catch(async error=>{
     const dir=path.join(root,'.preview-test');fs.mkdirSync(dir,{recursive:true});
     fs.writeFileSync(path.join(dir,'failure.txt'),JSON.stringify({route,errors:browserErrors,text:await page.locator('body').innerText()},null,2));
     await page.screenshot({path:path.join(dir,'failure.png'),fullPage:true});throw error;
@@ -256,6 +257,26 @@ try {
  await waitRailWidth(178);
  console.log('PASS: desktop rail collapses after pointer exit, selected state remains, keyboard focus remains accessible.');
 
+ // Targeted polish: input focus is contained by the bar, and amount inspection
+ // stays usable without the dotted line or translucent dialog.
+ await page.goto(origin+'/finance');
+ await page.locator('.dump-command input').waitFor();
+ const dumpInput=page.locator('.dump-command input');
+ await dumpInput.focus();
+ assert.equal(await dumpInput.evaluate(el=>getComputedStyle(el).outlineStyle),'none');
+ await page.getByRole('heading',{name:/Money, counted/}).waitFor();
+ await page.getByRole('button',{name:'$',exact:true}).click();
+ const amountTrigger=page.locator('.wealth-balance .money-amount-trigger');
+ await amountTrigger.waitFor();
+ assert.equal(await amountTrigger.evaluate(el=>getComputedStyle(el).textDecorationLine),'none');
+ await amountTrigger.click();
+ const details=page.getByRole('dialog',{name:'Amount details'});
+ await details.waitFor();
+ assert.equal(await details.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(20, 37, 46)');
+ await details.getByRole('button',{name:'Close details'}).click();
+ await details.waitFor({state:'hidden'});
+ await page.getByRole('button',{name:'₦',exact:true}).click();
+
  // The restricted Preview must show the same Arctic brand and forest scene,
  // without creating a real Supabase client or exposing live auth controls.
  await page.goto(origin+'/auth');
@@ -270,8 +291,9 @@ try {
  assert.ok(await authForest.evaluate(img=>img.naturalWidth>0),'Approved Arctic forest background must load on auth');
  assert.equal(await page.locator('.auth-card').count(),1);
  assert.equal(await page.locator('input[type=password]').count(),0,'Synthetic auth preview must never expose real sign-in');
- const glass=await page.locator('.auth-card').evaluate(el=>getComputedStyle(el));
- assert.ok(glass.backdropFilter.includes('blur'),'Auth panel must retain the Arctic glass treatment');
+ const glass=await page.locator('.auth-card').evaluate(el=>getComputedStyle(el).backdropFilter);
+ assert.ok(glass.includes('blur('),'Auth panel must retain the Arctic glass treatment; computed '+glass);
+ await page.locator('.auth-card').evaluate(el=>{if(!getComputedStyle(el).backgroundColor.startsWith('rgba('))throw Error('Auth panel must remain translucent');});
  await page.screenshot({path:path.join(root,'.preview-test/auth-arctic-desktop.png'),fullPage:true});
  await page.setViewportSize({width:390,height:844});
  await page.goto(origin+'/auth');
@@ -282,6 +304,7 @@ try {
  await page.setViewportSize({width:1280,height:900});
  await page.goto(origin+'/auth/reset-password');
  await page.getByRole('heading',{name:'Password recovery',exact:true}).waitFor();
+ assert.ok((await page.locator('.auth-card').evaluate(el=>getComputedStyle(el).backdropFilter)).includes('blur('),'Recovery panel must retain Arctic glass');
  await page.waitForFunction(()=>[...document.querySelectorAll('.auth-brand__mark img,.auth-environment__image')].every(img=>img.complete&&img.naturalWidth>0));
  assert.ok(await page.locator('.auth-environment__image').evaluate(img=>img.naturalWidth>0));
  await page.screenshot({path:path.join(root,'.preview-test/auth-recovery-arctic-desktop.png'),fullPage:true});

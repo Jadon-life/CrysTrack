@@ -369,7 +369,27 @@ export interface DumpModelWeights {
   features: Record<string, Record<string, number>>;
 }
 const ML = modelData as unknown as DumpModelWeights;
-export interface SortDumpOptions { model?: DumpModelWeights }
+export interface SortDumpOptions { model?: DumpModelWeights; timezone?: string }
+
+/** Local calendar day, represented as UTC noon for date-only arithmetic. */
+export function dumpCalendarAnchor(now: Date, timezone: string): Date {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(now);
+  const value = (type: string) => Number(parts.find(part => part.type === type)?.value);
+  return new Date(Date.UTC(value('year'), value('month') - 1, value('day'), 12));
+}
+
+export function resolveDumpTimezone(...candidates: unknown[]): string {
+  for (const zone of candidates) {
+    if (typeof zone !== 'string' || !zone.trim() || zone.length > 100) continue;
+    try {
+      new Intl.DateTimeFormat('en-GB', { timeZone: zone }).format(0);
+      return zone;
+    } catch { /* invalid timezone; try the next trusted fallback */ }
+  }
+  return 'Africa/Lagos';
+}
 function mlFeatures(segment: string): string[] {
   let s = segment.toLowerCase();
   s = s.replace(/\bgave me\b/g, ' borrowed ').replace(/\bpay (?:him|her|them) back\b/g, ' paidback ');
@@ -669,7 +689,7 @@ export function classifySegment(segment: string, now: Date = new Date(), correct
   const money = extractMoney(segment);
   const amount = money?.amount ?? null;
   const courseCode = extractCourseCode(segment);
-  const extracted = extractDate(segment, now);
+  const extracted = extractDate(segment, options.timezone ? dumpCalendarAnchor(now, resolveDumpTimezone(options.timezone)) : now);
   const frequency = extractFrequency(segment);
   const weekday = extractWeekday(segment);
   // "every Monday" is a recurring weekday, not a one-off date/deadline.

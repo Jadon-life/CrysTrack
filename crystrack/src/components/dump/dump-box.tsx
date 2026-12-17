@@ -226,6 +226,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
       const data = await post('/api/dumps', {
         text: text.trim(),
         idempotencyKey: crypto.randomUUID(),
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Africa/Lagos',
       });
       if (isQueued(data)) {
         // Captured offline: sorting happens when it syncs, nothing is lost.

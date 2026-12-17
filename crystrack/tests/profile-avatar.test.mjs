@@ -53,3 +53,14 @@ test('top navigation still listens for profile updates', () => {
   assert.match(nav, /crystrack-profile-updated/);
   assert.match(nav, /avatar_signed_url/);
 });
+
+test('active Arctic shell displays signed avatar and reloads it when profile changes', () => {
+  const shell = read('src/components/layout/arctic-shell.tsx');
+  assert.match(shell, /avatar_signed_url/);
+  assert.ok(shell.includes("fetch('/api/profile', { cache: 'no-store' })"));
+  assert.ok(shell.includes('profile.user_id === owner'));
+  assert.ok(shell.includes('avatar?.owner === user?.id'));
+  assert.ok(shell.includes('<img src={avatarUrl}'));
+  assert.ok(shell.includes("window.addEventListener('crystrack-profile-updated', refresh)"));
+  assert.ok(shell.includes("window.removeEventListener('crystrack-profile-updated', refresh)"));
+});
