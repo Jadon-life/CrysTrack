@@ -20,6 +20,10 @@ SELECT
     WHERE coalesce(t.current_amount, 0) <> coalesce(s.net, 0)) AS target_balance_disagreements,
   (SELECT count(*) FROM public.money_entries e JOIN public.finance_targets t ON t.id = e.target_id
     WHERE e.user_id <> t.user_id) AS foreign_target_links,
+  (SELECT count(*) FROM public.money_entries e JOIN public.wealth_debts d ON d.id = e.debt_id
+    WHERE e.user_id <> d.user_id) AS foreign_debt_links,
+  (SELECT count(*) FROM public.money_entries e JOIN public.wealth_expected_flows f ON f.id = e.expected_flow_id
+    WHERE e.user_id <> f.user_id) AS foreign_forecast_links,
   (SELECT count(*) FROM public.dump_items i JOIN public.money_entries e ON e.id = i.id AND e.user_id = i.user_id
     WHERE e.source = 'dump' AND i.status <> 'confirmed') AS unconfirmed_dump_ledger_rows,
   (SELECT count(*) FROM public.dump_items i WHERE i.status = 'confirmed'

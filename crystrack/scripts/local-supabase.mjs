@@ -59,7 +59,8 @@ function bootstrap() {
     '0026_dump_brain.sql', '0027_notes.sql', '0028_courses.sql', '0029_whatsapp_digests.sql',
     '0030_dump_shadow.sql', '0031_class_attendance.sql', '0032_wealth_week_read.sql',
     '0033_finance_entry_transaction.sql', '0034_dump_capture_transaction.sql',
-    '0035_dump_filing_transaction.sql', '0036_guard_savings_writes.sql', '0037_dump_owner_and_lifecycle.sql'];
+    '0035_dump_filing_transaction.sql', '0036_guard_savings_writes.sql', '0037_dump_owner_and_lifecycle.sql',
+    '0038_finance_owner_and_general_savings.sql'];
   for (const name of names) {
     const sql = fs.readFileSync(path.join(folder, name), 'utf8');
     const hash = createHash('sha256').update(sql).digest('hex');
