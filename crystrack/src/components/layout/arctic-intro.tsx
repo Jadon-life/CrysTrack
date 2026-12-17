@@ -8,9 +8,9 @@ interface ArcticIntroProps {
   reducedMotion: boolean;
 }
 
-const HOLD_MS = 280;
-const TRAVEL_MS = 920;
-const APERTURE_OFFSET_MS = 50;
+const HOLD_MS = 420;
+const TRAVEL_MS = 1880;
+const APERTURE_OFFSET_MS = 100;
 
 function easeInOut(progress: number, power: number) {
   const time = Math.max(0, Math.min(1, progress));

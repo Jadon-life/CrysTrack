@@ -93,6 +93,27 @@ export default function DashboardPage() {
   const { environment } = useTheme();
 
   const [loading, setLoading] = useState(true);
+  const todayGridRef = useRef<HTMLDivElement>(null);
+  // Size the first fold from its real position, including the responsive header
+  // and any honest preview/status notices; never reserve a fake fixed header.
+  useEffect(() => {
+    const grid = todayGridRef.current;
+    if (!grid) return;
+    const measure = () => {
+      const top = Math.max(0, grid.getBoundingClientRect().top + window.scrollY);
+      const value = `${Math.round(top)}px`;
+      if (grid.style.getPropertyValue('--today-grid-top') !== value) {
+        grid.style.setProperty('--today-grid-top', value);
+      }
+    };
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(grid);
+    const header = document.querySelector('.arctic-topbar');
+    if (header) observer?.observe(header);
+    window.addEventListener('resize', measure);
+    return () => { observer?.disconnect(); window.removeEventListener('resize', measure); };
+  }, [loading]);
   const [dailyBoundary, setDailyBoundary] = useState(0);
   useEffect(() => {
     const refreshDay = () => setDailyBoundary(value => value + 1);
@@ -300,7 +321,7 @@ export default function DashboardPage() {
 
   if (loading) {
     return (
-      <div className="today-grid" aria-busy="true" aria-label="Loading today">
+      <div ref={todayGridRef} className="today-grid" aria-busy="true" aria-label="Loading today">
         <div className="today-head"><p className="greeting">Today, as it is.</p>
           <div className="mt-3 h-16 w-72 max-w-full rounded-2xl" style={{background:'var(--surface-2)'}} /></div>
         <div className="panorama" />
@@ -332,7 +353,7 @@ export default function DashboardPage() {
     : loadDays.find(day => day.key === weekSelection) ?? loadDays.find(day => day.today) ?? loadDays[0];
   return (
     <div className="pb-6">
-      <div className="today-grid">
+      <div ref={todayGridRef} className="today-grid">
         <div className="today-head">
           <p className="greeting">Today, as it is.</p>
           <h1>{dateLabel}{dateObj && <span>{dateObj.getUTCFullYear()}</span>}</h1>
