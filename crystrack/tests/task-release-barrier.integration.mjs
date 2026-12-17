@@ -1,10 +1,10 @@
 /** Explicit separate local rehearsal, never included by ordinary CI/bootstrap. */
 import {createServer} from 'node:http';import {once} from 'node:events';
-import test,{before,after} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import {randomUUID} from 'node:crypto';import {spawn,execFileSync} from 'node:child_process';import {createClient} from '@supabase/supabase-js';import ts from 'typescript';import {createRequire} from 'node:module';
+import test,{before,after} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import {randomUUID,createHash} from 'node:crypto';import {spawn,execFileSync} from 'node:child_process';import {createClient} from '@supabase/supabase-js';import ts from 'typescript';import {createRequire} from 'node:module';
 import {prepare,destroy,action,sql,raw,startRest,stopRest,DATABASE,PORT,CONFIRM,preflightSql} from '../scripts/task-release-barrier.mjs';
 import {readLocalKeys,ROOT} from '../scripts/local-supabase.mjs';
 import {rehearseSyntheticRestore,CONFIRM_RESTORE} from '../scripts/issue18-synthetic-backup-restore.mjs';import {DOCKER_SOCKET,PROJECT,localEnvironment} from '../scripts/local-supabase-policy.mjs';
-const require=createRequire(import.meta.url);let owned=false,client,admin,uid,task,legacy,baseline;
+const require=createRequire(import.meta.url);let owned=false,client,admin,uid,task,legacy,baseline,ownerStorage;
 const taskActivityTypes=['task_completed','task_missed','task_skipped'];
 const events={activity:{},finance:randomUUID(),taskEntity:randomUUID(),award:randomUUID(),expense:randomUUID(),taskKind:randomUUID()};
 const quote=s=>"'"+String(s).replaceAll("'","''")+"'";
@@ -17,12 +17,46 @@ const postDdlRpc=(name,args,c=client)=>c.rpc(name,args).abortSignal(AbortSignal.
 function digest(){const tables=['profiles','recurring_tasks','task_schedules','task_occurrences','task_timeboxes','task_focus_sessions','daily_rituals','activity_events','reminders','reminder_deliveries','gamification_events','money_entries','finance_targets','wealth_debts','wealth_expected_flows',...['daily_tracking_states','daily_timezone_transitions','routine_schedule_versions','daily_records','daily_routine_records','daily_mutation_requests','daily_notes'].filter(t=>sql(`SELECT to_regclass('public.${t}') IS NOT NULL`)==='t')];return tables.map(t=>sql(`SELECT md5(coalesce(jsonb_agg(to_jsonb(x) ORDER BY to_jsonb(x)::text)::text,'[]')) FROM public.${t} x`)).join('|');}
 function metadata(){return sql(`SELECT jsonb_build_object('triggers',(SELECT jsonb_agg(pg_get_triggerdef(oid)||tgenabled::text ORDER BY oid) FROM pg_trigger WHERE NOT tgisinternal AND tgname NOT LIKE 'crys_release_%'),'acl',(SELECT jsonb_agg(jsonb_build_array(relname,relacl,relrowsecurity) ORDER BY relname) FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind='r'),'rpc',(SELECT jsonb_agg(jsonb_build_array(proname,proowner,proacl,prosecdef,proconfig) ORDER BY oid) FROM pg_proc WHERE pronamespace IN ('public'::regnamespace,to_regnamespace('crystrack_daily'))))`);}
 function asyncSql(query){return new Promise(resolve=>{const p=spawn('docker',['--host',DOCKER_SOCKET,'exec','-i','supabase_db_'+PROJECT,'psql','-h','127.0.0.1','-U','postgres','-d',DATABASE,'-v','ON_ERROR_STOP=1','-v','VERBOSITY=sqlstate','-Atq'],{env:localEnvironment(process.env),stdio:['pipe','pipe','pipe']});let err='';p.stdout.resume();p.stderr.on('data',d=>err+=d);p.on('exit',code=>resolve({code,err}));p.stdin.end(query);});}
+async function whileHoldingLock(statement, check) {
+  const session = spawn('docker', ['--host', DOCKER_SOCKET, 'exec', '-i', 'supabase_db_' + PROJECT,
+    'psql', '-X', '-h', '127.0.0.1', '-U', 'postgres', '-d', DATABASE, '-v', 'ON_ERROR_STOP=1', '-Atq'],
+    { env: localEnvironment(process.env), stdio: ['pipe', 'pipe', 'pipe'] });
+  const exited = once(session, 'exit');
+  let output = '';
+  let timer;
+  const ready = new Promise((resolve, reject) => {
+    timer = setTimeout(() => reject(new Error('Did not observe the synthetic lock holder')), 15000);
+    session.stdout.on('data', chunk => {
+      output += chunk;
+      if (output.includes('SYNTHETIC_LOCK_HELD')) resolve();
+    });
+    session.stderr.resume();
+    void exited.then(() => reject(new Error('Synthetic lock holder exited early')), reject);
+  });
+  session.stdin.write(`BEGIN; SET LOCAL idle_in_transaction_session_timeout = '30s';\n${statement};\n\\echo SYNTHETIC_LOCK_HELD\n`);
+  try { await ready; check(); }
+  finally {
+    clearTimeout(timer);
+    session.stdin.end('COMMIT;\n');
+    assert.equal((await exited)[0], 0);
+  }
+}
+
+async function waitForRest() {
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    const response = await fetch(`http://127.0.0.1:${PORT}/`, { signal: AbortSignal.timeout(1000) }).catch(() => null);
+    if (response?.ok) return;
+    await new Promise(resolve => setTimeout(resolve, 200));
+  }
+  throw new Error('Synthetic REST adapter did not become ready');
+}
 function loadLegacy(file){const source=execFileSync('git',['show','cccdb56edb14463030a9ce9b2aed8fbcd07579a3:crystrack/'+file],{cwd:ROOT,encoding:'utf8'});const m={exports:{}};new Function('require','module','exports',ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText)(name=>name==='@/lib/supabase/server'?{createClient:async()=>client}:require(name),m,m.exports);return m.exports;}
 before(async()=>{
  if(process.env.CRYSTRACK_RELEASE_REHEARSAL!=='ISSUE19-SYNTHETIC-ONLY')throw Error('Explicit synthetic local rehearsal confirmation required');
  prepare();owned=true;
  const keys=readLocalKeys();const auth=createClient(keys.NEXT_PUBLIC_SUPABASE_URL,keys.NEXT_PUBLIC_SUPABASE_ANON_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
  const user=await auth.auth.signUp({email:`barrier-${randomUUID()}@example.invalid`,password:randomUUID()+'aA1!'});assert.equal(user.error,null);uid=user.data.user.id;
+ ownerStorage=auth.storage.from('profile-avatars');
  const localFetch=(input,init)=>{const url=new URL(input);assert.equal(url.origin,`http://127.0.0.1:${PORT}`);url.pathname=url.pathname.replace(/^\/rest\/v1/,'');return fetch(url,init);};
  const options={auth:{persistSession:false,autoRefreshToken:false},global:{fetch:localFetch,headers:{Authorization:'Bearer '+user.data.session.access_token}}};
  client=createClient(`http://127.0.0.1:${PORT}`,keys.NEXT_PUBLIC_SUPABASE_ANON_KEY,options);client.auth.getUser=()=>auth.auth.getUser();
@@ -40,19 +74,17 @@ before(async()=>{
  sql(`INSERT INTO activity_events(id,user_id,type,entity_type,entity_id) VALUES('${events.finance}','${uid}','finance_entry','finance','${task}'),('${events.taskEntity}','${uid}','finance_entry','task','${task}');
  INSERT INTO gamification_events(id,user_id,kind,source_id,action_key) VALUES('${events.award}','${uid}','expense','synthetic','task:synthetic:existing'),('${events.expense}','${uid}','expense','synthetic','expense:synthetic:existing'),('${events.taskKind}','${uid}','task','synthetic','expense:synthetic:mislabeled');`);
  legacy={create:loadLegacy('src/app/api/tasks/route.ts'),toggle:loadLegacy('src/app/api/tasks/[taskId]/occurrences/[date]/toggle/route.ts'),skip:loadLegacy('src/app/api/tasks/[taskId]/occurrences/[date]/skip/route.ts'),archive:loadLegacy('src/app/api/tasks/[taskId]/archive/route.ts'),remove:loadLegacy('src/app/api/tasks/[taskId]/route.ts')};
- startRest();for(let n=0;n<60;n++){try{const r=await fetch(`http://127.0.0.1:${PORT}/`);if(r.ok)break;}catch{}await new Promise(r=>setTimeout(r,100));}
+ startRest();await waitForRest();
  assert.equal((await client.from('recurring_tasks').select('id')).error,null);
  baseline=metadata();
 });
 after(()=>{if(owned){stopRest();destroy();}});
 
 test('enable drains or times out on in-flight writes, rolling back all partially installed guards',async()=>{
- const held=asyncSql(`BEGIN; UPDATE recurring_tasks SET title='Committed before freeze' WHERE id='${task}'; SELECT pg_sleep(3.5); COMMIT;`);
- await new Promise(r=>setTimeout(r,250));assert.throws(()=>action('enable'));
- assert.equal(sql("SELECT to_regnamespace('crystrack_release_gate') IS NULL"),'t');assert.equal((await held).code,0);
+ await whileHoldingLock(`UPDATE recurring_tasks SET title='Committed before freeze' WHERE id='${task}'`, () => assert.throws(() => action('enable')));
+ assert.equal(sql("SELECT to_regnamespace('crystrack_release_gate') IS NULL"),'t');
  assert.equal(metadata(),baseline);
- const reader=asyncSql(`BEGIN; SELECT id FROM recurring_tasks; SELECT pg_sleep(3.5); COMMIT;`);
- await new Promise(r=>setTimeout(r,250));assert.throws(()=>action('enable'));assert.equal((await reader).code,0);
+ await whileHoldingLock('SELECT id FROM recurring_tasks', () => assert.throws(() => action('enable')));
  assert.equal(sql("SELECT to_regnamespace('crystrack_release_gate') IS NULL"),'t');assert.equal(metadata(),baseline);
 });
 test('enable is atomic, idempotent, persistent across processes and rejects a stale repeatable-read transaction',async()=>{
@@ -206,6 +238,9 @@ test('failed 0013 and 0020 roll back; exact 0013–0024 sequence installs while 
   assert.equal(action('check'),true,`barrier after ${name}`);
  }
  assert.equal(action('check'),true);
+ // The disposable REST process started before the migrations. Reopen it
+ // against the final catalog before asserting exact HTTP errors.
+ stopRest();startRest();await waitForRest();
  const frozen=digest();
  for(const [name,args,c] of [['daily_context',undefined,client],['daily_create_routine',{p_payload:{title:'Denied',schedules:[1]}},client],['daily_retire_routine',{p_routine:task},client],['daily_set_outcome',{p_day:'2026-09-21',p_routine:task,p_status:'completed',p_expected_revision:1,p_request_id:randomUUID()},client],['daily_save_note',{p_day:'2026-09-21',p_body:'Denied',p_expected_revision:0},client],['daily_request_timezone',{p_timezone:'America/New_York',p_expected_revision:1},client],['daily_read_window',{p_from:'2026-09-21',p_to:'2026-09-22'},client],['recover_daily_records',{p_user_id:uid,p_limit:31},admin]]){
   const result=await postDdlRpc(name,args,c);assert.equal(result.status,503,`${name}: ${result.error?.code??'no-code'}`);assert.equal(result.error.code,'PT503');
@@ -219,9 +254,44 @@ test('failed 0013 and 0020 roll back; exact 0013–0024 sequence installs while 
  assert.equal(sql("SELECT has_function_privilege('authenticated','public.recover_daily_records(uuid,integer)','EXECUTE')"),'f');
  assert.equal(sql("SELECT has_function_privilege('service_role','public.recover_daily_records(uuid,integer)','EXECUTE')"),'t');
 });
-test('actual local synthetic logical backup restores protected data and fails closed on a damaged dump',()=>{
+test('actual local synthetic recovery restores a linked private object and protected records',async()=>{
   assert.equal(action('check'),true);
-  const result=rehearseSyntheticRestore(CONFIRM_RESTORE);
+  const key = `${uid}/synthetic-recovery.png`;
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII=', 'base64');
+  const sha = buffer => createHash('sha256').update(buffer).digest('hex');
+  const keys = readLocalKeys();
+  const foreign = createClient(keys.NEXT_PUBLIC_SUPABASE_URL, keys.NEXT_PUBLIC_SUPABASE_ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+  const signup = await foreign.auth.signUp({email:`restore-foreign-${randomUUID()}@example.invalid`,password:randomUUID()+'aA1!'});
+  assert.equal(signup.error, null);
+  assert.ok(signup.data.session);
+  const foreignStorage = foreign.storage.from('profile-avatars');
+  const upload = bytes => ownerStorage.upload(key, bytes, { contentType: 'image/png', upsert: false });
+  const result = await (async () => {
+    assert.equal((await upload(png)).error, null);
+    try {
+      return await rehearseSyntheticRestore(CONFIRM_RESTORE, {
+        key,
+        async capture() {
+          const captured = await ownerStorage.download(key);
+          assert.equal(captured.error, null);
+          const bytes = Buffer.from(await captured.data.arrayBuffer());
+          assert.equal(sha(bytes), sha(png));
+          assert.equal((await ownerStorage.remove([key])).error, null);
+          return bytes;
+        },
+        async restore(reference, bytes) {
+          assert.equal(reference, key);
+          assert.equal((await upload(bytes)).error, null);
+          assert.ok((await foreignStorage.download(reference)).error);
+          const restored = await ownerStorage.download(reference);
+          assert.equal(restored.error, null);
+          assert.equal(restored.data.type, 'image/png');
+          assert.equal(sha(Buffer.from(await restored.data.arrayBuffer())), sha(png));
+        },
+      });
+    } finally { assert.equal((await ownerStorage.remove([key])).error, null); }
+  })();
+  assert.equal(result.storageObjectVerified,true);
   assert.equal(result.hostedRecoveryVerified,false);
   assert.equal(result.ownerRlsChecked,true);
   assert.equal(result.foreignOwnerDenied,true);

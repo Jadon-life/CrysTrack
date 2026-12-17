@@ -134,7 +134,7 @@ function main(args) {
     console.log('Reset and reseeded only the dedicated local Docker database.');
   } else if (action === 'test') {
     assertTarget();
-    const result = spawnSync(process.execPath, ['--test', '--test-concurrency=1', 'tests/local-supabase.integration.mjs', 'tests/class-attendance.integration.mjs', 'tests/daily-records.integration.mjs', 'tests/crystals.integration.mjs', 'tests/assignments.integration.mjs', 'tests/week-grid.integration.mjs', 'tests/offline-outcomes.integration.mjs', 'tests/budgets.integration.mjs', 'tests/zz-bills.integration.mjs', 'tests/zzz-csv.integration.mjs', 'tests/zzzz-overview.integration.mjs', 'tests/zzzz-wealth-week.integration.mjs', 'tests/zzzzz-ai-privacy.integration.mjs', 'tests/zzzzzz-account-export.integration.mjs'], { cwd: ROOT, env, stdio: 'inherit' });
+    const result = spawnSync(process.execPath, ['--test', '--test-concurrency=1', 'tests/local-supabase.integration.mjs', 'tests/class-attendance.integration.mjs', 'tests/daily-records.integration.mjs', 'tests/crystals.integration.mjs', 'tests/assignments.integration.mjs', 'tests/week-grid.integration.mjs', 'tests/offline-outcomes.integration.mjs', 'tests/budgets.integration.mjs', 'tests/zz-bills.integration.mjs', 'tests/zzz-csv.integration.mjs', 'tests/zzzz-overview.integration.mjs', 'tests/zzzz-wealth-week.integration.mjs', 'tests/zzzzz-ai-privacy.integration.mjs', 'tests/zzzzzz-account-export.integration.mjs', 'tests/finance-entry-transaction.integration.mjs', 'tests/dump-capture-transaction.integration.mjs'], { cwd: ROOT, env, stdio: 'inherit' });
     if (result.status !== 0) process.exitCode = 1;
   } else if (action === 'dev') {
     const values = readLocalKeys();
