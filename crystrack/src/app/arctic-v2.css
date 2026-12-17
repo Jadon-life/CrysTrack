@@ -886,11 +886,6 @@ a:focus-visible,summary:focus-visible,button:focus-visible,input:focus-visible,s
  .today-grid .pin-stage{height:clamp(210px,30dvh,300px)}
  .today-grid .panorama .pin-trail{top:calc(50% - 47px);height:150px}
  .today-grid .panorama .class-pin{top:calc(var(--pin-y) + 50% - 117px)}
- .panorama .pin-detail{width:352px;overflow-y:auto;overflow-x:hidden}
- .panorama .pin-detail .class-image{height:112px}
- .panorama .pin-detail .class-card-body{padding:20px}
- .panorama .pin-detail .class-card-title h2{font-size:30px}
- .panorama .pin-detail .course-name,.panorama .pin-detail .class-card-info{font-size:13px;overflow-wrap:anywhere;min-width:0}
 }
 @media(min-width:1101px){
  .today-grid{grid-template-columns:minmax(0,1fr) clamp(340px,29vw,420px)}
@@ -907,8 +902,6 @@ a:focus-visible,summary:focus-visible,button:focus-visible,input:focus-visible,s
  .today-grid .pin-stage{height:190px}
  .today-grid .panorama .pin-trail{top:45px;height:139px}
  .today-grid .panorama .class-pin{top:calc(var(--pin-y) - 30px)}
- .panorama .pin-detail .class-image{height:80px}
- .panorama .pin-detail .class-card-body{padding:15px}
 }
 .arctic-settings-grid>.arctic-settings-stack{display:grid;min-width:0;gap:20px;align-content:start}
 .arctic-settings-grid>.arctic-settings-stack>.panel{min-width:0}
