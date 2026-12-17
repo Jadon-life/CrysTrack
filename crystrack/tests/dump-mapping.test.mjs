@@ -10,7 +10,7 @@ new Function('require','module','exports',ts.transpileModule(fs.readFileSync(f,'
 ((n)=>(n.startsWith('.')?load(path.resolve(path.dirname(f),n+'.ts')):native(n)),mod,mod.exports);return mod.exports;}
 const { sortDump } = load('src/lib/dump-sorter.ts');
 const now = new Date('2026-12-12T08:00:00Z'); // Saturday
-const confirm = fs.readFileSync('src/app/api/dumps/items/[id]/confirm/route.ts','utf8');
+const confirm = fs.readFileSync('src/db/migrations/0035_dump_filing_transaction.sql','utf8');
 
 test('assignment before Friday converts to Friday deadline', () => {
   const [i] = sortDump('I want to do PHY 101 assignment before Friday', now);
@@ -22,22 +22,20 @@ test('assignment this week is tentative end-of-week, not invented firm', () => {
   assert.equal(i.date,'2026-12-13'); assert.equal(i.dateCertainty,'tentative');
 });
 test('savings maps to finance target contribution, idempotent', () => {
-  assert.match(confirm,/category === 'savings'/);
-  assert.match(confirm,/from\('finance_targets'\)/);
-  assert.match(confirm,/flow_kind: 'saving'/);
-  assert.match(confirm,/adjust_target/);
-  assert.match(confirm,/Already filed — savings not double-counted/);
-  assert.match(confirm,/title: 'Savings'/);
+  assert.match(confirm,/item\.extracted->>'category' = 'savings'/);
+  assert.match(confirm,/FROM public\.finance_targets/);
+  assert.match(confirm,/finance_entry_submit\(p_id, 'saving'/);
+  assert.match(confirm,/INSERT INTO crystrack_dump_filing\.receipts/);
+  assert.match(confirm,/VALUES \(owner_id, 'Savings'/);
 });
 test('dated task gets bounded schedule + occurrence; category extracted not course', () => {
   assert.match(confirm,/task_occurrences/); assert.match(confirm,/task_schedules/);
-  assert.match(confirm,/category: item\.extracted\?\.category \?\? null/);
-  assert.doesNotMatch(confirm,/category: item\.course_code \?\? null,\n        note:/);
+  assert.match(confirm,/item\.extracted->>'category',true\)/);
 });
 test('note home migration 0027 + watchlist, no invented date', () => {
   const mig = fs.readFileSync('src/db/migrations/0027_notes.sql','utf8');
   assert.match(mig,/CREATE TABLE public\.notes/); assert.match(mig,/ENABLE ROW LEVEL SECURITY/);
-  assert.match(confirm,/from\('notes'\)/); assert.match(confirm,/dump_item_watchlist/);
+  assert.match(confirm,/INSERT INTO public\.notes/); assert.match(confirm,/dump_item_watchlist/);
   const dumps = fs.readFileSync('src/app/api/dumps/route.ts','utf8');
   assert.match(dumps,/watchlist/);
 });

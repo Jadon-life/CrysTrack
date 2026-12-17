@@ -358,8 +358,7 @@ test('complete owner export exceeds 2,000 rows, preserves exact strings/all flow
   assert.ok(rows.every((r) => r.amount === '0.01' && !('note' in r)));
   assert.equal(new Set(rows.map((r) => r.id)).size, 2001);
   assert.deepEqual(json(b, "wealth_csv_export('2026-10-01','2026-10-31',true)"), []);
-  owner(
-    u,
+  localSql(
     `INSERT INTO money_entries(user_id,type,flow_kind,amount,date,note) VALUES('${u}','saving','saving',10,'2026-10-02','=Synthetic formula'),('${u}','transfer','savings_release',1,'2026-10-02','Synthetic release')`,
   );
   const all = json(u, "wealth_csv_export('2026-10-01','2026-10-31',true)");

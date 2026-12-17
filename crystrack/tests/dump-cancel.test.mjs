@@ -20,6 +20,6 @@ test('current review cancels only displayed items and waits for acknowledgement'
  assert.ok(ui.includes('removedIds.current.add(id)'));
  assert.ok(ui.includes('if (!open) void cancelReview()'));
  assert.ok(!ui.includes('Closing keeps unconfirmed items waiting'));
- const confirm=fs.readFileSync('src/app/api/dumps/items/[id]/confirm/route.ts','utf8');
+ const confirm=fs.readFileSync('src/db/migrations/0035_dump_filing_transaction.sql','utf8');
  assert.ok(confirm.includes('This item was cancelled and cannot be filed.'));
 });

@@ -218,8 +218,15 @@ try {
     dispatchEvent(new Event('crystrack-outbox-changed'));
   }, { owner: a.owner, body: financeIntent });
   const reviewButton = a.page.getByRole('button', { name: /1 unsynced change needs review/ });
-  await reviewButton.click({ timeout: 8000 });
   const recovery = a.page.getByRole('dialog', { name: 'Review offline captures' });
+  await reviewButton.focus();
+  await reviewButton.press('Enter');
+  await recovery.waitFor();
+  assert.equal(await recovery.evaluate(dialog => dialog.contains(document.activeElement)), true);
+  await a.page.keyboard.press('Escape');
+  await recovery.waitFor({ state: 'hidden' });
+  assert.equal(await reviewButton.evaluate(button => button === document.activeElement), true);
+  await reviewButton.press('Enter');
   await recovery.getByRole('textbox', { name: 'Amount (NGN)' }).fill('1.01');
   const retry = a.page.waitForResponse(response => new URL(response.url()).pathname === '/api/finance/entries' && response.request().method() === 'POST');
   await recovery.getByRole('button', { name: 'Retry', exact: true }).click();
@@ -233,7 +240,7 @@ try {
   assert.equal(Date.parse(recovered.date), Date.parse(financeIntent.date));
   assert.equal(Number(recovered.amount), 1.01);
   assert.deepEqual((await b.client.from('money_entries').select('id').eq('id', recovered.id)).data, []);
-  console.log('PASS: four offline API writers reject a mismatched session, and a rejected finance capture can be corrected in the signed-in UI.');
+  console.log('PASS: four offline API writers reject a mismatched session, and keyboard recovery opens, closes and corrects a rejected finance capture.');
 } finally {
   await browser.close();
 }

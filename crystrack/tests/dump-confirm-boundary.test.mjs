@@ -13,12 +13,11 @@ test('malformed confirmation never selects a filing target and replay hides shad
   let queries = 0;
   const client = {
     auth: { getUser: async () => ({ data: { user: { id } } }) },
-    from(table) {
+    async rpc(name, args) {
       queries += 1;
-      assert.equal(table, 'dump_items');
-      return { select() { return this; }, eq() { return this; }, async maybeSingle() {
-        return { data: { id, status: 'confirmed', extracted: { question: 'Synthetic', shadow: { proposal: 'private' } } } };
-      }};
+      assert.equal(name, 'dump_item_file');
+      assert.deepEqual(args, { p_id: id, p_input: { action: 'confirm' } });
+      return { data: { replayed: true, item: { id, status: 'confirmed', extracted: { question: 'Synthetic', shadow: { proposal: 'private' } } } } };
     },
   };
   const loaded = { exports: {} };

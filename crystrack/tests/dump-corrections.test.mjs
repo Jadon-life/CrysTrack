@@ -155,7 +155,9 @@ test('wiring: API feeds corrections in, confirm records full correction, cards e
   const confirm = fs.readFileSync('src/app/api/dumps/items/[id]/confirm/route.ts', 'utf8');
   assert.ok(confirm.includes('proposedSnapshot'));
   assert.ok(confirm.includes('changedFields'));
-  assert.ok(confirm.includes('rawSegment: item.raw_segment'));
+  const filing = fs.readFileSync('src/db/migrations/0035_dump_filing_transaction.sql', 'utf8');
+  assert.match(filing, /'rawSegment', original\.raw_segment/);
+  assert.match(filing, /INSERT INTO public\.dump_corrections/);
   const ui = fs.readFileSync('src/components/dump/dump-box.tsx', 'utf8');
   assert.ok(ui.includes('placeholder="Dump it here."')); // prompt v2 wording, period included
   assert.ok(!/placeholder="[^"]*(?:printed|saved 5k|MTH)/i.test(ui), 'no dummy placeholder examples');
@@ -166,9 +168,9 @@ test('wiring: API feeds corrections in, confirm records full correction, cards e
 test('wiring: always-ask question blocks filing until answered', () => {
   const post = fs.readFileSync('src/app/api/dumps/route.ts', 'utf8');
   assert.ok(post.includes('question: p.question'));
-  const confirm = fs.readFileSync('src/app/api/dumps/items/[id]/confirm/route.ts', 'utf8');
-  assert.ok(confirm.includes('item.extracted?.question && !parsed.data.correctedType'));
-  assert.ok(confirm.includes('changedFields.length || item.extracted?.question'));
+  const confirm = fs.readFileSync('src/db/migrations/0035_dump_filing_transaction.sql', 'utf8');
+  assert.match(confirm, /original\.extracted->>'question' IS NOT NULL AND p_input->>'correctedType' IS NULL/);
+  assert.match(confirm, /jsonb_array_length\(changed\) > 0 OR original\.extracted->>'question' IS NOT NULL/);
   const ui = fs.readFileSync('src/components/dump/dump-box.tsx', 'utf8');
   assert.ok(ui.includes('item.extracted?.question'));
   assert.ok(ui.includes('Choose type'));

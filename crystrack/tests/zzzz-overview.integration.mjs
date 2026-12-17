@@ -58,11 +58,10 @@ const fixture = (zone = 'Africa/Lagos') => {
   return u;
 };
 const read = (u) => build(json(u, 'wealth_overview_read()'), u);
-const add = (u, amount = '1.00', date = '2026-10-02T12:00Z', kind = 'income', extra = '') =>
-  owner(
-    u,
-    `INSERT INTO money_entries(user_id,type,flow_kind,amount,date,category) VALUES('${u}','${kind === 'savings_release' ? 'transfer' : ['borrow', 'receivable_repayment'].includes(kind) ? 'income' : ['lend', 'liability_repayment'].includes(kind) ? 'expense' : kind}','${kind}',${amount},${q(date)},'Food')${extra}`,
-  );
+const add = (u, amount = '1.00', date = '2026-10-02T12:00Z', kind = 'income', extra = '') => {
+  const sql = `INSERT INTO money_entries(user_id,type,flow_kind,amount,date,category) VALUES('${u}','${kind === 'savings_release' ? 'transfer' : ['borrow', 'receivable_repayment'].includes(kind) ? 'income' : ['lend', 'liability_repayment'].includes(kind) ? 'expense' : kind}','${kind}',${amount},${q(date)},'Food')${extra}`;
+  return ['saving', 'savings_release'].includes(kind) ? localSql(sql) : owner(u, sql);
+};
 const fail = (f) => assert.throws(f, /psql|docker/);
 const snapshot = (u) =>
   scalar(

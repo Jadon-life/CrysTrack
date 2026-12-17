@@ -9,7 +9,9 @@ const submission = z.object({
   amount: z.union([z.string(), z.number()]).transform(String)
     .pipe(z.string().regex(/^\d{1,10}(?:\.\d{1,2})?$/)).refine(value => /[1-9]/.test(value)),
   requestId: z.string().uuid().nullish(),
+  id: z.string().uuid().nullish(), // Legacy /api/finance submission ID.
   targetId: z.union([z.string().uuid(), z.literal('')]).nullish(),
+  target_id: z.union([z.string().uuid(), z.literal('')]).nullish(),
   date: z.union([z.string().datetime({ offset: true }), z.string().date(), z.literal('')]).nullish(),
   source: z.string().max(255).nullish(),
   category: z.string().max(100).nullish(),
@@ -31,16 +33,18 @@ export async function POST(request: Request) {
   const body = parsed.data;
   const kind = body.flowKind ?? body.type;
   if (!kind) return fail('Invalid money entry type', 400);
+  if ((body.id && body.requestId && body.id !== body.requestId) ||
+      (body.target_id && body.targetId && body.target_id !== body.targetId)) return fail('Conflicting entry identifiers', 400);
 
   const { data, error } = await supabase.rpc('finance_entry_submit', {
-    p_request_id: body.requestId ?? null,
+    p_request_id: body.requestId ?? body.id ?? null,
     p_flow: kind,
     p_amount: body.amount,
     p_date: body.date || null,
     p_source: body.source || null,
     p_category: body.category || null,
     p_note: body.note || null,
-    p_target_id: body.targetId || null,
+    p_target_id: body.targetId || body.target_id || null,
   });
   if (error) {
     if (error.code === 'PT409' || error.code === '23505') return fail('This entry submission changed or is unavailable.', 409);
