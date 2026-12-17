@@ -25,13 +25,17 @@ test('login, signup and recovery use the approved Arctic CrysTrack identity', ()
   assert.doesNotMatch(layout, /EnvironmentBackground/);
   assert.match(styles, /\.auth-environment__image/);
   // Auth owns its glass surface, independent of legacy shared-card styles.
-  assert.match(auth, /className="auth-card(?: [^"]*)?"/);
-  assert.match(reset, /className="auth-card(?: [^"]*)?"/);
+  assert.match(auth, /<AuthPanel\b/);
+  assert.match(reset, /<AuthPanel\b/);
+  const panel = read('src/components/auth/auth-panel.tsx');
+  assert.match(panel, /auth-card/);
+  assert.match(panel, /backdropFilter: 'blur\(28px\) saturate\(1\.12\)'/);
+  assert.match(panel, /WebkitBackdropFilter: 'blur\(28px\) saturate\(1\.12\)'/);
   assert.doesNotMatch(auth, /<GlassCard\b/);
   assert.doesNotMatch(reset, /<GlassCard\b/);
   const cardRule = styles.match(/\.auth-environment \.auth-card\s*\{([^}]+)\}/)?.[1];
   assert.ok(cardRule, 'Scoped auth card rule must exist');
-  assert.match(cardRule, /backdrop-filter: blur\(28px\) saturate\(112%\) !important/);
+  assert.match(cardRule, /backdrop-filter: blur\(28px\) saturate\(1\.12\)/);
   assert.match(cardRule, /background:\s*rgba\(/);
   assert.match(styles, /\.auth-input:focus/);
   assert.match(styles, /\.auth-submit:hover/);
