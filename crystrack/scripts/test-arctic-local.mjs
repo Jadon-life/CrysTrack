@@ -218,23 +218,17 @@ try {
     dispatchEvent(new Event('crystrack-outbox-changed'));
   }, { owner: a.owner, body: financeIntent });
   const reviewButton = a.page.getByRole('button', { name: /1 unsynced change needs review/ });
-  await reviewButton.waitFor();
-  try { await reviewButton.click({ timeout: 5000 }); }
-  catch (error) {
-    console.error('Recovery hit-test:', await reviewButton.evaluate(button => {
-      const { x, y, width, height } = button.getBoundingClientRect();
-      return document.elementsFromPoint(x + width / 2, y + height / 2).slice(0, 8).map(element => {
-        const style = getComputedStyle(element);
-        return [element.tagName, element.getAttribute('class'), style.position, style.zIndex, style.pointerEvents];
-      });
-    }));
-    throw error;
-  }
+  await reviewButton.click({ timeout: 8000 });
   const recovery = a.page.getByRole('dialog', { name: 'Review offline captures' });
   await recovery.getByRole('textbox', { name: 'Amount (NGN)' }).fill('1.01');
   const retry = a.page.waitForResponse(response => new URL(response.url()).pathname === '/api/finance/entries' && response.request().method() === 'POST');
   await recovery.getByRole('button', { name: 'Retry', exact: true }).click();
-  const recovered = await json(await retry, 201);
+  assert.equal((await retry).status(), 201);
+  // Read the committed record through the owner's Supabase session. Response
+  // bodies for intercepted fetches are not reliably retained by Chromium.
+  const { data: recovered, error: recoveryError } = await a.client.from('money_entries')
+    .select('id,date,amount').eq('id', financeIntent.requestId).single();
+  assert.equal(recoveryError, null);
   assert.equal(recovered.id, financeIntent.requestId);
   assert.equal(Date.parse(recovered.date), Date.parse(financeIntent.date));
   assert.equal(Number(recovered.amount), 1.01);

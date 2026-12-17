@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
 import * as Dialog from '@radix-ui/react-dialog';
 import { failedCaptures, offlineOwner, OUTBOX_SIGNAL_KEY, outboxStatus, resolveFailedCapture, syncOutbox, type OutboxEntry } from '@/lib/offline-first';
 import { isRestrictedPreview } from '@/lib/preview/mode';
@@ -45,18 +44,14 @@ export function SyncIndicator() {
     try { await resolveFailedCapture(entry, action, correction); }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not update the capture.'); }
   };
+  const summary = <span aria-live="polite">
+    {failed > 0 && `${failed} unsynced ${failed === 1 ? 'change needs' : 'changes need'} review. `}
+    {pending > 0 && `Saved on this device · ${pending} ${pending === 1 ? 'change' : 'changes'} will sync automatically`}
+  </span>;
   return (
     <Dialog.Root open={open} onOpenChange={value => { setOpen(value); setRows([]); setError(''); }}>
-    {(pending > 0 || failed > 0) && createPortal(<button
-      type="button"
-      onClick={() => failed ? setOpen(true) : void syncOutbox()}
-      className="arctic-sync-indicator rounded-full border border-white/15 bg-[#0B2A3D]/85 px-4 py-2 text-xs text-[#E6F8FF] shadow-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]"
-      aria-live="polite"
-      aria-haspopup={failed ? 'dialog' : undefined}
-    >
-      {failed > 0 && `${failed} unsynced ${failed === 1 ? 'change needs' : 'changes need'} review. `}
-      {pending > 0 && `Saved on this device · ${pending} ${pending === 1 ? 'change' : 'changes'} will sync automatically`}
-    </button>, document.body)}
+    {failed > 0 ? <Dialog.Trigger className="arctic-btn mb-4">{summary}</Dialog.Trigger>
+      : pending > 0 && <button type="button" className="arctic-btn mb-4" onClick={() => void syncOutbox()}>{summary}</button>}
     <Dialog.Portal>
       <Dialog.Overlay className="arctic-utility-overlay" />
       <Dialog.Content className="arctic-utility-dialog">
