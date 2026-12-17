@@ -44,13 +44,13 @@ test('fixed-point rounding is deterministic, avoids JS float and rejects stale r
   for(const rate of [null,undefined,0,Infinity,NaN,-1,1e-13]) assert.equal(toNgn('30','USD',rate,false),null);
   for(const raw of ['', '30.001','1,000','30e2','-30',' 30', '0','01','10000000000']) assert.equal(toNgn(raw,'USD',1600),null);
 });
-test('finance modal, budgets, bills and actual bill payment convert before calling unchanged writer',()=>{
+test('finance modal, budgets, bills and actual bill payment convert before sending exact amounts',()=>{
   const entry=fs.readFileSync('src/app/finance/page.tsx','utf8');
   const budget=fs.readFileSync('src/components/wealth/monthly-budgets.tsx','utf8');
   const bills=fs.readFileSync('src/components/wealth/recurring-bills.tsx','utf8');
   const writer=fs.readFileSync('src/app/api/finance/entries/route.ts','utf8');
   assert.match(entry, /sourceAmountToNgn\(entry.amount, entryCurrency, rate\?\.usdNgn, rate\?\.stale\)/);
-  assert.match(entry, /amount = Number\(normalized.ngn\)/);
+  assert.match(entry, /amount = normalized\.ngn/);
   assert.match(entry, /Source \${normalized.origin}.*reference quote at entry time/);
   assert.match(entry,/aria-label=\{\`Amount \(\${entryCurrency}\)\`\}/);
   assert.match(budget,/sourceAmountToNgn\(limit, limitCurrency, rate\?\.usdNgn, rate\?\.stale\)/);
@@ -59,7 +59,7 @@ test('finance modal, budgets, bills and actual bill payment convert before calli
   assert.match(bills,/actualAmount: converted.ngn/);
   assert.match(bills,/Bill amount currency/);
   assert.match(bills,/Bill payment currency/);
-  assert.match(writer,/amount,\s*\n\s*date: body\.date/);
+  assert.match(writer,/p_amount: body\.amount,\s*\n\s*p_date: body\.date/);
   assert.doesNotMatch(entry,/WealthCurrencyConverter/);
   assert.doesNotMatch(entry,/Naira ↔ dollar calculator/);
 });

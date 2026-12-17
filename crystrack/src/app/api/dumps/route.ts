@@ -106,27 +106,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Check the capture time on your device.' }, { status: 400, ...noStore });
   }
 
-  // Idempotent replay: same key returns the original dump and only pending proposals.
-  if (idempotencyKey) {
-    const { data: existing, error } = await supabase
-      .from('dumps')
-      .select('*')
-      .eq('user_id', user.id)
-      .eq('idempotency_key', idempotencyKey)
-      .maybeSingle();
-    if (error) return unavailable();
-    if (existing) {
-      const { data: items } = await supabase
-        .from('dump_items')
-        .select('*')
-        .eq('dump_id', existing.id)
-        .eq('user_id', user.id)
-        .in('status', ['proposed', 'needs_review'])
-        .order('position');
-      return NextResponse.json({ dump: existing, items: (items ?? []).map(stripShadow), replayed: true }, noStore);
-    }
-  }
-
   // Personal correction memory: past corrected cards adapt similar-fashion
   // dumps immediately. Private to this user; failure here never blocks sorting.
   let corrections: DumpCorrection[] = [];
@@ -170,18 +149,9 @@ export async function POST(request: Request) {
   const shadowProposals = shadowState.status === 'shadowing' && shadowState.shadowVersion
     ? sortDump(text, captureTime, corrections, { model: modelWeights(shadowState.shadowVersion) ?? undefined, timezone })
     : null;
-  const { data: dump, error: dumpError } = await supabase
-    .from('dumps')
-    .insert({ user_id: user.id, raw_text: text, source, idempotency_key: idempotencyKey ?? null })
-    .select('*')
-    .single();
-  if (dumpError || !dump) return unavailable();
-
   const rows = proposals.map((p, position) => {
     const sp = shadowProposals?.[position] ?? null;
     return {
-    dump_id: dump.id,
-    user_id: user.id,
     position,
     raw_segment: p.raw,
     proposed_type: p.type,
@@ -214,10 +184,16 @@ export async function POST(request: Request) {
     status: p.needsReview ? 'needs_review' : 'proposed',
     };
   });
-  const { data: items, error: itemsError } = await supabase.from('dump_items').insert(rows).select('*');
-  if (itemsError) return unavailable();
+  const { data, error } = await supabase.rpc('dump_capture_submit', {
+    p_request_id: idempotencyKey ?? null, p_text: text, p_source: source,
+    p_captured_at: capturedAt ?? null, p_timezone: parsed.data.timezone ?? null, p_proposals: rows,
+  });
+  if (error?.code === 'PT409') return NextResponse.json({ error: 'This capture changed or its original review cards are unavailable.' }, { status: 409, ...noStore });
+  if (error?.code === '22023') return NextResponse.json({ error: 'Could not create review cards for this capture.' }, { status: 400, ...noStore });
+  if (error || !data?.dump) return unavailable();
+  if (data.replayed) return NextResponse.json({ ...data, items: data.items.map(stripShadow) }, noStore);
   return NextResponse.json(
-    { dump, items: (items ?? []).map(stripShadow), model: { live: shadowState.liveVersion, shadow: shadowState.shadowVersion, status: shadowState.status } },
+    { dump: data.dump, items: data.items.map(stripShadow), model: { live: shadowState.liveVersion, shadow: shadowState.shadowVersion, status: shadowState.status } },
     { status: 201, ...noStore },
   );
 }

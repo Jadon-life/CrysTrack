@@ -138,7 +138,7 @@ export default function WealthPage() {
   const saveEntry = async () => {
     const normalized = sourceAmountToNgn(entry.amount, entryCurrency, rate?.usdNgn, rate?.stale);
     if (!normalized) throw new Error('Use a positive exact amount, or refresh the USD quote before saving.');
-    const amount = Number(normalized.ngn);
+    const amount = normalized.ngn;
 
     const key = JSON.stringify(entry);
     if (!expenseIntent.current || expenseIntent.current.key !== key) expenseIntent.current = {key,id:crypto.randomUUID(),date:entry.date || new Date().toISOString()};

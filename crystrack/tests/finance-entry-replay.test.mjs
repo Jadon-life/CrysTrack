@@ -8,26 +8,13 @@ const require = createRequire(import.meta.url);
 const source = readFileSync('src/app/api/finance/entries/route.ts', 'utf8');
 const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS }});
 const id = '11111111-1111-4111-8111-111111111111';
-const owner = '22222222-2222-4222-8222-222222222222';
-const entry = { id, user_id: owner, type: 'transfer', flow_kind: 'savings_release', amount: '50.00',
-  category: 'Savings', target_id: null, source: null, note: null };
 
-function handler() {
-  const scopes = [];
+test('the authenticated route forwards exact decimal text and maps replay and rejection', async () => {
+  const calls = [];
+  let result = { data: { entry: { id }, replayed: false }, error: null };
   const client = {
-    auth: { getUser: async () => ({ data: { user: { id: owner } } }) },
-    from(table) {
-      assert.equal(table, 'money_entries');
-      return {
-        select(columns) {
-          assert.equal(columns, '*', 'Receipt lookup must precede balance validation');
-          return {
-            eq(column, value) { scopes.push([column, value]); return this; },
-            async maybeSingle() { return { data: entry, error: null }; },
-          };
-        },
-      };
-    },
+    auth: { getUser: async () => ({ data: { user: { id } } }) },
+    async rpc(name, input) { calls.push({ name, input }); return result; },
   };
   const loaded = { exports: {} };
   new Function('require', 'module', 'exports', outputText)(
@@ -35,16 +22,17 @@ function handler() {
     loaded, loaded.exports,
   );
   const send = body => loaded.exports.POST(new Request('http://localhost/api/finance/entries', { method: 'POST', body }));
-  return { send, scopes };
-}
-
-test('savings release receipt resolves even after balance changes or a default category was applied', async () => {
-  const { send, scopes } = handler();
-  const payload = { requestId: id, flowKind: 'savings_release', amount: '50.00' };
-  const response = await send(JSON.stringify(payload));
-  assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), entry);
-  assert.deepEqual(scopes, [['id', id], ['user_id', owner]]);
-  assert.equal((await send(JSON.stringify({ ...payload, amount: '51.00' }))).status, 409);
+  const payload = JSON.stringify({ requestId: id, flowKind: 'savings_release', amount: '50.00' });
+  assert.equal((await send(payload)).status, 201);
+  assert.equal(calls[0].name, 'finance_entry_submit');
+  assert.equal(calls[0].input.p_amount, '50.00');
+  assert.equal(calls[0].input.p_request_id, id);
+  result.data.replayed = true;
+  assert.equal((await send(payload)).status, 200);
+  result = { data: null, error: { code: 'PT409', message: 'private detail' } };
+  const conflict = await send(payload);
+  assert.equal(conflict.status, 409);
+  assert.doesNotMatch(await conflict.text(), /private detail/);
   assert.equal((await send('{ malformed')).status, 400);
+  assert.equal((await send(JSON.stringify({ flowKind: 'expense', amount: '0.001' }))).status, 400);
 });
