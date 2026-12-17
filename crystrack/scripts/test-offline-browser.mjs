@@ -41,6 +41,7 @@ await new Promise((resolve, reject) => {
 });
 const origin = 'http://127.0.0.1:' + server.address().port;
 let browser;
+let phase = 'launch Chromium';
 try {
   const executablePath = process.env.CRYSTRACK_CHROMIUM_PATH;
   browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
@@ -48,6 +49,7 @@ try {
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(String(error)));
+  phase = 'install worker and cache visited page';
   await page.goto(origin + '/cached-page');
   await page.evaluate(async () => {
     await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' });
@@ -66,9 +68,11 @@ try {
 
   originReachable = false;
   await context.setOffline(true);
+  phase = 'reload cached page while disconnected';
   await page.reload();
   await page.getByRole('heading', { name: 'Previously opened page' }).waitFor();
   assert.equal(await page.evaluate(async () => fetch('/api/private').then(() => false, () => true)), true);
+  phase = 'open an uncached route while disconnected';
   await page.goto(origin + '/never-visited');
   await page.getByRole('link', { name: 'Try again' }).waitFor();
   assert.equal(await page.locator('input[type="password"]').count(), 0);
@@ -76,10 +80,12 @@ try {
     const cachesAndKeys = await Promise.all((await caches.keys()).map(async name => (await (await caches.open(name)).keys())));
     return cachesAndKeys.flat().map(request => new URL(request.url).pathname).sort();
   }), ['/cached-page', '/offline.html']);
+  phase = 'clear app shell while disconnected';
   await page.evaluate(() => navigator.serviceWorker.controller.postMessage({ type: 'crystrack-clear-shell' }));
   await page.waitForFunction(async () => !(await caches.match('/cached-page')));
   await page.goto(origin + '/cached-page');
   await page.getByRole('link', { name: 'Try again' }).waitFor();
+  phase = 'evict all caches and use built-in recovery';
   await page.evaluate(async () => {
     for (const cache of await caches.keys()) await caches.delete(cache);
   });
@@ -90,6 +96,7 @@ try {
   await page.getByRole('link', { name: 'Try again' }).waitFor();
   originReachable = true;
   await context.setOffline(false);
+  phase = 'reconnect and verify sign-in';
   assert.equal((await page.goto(origin + '/never-visited')).status(), 404);
   await page.goto(origin + '/sign-in-test');
   await page.getByRole('heading', { name: 'Online sign-in' }).waitFor();
@@ -97,6 +104,7 @@ try {
 
   // The legacy vault is loaded only when Settings needs it. Test its stored
   // records independently of the network-first public recovery page.
+  phase = 'read and verify encrypted vault';
   await page.addScriptTag({ url: origin + '/offline-workspace.js' });
   const vault = await page.evaluate(async () => {
     const api = window.CrysTrackOfflineVault;
@@ -137,6 +145,7 @@ try {
   console.log('PASS: Chromium IndexedDB and WebCrypto preserve the encrypted legacy snapshot; wrong credentials and foreign accounts leave it unchanged.');
 
   // Same-origin tabs run the actual outbox engine against a synthetic HTTP endpoint.
+  phase = 'persist a failed outbox capture';
   const engine = readFileSync(new URL('../src/lib/offline-first.ts', import.meta.url), 'utf8');
   const { outputText } = ts.transpileModule(engine, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -163,6 +172,7 @@ try {
     { requestId, date, amount: '1.001', flowKind: 'expense' }), { requestId, date }), true);
   await page.waitForFunction(async () => (await window.offlineTest.outboxStatus()).failed === 1);
 
+  phase = 'reopen and correct a rejected capture across tabs';
   const reopened = await context.newPage();
   await page.close();
   await reopened.goto(origin + '/cached-page');
@@ -189,6 +199,12 @@ try {
   await reopened.close();
   await tab.close();
   console.log('PASS: rejected finance survives page closure, retains date and receipt during correction, signals the second tab and denies foreign recovery.');
+} catch (error) {
+  if (process.env.GITHUB_ACTIONS === 'true') {
+    const detail = `${phase}: ${String(error).slice(0, 1000)}`.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+    console.error(`::error file=crystrack/scripts/test-offline-browser.mjs::${detail}`);
+  }
+  throw error;
 } finally {
   if (browser) await browser.close();
   await new Promise(resolve => server.close(resolve));
