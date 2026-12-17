@@ -479,8 +479,10 @@ async function migrateLegacyQueue(owner: string) {
 export function setOfflineOwner(owner: string | null) {
   if (!storageAvailable()) return;
   const previous = currentOwner;
+  // At cold start a null owner may mean the session is still resolving.
+  // Only a transition away from an initialized owner can clear its data.
+  if (previous === owner && (owner === null || started)) return;
   currentOwner = owner;
-  if (previous === owner && started) return;
   if (previous !== owner) emit('crystrack-outbox-changed', { pending: 0, failed: 0 });
   void (async () => {
     if (!owner) {

@@ -184,11 +184,23 @@ try {
     { requestId, date, amount: '1.001', flowKind: 'expense' }), { requestId, date }), true);
   await page.waitForFunction(async () => (await window.offlineTest.outboxStatus()).failed === 1);
 
-  phase = 'reopen and correct a rejected capture across tabs';
+  phase = 'restore the session and correct a rejected capture across tabs';
   const reopened = await context.newPage();
   await page.close();
   await reopened.goto(origin + '/cached-page');
-  await installEngine(reopened, owner);
+  // A null owner at cold start must leave the stored capture untouched
+  // while the session resolves. Opening IndexedDB would start a purge.
+  await reopened.evaluate(() => {
+    const open = indexedDB.open.bind(indexedDB);
+    window.outboxOpens = 0;
+    indexedDB.open = (name, version) => {
+      if (name === 'crystrack-offline-first-v1') window.outboxOpens++;
+      return open(name, version);
+    };
+  });
+  await installEngine(reopened, null);
+  assert.equal(await reopened.evaluate(() => window.outboxOpens), 0);
+  await reopened.evaluate(id => window.offlineTest.setOfflineOwner(id), owner);
   const tab = await context.newPage();
   await tab.goto(origin + '/cached-page');
   await installEngine(tab, owner);
@@ -214,7 +226,7 @@ try {
   assert.equal(await tab.evaluate(item => window.offlineTest.resolveFailedCapture(item, 'dismiss').then(() => false, () => true), entry), true);
   await reopened.close();
   await tab.close();
-  console.log('PASS: rejected finance survives page closure, retains date and receipt during correction, signals the second tab and denies foreign recovery.');
+  console.log('PASS: rejected finance survives page closure and unresolved session startup, retains date and receipt during correction, signals the second tab and denies foreign recovery.');
 } catch (error) {
   if (process.env.GITHUB_ACTIONS === 'true') {
     const detail = `${phase}: ${String(error).slice(0, 1000)}`.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
