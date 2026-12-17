@@ -95,8 +95,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     }}>
       <ArcticShell>
         {children}
-        <SyncIndicator />
       </ArcticShell>
+      <SyncIndicator />
       <ScrollFx />
     </div>
   );

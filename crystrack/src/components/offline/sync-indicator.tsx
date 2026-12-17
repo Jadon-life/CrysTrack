@@ -49,7 +49,7 @@ export function SyncIndicator() {
     {(pending > 0 || failed > 0) && <button
       type="button"
       onClick={() => failed ? setOpen(true) : void syncOutbox()}
-      className="fixed bottom-4 left-1/2 z-40 -translate-x-1/2 rounded-full border border-white/15 bg-[#0B2A3D]/85 px-4 py-2 text-xs text-[#E6F8FF] shadow-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]"
+      className="fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] left-1/2 z-[71] -translate-x-1/2 rounded-full border border-white/15 bg-[#0B2A3D]/85 px-4 py-2 text-xs text-[#E6F8FF] shadow-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7] min-[761px]:bottom-4"
       aria-live="polite"
       aria-haspopup={failed ? 'dialog' : undefined}
     >
