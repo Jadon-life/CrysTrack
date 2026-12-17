@@ -37,7 +37,10 @@ html.ct-intro-active{overflow:hidden}html.ct-intro-active .brand-mark{visibility
 @keyframes arctic-tour-progress{from{transform:scaleX(0)}to{transform:scaleX(1)}}
 /* Dump command (header) */
 .dump-command{display:flex;align-items:center;gap:12px;min-width:0;height:56px;padding:6px 7px 6px 18px;border:1px solid var(--line);border-radius:50px;background:var(--surface);box-shadow:inset 0 1px 0 var(--inner),var(--shadow);backdrop-filter:blur(24px)}
-.dump-command input{border:0;background:none;outline:0;flex:1;min-width:60px;font-size:15px;color:var(--text)}
+/* Reserve the icon and submit slots; keep glyphs and the caret inside the input's own box. */
+.dump-command>svg{flex:0 0 21px;width:21px;height:21px;pointer-events:none}
+.dump-command input{border:0;background:none;outline:0;flex:1 1 0%;width:0;min-width:0;box-sizing:border-box;padding:2px 4px;font-size:15px;color:var(--text);caret-color:var(--text);text-indent:0}
+.dump-command>.dump-read{flex-shrink:0}
 .dump-command input::placeholder{color:var(--muted)}
 .dump-read{display:flex;align-items:center;gap:8px;background:var(--surface-3);border:0;border-radius:30px;padding:0 16px;min-height:44px;white-space:nowrap;font-size:13px;font-weight:550;color:var(--text)}
 .dump-read:hover{background:var(--selection);color:var(--selection-ink)}
