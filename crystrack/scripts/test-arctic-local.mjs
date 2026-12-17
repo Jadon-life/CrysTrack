@@ -185,6 +185,49 @@ try {
   await a.page.getByRole('button', { name: 'Study', exact: true }).click();
   await a.page.getByText('Attended DEMO-A', { exact: true }).waitFor();
   console.log('PASS: an offline class mark is queued, then reaches Supabase and History on reconnect, with no disclosure to a second account.');
+
+  const financeIntent = { amount: '1.001', flowKind: 'expense', requestId: randomUUID(), date: '2026-11-12T22:30:00.000Z' };
+  const boundRequests = [
+    ['/api/finance/entries', { ...financeIntent, amount: '1.01' }],
+    ['/api/dumps', { text: 'Synthetic offline item', idempotencyKey: randomUUID() }],
+    ['/api/attendance', { day, timetableId: timetable, attended: false, revision: 1, requestId: randomUUID() }],
+    [`/api/tasks/${randomUUID()}/occurrences/${day}/toggle`, { desiredStatus: 'completed', expectedRevision: 1, requestId: randomUUID() }],
+  ];
+  for (const [route, data] of boundRequests) {
+    const response = await b.page.request.post(new URL(route, origin).href, {
+      data, headers: { 'X-CrysTrack-Offline-Owner': a.owner },
+    });
+    await json(response, 403);
+  }
+  // Restore a synthetic rejection into the genuine IndexedDB store and
+  // complete the recovery through the signed-in UI and real finance RPC.
+  await a.page.evaluate(async ({ owner, body }) => {
+    await new Promise((resolve, reject) => {
+      const open = indexedDB.open('crystrack-offline-first-v1', 1);
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        const tx = db.transaction('outbox', 'readwrite');
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => { db.close(); reject(tx.error); };
+        tx.objectStore('outbox').put({ id: crypto.randomUUID(), owner, kind: 'finance-entry', method: 'POST',
+          url: '/api/finance/entries', body, coalesceKey: null, createdAt: Date.now(), attempts: 1,
+          attempted: true, nextAttemptAt: 0, failure: 'rejected' });
+      };
+    });
+    dispatchEvent(new Event('crystrack-outbox-changed'));
+  }, { owner: a.owner, body: financeIntent });
+  await a.page.getByRole('button', { name: /1 unsynced change needs review/ }).click();
+  const recovery = a.page.getByRole('dialog', { name: 'Review offline captures' });
+  await recovery.getByRole('textbox', { name: 'Amount (NGN)' }).fill('1.01');
+  const retry = a.page.waitForResponse(response => new URL(response.url()).pathname === '/api/finance/entries' && response.request().method() === 'POST');
+  await recovery.getByRole('button', { name: 'Retry', exact: true }).click();
+  const recovered = await json(await retry, 201);
+  assert.equal(recovered.id, financeIntent.requestId);
+  assert.equal(Date.parse(recovered.date), Date.parse(financeIntent.date));
+  assert.equal(Number(recovered.amount), 1.01);
+  assert.deepEqual((await b.client.from('money_entries').select('id').eq('id', recovered.id)).data, []);
+  console.log('PASS: four offline API writers reject a mismatched session, and a rejected finance capture can be corrected in the signed-in UI.');
 } finally {
   await browser.close();
 }
