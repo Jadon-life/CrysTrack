@@ -316,7 +316,7 @@ async function clearShellCaches(): Promise<void> {
     navigator.serviceWorker?.controller?.postMessage({ type: 'crystrack-clear-shell' });
     if ('caches' in window) {
       const keys = await window.caches.keys();
-      await Promise.all(keys.filter((k) => k.startsWith('crystrack-')).map((k) => window.caches.delete(k)));
+      await Promise.all(keys.filter((k) => k.startsWith('crystrack-shell-')).map((k) => window.caches.delete(k)));
     }
   } catch { /* ignore */ }
 }

@@ -142,33 +142,43 @@ export function TodayClasses({ timezone, onContext }: { timezone: string; headin
     if (compact || !card || !stage || !pin) return;
     const stageRect = stage.getBoundingClientRect();
     const pinRect = pin.getBoundingClientRect();
+    // FUT-003: preserve the original compact leaf, not a larger dialog.
+    // Measure the full settled card before choosing its anchored position.
     const margin = 12;
     const room = Math.min(stageRect.right, innerWidth - margin) - stageRect.left;
-    const width = Math.min(286, room - 12);
-    const lower = document.querySelector('.today-lower')?.getBoundingClientRect().top ?? innerHeight;
-    const heightCap = Math.min(innerHeight - margin, lower - 8) - margin;
+    const width = Math.max(1, Math.min(286, room - 12));
     card.style.width = `${width}px`;
+    card.style.maxHeight = '';
     const naturalHeight = card.getBoundingClientRect().height;
-    const bottom = heightCap >= naturalHeight ? Math.min(innerHeight - margin, lower - 8) : innerHeight - margin;
-    card.style.maxHeight = `${Math.max(1, bottom - margin)}px`;
+    const lower = document.querySelector('.today-lower')?.getBoundingClientRect().top ?? innerHeight;
+    const viewportBottom = innerHeight - margin;
+    const preferredBottom = Math.min(viewportBottom, lower - 8);
+    const bottom = preferredBottom - margin >= naturalHeight ? preferredBottom : viewportBottom;
+    const heightCap = Math.max(1, bottom - margin);
+    card.style.maxHeight = `${heightCap}px`;
     const height = card.getBoundingClientRect().height;
     const minLeft = stageRect.left + 6;
     const maxLeft = stageRect.left + room - width - 6;
-    const maxTop = Math.max(margin, bottom - height);
     const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+    // Shift UP only as far as needed to keep the entire leaf above the
+    // bottom edge. No page scroll, no changes to the card's visual size.
+    const maxTop = Math.max(margin, bottom - height);
     const top = clamp(pinRect.top - 35, margin, maxTop);
     const center = (pinRect.left + pinRect.right - width) / 2;
     const candidates = [
       [pinRect.right + 12, top], [pinRect.left - width - 12, top],
-      [center, pinRect.top - height - 8], [center, pinRect.bottom + 8], [center, top],
+      [center, top], [center, pinRect.top - height - 8], [center, pinRect.bottom + 8],
     ].map(([left, y]) => [clamp(left, minLeft, maxLeft), clamp(y, margin, maxTop)]);
     const neighbors = Object.values(pinRefs.current).filter(element => element && element !== pin)
       .map(element => element!.getBoundingClientRect());
-    const [left, y] = candidates.find(([x, candidateTop]) => neighbors.every(rect =>
-      x >= rect.right + 5 || x + width <= rect.left - 5 ||
-      candidateTop >= rect.bottom + 5 || candidateTop + height <= rect.top - 5)) ?? candidates[0];
-    card.style.left = `${left - stageRect.left}px`;
-    card.style.top = `${y - stageRect.top}px`;
+    const overlapArea = (x: number, y: number, rect: DOMRect) =>
+      Math.max(0, Math.min(x + width + 5, rect.right) - Math.max(x - 5, rect.left)) *
+      Math.max(0, Math.min(y + height + 5, rect.bottom) - Math.max(y - 5, rect.top));
+    const placements = candidates.map(([left, y]) => ({ left, y, overlap: neighbors.reduce((sum, rect) => sum + overlapArea(left, y, rect), 0) }));
+    const best = placements.find(candidate => candidate.overlap === 0) ??
+      placements.reduce((a, b) => b.overlap < a.overlap ? b : a);
+    card.style.left = `${best.left - stageRect.left}px`;
+    card.style.top = `${best.y - stageRect.top}px`;
     const focus = () => {
       if (tourPin) return;
       const control = attendRef.current?.disabled ? closeRef.current : attendRef.current;

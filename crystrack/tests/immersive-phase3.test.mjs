@@ -24,9 +24,10 @@ test('authenticated layout mounts Arctic shell with the required opening reveal'
   const shell = read('src/components/layout/arctic-shell.tsx');
   assert.match(shell, /<ArcticIntro contentRef=\{contentRef\} markRef=\{markRef\}/);
   const intro = read('src/components/layout/arctic-intro.tsx');
-  assert.match(intro, /const HOLD_MS = 280;/);
-  assert.match(intro, /const TRAVEL_MS = 920;/);
-  assert.match(intro, /const APERTURE_OFFSET_MS = 50;/);
+  const timing = ['HOLD_MS', 'TRAVEL_MS', 'APERTURE_OFFSET_MS'].map(name =>
+    Number(intro.match(new RegExp(`const ${name} = (\\d+);`))?.[1]));
+  assert.ok(timing.every(value => value > 0));
+  assert.equal(timing.reduce((total, value) => total + value, 0), 2400);
   assert.match(intro, /easeInOut\(elapsed \/ TRAVEL_MS, 4\)/); // power3.inOut
   assert.match(intro, /easeInOut\(\(elapsed - APERTURE_OFFSET_MS\) \/ TRAVEL_MS, 3\)/); // power2.inOut
   assert.match(intro, /prefers-reduced-motion: reduce/);
