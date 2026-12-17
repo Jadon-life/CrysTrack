@@ -335,17 +335,15 @@ test('real local Auth/PostgREST validates owner read ACL; grid reads do not chan
   localSql(`INSERT INTO profiles(user_id,timezone) VALUES('${u}','Africa/Lagos')`);
   context(u);
   json(u, 'sep28_crystal_state()');
-  const money = scalar("SELECT coalesce(jsonb_agg(to_jsonb(m) ORDER BY id)::text,'[]') FROM money_entries m");
+  const fingerprint = "SELECT encode(sha256(convert_to(coalesce(jsonb_agg(to_jsonb(m) ORDER BY id)::text,'[]'),'UTF8')),'hex') FROM money_entries m";
+  const money = scalar(fingerprint);
   assert.equal((await client.auth.signInWithPassword({ email, password })).error, null);
   const result = await client.rpc('daily_read_week');
   assert.equal(result.error, null);
   assert.equal(result.data.context.timezone, 'Africa/Lagos');
   assert.deepEqual(result.data.rows, []);
   assert.equal(json(u, 'sep28_crystal_state()').total, '0');
-  assert.equal(
-    scalar("SELECT coalesce(jsonb_agg(to_jsonb(m) ORDER BY id)::text,'[]') FROM money_entries m"),
-    money,
-  );
+  assert.equal(scalar(fingerprint), money);
   await client.auth.signOut();
   assert.ok((await client.rpc('daily_read_week')).error);
 });
