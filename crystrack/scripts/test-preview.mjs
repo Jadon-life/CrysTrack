@@ -401,7 +401,7 @@ try {
  ];
  const visualDir=path.join(artifactDir,'visual');fs.mkdirSync(visualDir,{recursive:true});
  const measurements=[];
- for(const viewport of [{width:1440,height:900},{width:1366,height:768},{width:1280,height:600},{width:1024,height:768},{width:768,height:1024},{width:390,height:844},{width:360,height:800}]) {
+ for(const viewport of [{width:1440,height:900},{width:1366,height:768},{width:1280,height:600},{width:1007,height:601},{width:1024,height:768},{width:768,height:1024},{width:390,height:844},{width:360,height:800}]) {
   await page.setViewportSize(viewport);
   for(const [name,route,heading] of visualRoutes) {
    assert.equal((await page.goto(origin+route)).status(),200,route);
@@ -497,6 +497,8 @@ try {
     assert.ok(metrics.stage && metrics.stage.height>0,'Class timeline must be rendered');
     const pins=page.locator('.panorama .class-pin');
     for(let i=0;i<Math.min(2,await pins.count());i++){
+     await pins.nth(i).scrollIntoViewIfNeeded();
+     const scrollBefore=await page.evaluate(()=>window.scrollY);
      await pins.nth(i).click();
      const detail=page.getByRole('dialog').filter({has:page.getByRole('button',{name:'Close class details'})});
      await detail.waitFor({state:'visible'});
@@ -508,7 +510,10 @@ try {
       });
       assert.ok(bounds.left>=bounds.stageLeft-1&&bounds.right<=Math.min(bounds.stageRight,bounds.overviewLeft)+1,'Class card must remain in timeline column: '+JSON.stringify(bounds));
       assert.ok(bounds.top>=10&&bounds.bottom<=viewport.height-10,'Class details must fit viewport: '+JSON.stringify(bounds));
-      if(viewport.width>=1280&&viewport.height>=768)assert.ok(bounds.width>=320,'Roomy desktop card must be at least 320px');
+      assert.ok(bounds.width<=287,'Preserve the original compact 286px leaf: '+JSON.stringify(bounds));
+      const contentBounds=await detail.evaluate(card=>({scroll:card.scrollHeight,visible:card.clientHeight,action:card.querySelector('.attendance-cta').getBoundingClientRect().bottom,calendar:card.querySelector('.class-calendar-link').getBoundingClientRect().bottom,bottom:card.getBoundingClientRect().bottom}));
+      assert.ok(contentBounds.scroll<=contentBounds.visible+2&&contentBounds.action<=contentBounds.bottom&&contentBounds.calendar<=contentBounds.bottom,'Complete standard class card and all actions must be visible without internal scrolling: '+JSON.stringify(contentBounds));
+      assert.ok(Math.abs(await page.evaluate(()=>window.scrollY)-scrollBefore)<=1,'Opening class details must not cause page scroll');
      }else assert.equal(await detail.getAttribute('aria-modal'),'true');
 
      await page.screenshot({path:path.join(visualDir,'today-class-'+(i+1)+'-'+viewport.width+'x'+viewport.height+'.png'),fullPage:false,animations:'disabled'});
