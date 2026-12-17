@@ -30,9 +30,9 @@ const ownContext = async () => {
   // Confirm the app itself can start a session and set authenticated browser cookies.
   const page = await context.newPage();
   await page.goto(new URL('/auth', origin).href);
-  await page.getByLabel('Email', { exact: true }).fill(email);
+  await page.getByLabel('Email address', { exact: true }).fill(email);
   await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.waitForURL(origin.href);
   await page.getByRole('heading', { name: 'Life overview', exact: true }).waitFor();
   return { page, client, owner: signup.data.user.id };

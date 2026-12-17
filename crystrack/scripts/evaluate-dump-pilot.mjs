@@ -7,17 +7,17 @@ const nativeRequire = createRequire(import.meta.url);
 const modules = new Map();
 function load(url) {
   if (modules.has(url.href)) return modules.get(url.href).exports;
-  const module = { exports: {} };
-  modules.set(url.href, module);
+  const loaded = { exports: {} };
+  modules.set(url.href, loaded);
   const { outputText } = ts.transpileModule(readFileSync(url, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   });
   new Function('require', 'module', 'exports', outputText)(
     name => name.startsWith('.') ? load(new URL(`${name}.ts`, url)) : nativeRequire(name),
-    module,
-    module.exports,
+    loaded,
+    loaded.exports,
   );
-  return module.exports;
+  return loaded.exports;
 }
 
 const root = new URL('../src/lib/', import.meta.url);
