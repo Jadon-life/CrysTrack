@@ -182,7 +182,7 @@ try {
   }, { day, timetable });
   assert.deepEqual((await get(b, '/api/attendance?day=' + day)).records, []);
   await a.page.goto(new URL('/history', origin).href);
-  await a.page.getByRole('button', { name: 'attendance', exact: true }).click();
+  await a.page.getByRole('button', { name: 'Study', exact: true }).click();
   await a.page.getByText('Attended DEMO-A', { exact: true }).waitFor();
   console.log('PASS: an offline class mark is queued, then reaches Supabase and History on reconnect, with no disclosure to a second account.');
 } finally {

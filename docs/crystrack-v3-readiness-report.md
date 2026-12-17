@@ -15,7 +15,7 @@ The integration candidate starts at verified GitHub `main` commit `1e44698cb4796
 | Storage `1d3b829` | Existing integration covered private avatar upload authorization. | A synthetic PNG was downloaded, checksummed, and restored to a second path. A second user could neither read, replace, nor remove the restored object. |
 | Finance replay `27a1c7b` | A savings release retry checked today’s balance before looking up its receipt. The default Savings category could also make an identical retry conflict. | An authenticated, owner-scoped receipt resolves first. Insert and replay use the same category, changed submissions conflict, malformed JSON returns 400, and database messages stay out of error responses. |
 
-The candidate branch is `feat/v3-readiness`. Commit `0e3ac62` corrects the evaluation and authenticated browser harness. The review PR is tracked in the delivery update below.
+The candidate branch is `feat/v3-readiness`. Commit `0e3ac62` corrects the evaluation and authenticated browser harness. The first published candidate was `34884cdba39a7aa085c748bbbdffe2ee0ef40480` in [draft PR #117](https://github.com/Jadon-life/CrysTrack/pull/117).
 
 ## Prioritized engineering register
 
@@ -40,6 +40,14 @@ Historical release and research issues #18, #55, #60 and #63 describe earlier ph
 - `CRYSTRACK_CHROMIUM_PATH=/usr/bin/chromium node scripts/test-offline-browser.mjs` passed real offline reloads, fallback and reconnect, shell clearing, the API cache boundary and authenticated encrypted vault round-trip in the loopback browser harness.
 - The previously resumed guarded Supabase suite completed on the Arctic V2 checkpoint with 176 passes. Treat it as prior local evidence. The new Storage byte rehearsal passed separately on the V3 branch with two synthetic users.
 - Finance receipt and reconciliation checks passed 16 tests. Chromium is the verified browser. Firefox, WebKit and physical devices are unverified.
+- The published candidate passed `npm run check` with 463 tests, TypeScript and ESLint. The normal production build passed with loopback Supabase credentials and external integrations blanked. The signed-in Chromium suite passed two-owner Dump isolation, offline Today reload, original Lagos capture dates, offline attendance synchronization and the resulting History entry. The initial harness needed updated Auth and History labels.
+- The isolated database restoration step recovered a 409,932-byte PostgreSQL 15.8 archive in 2.46 seconds. It verified owner access, foreign denial, grants, triggers, RPCs, and rejection of a corrupt archive. The enclosing release rehearsal separately failed lock draining and the migration freeze check. This is a successful synthetic database restore step and a separate successful Storage byte rehearsal, with production and combined recovery still unverified.
+
+## Performance and operations
+
+The before and after Git blobs match for the desktop forest (492,954 bytes), mobile forest (145,952 bytes), and CT emblem (29,536 bytes). The Chromium preview verified both fonts and the image variants and reported no horizontal overflow across the screenshot matrix. These measurements do not establish device LCP, transferred JavaScript budgets, p95 latency, or slow network performance.
+
+Monitor health and authentication availability, API error rates, offline queue failures by operation kind, reconciliation discrepancies, and backup age. Use aggregate counts and timings. Keep financial values, Dump text, credentials and account identifiers out of telemetry. Size monthly infrastructure costs from measured requests, function runtime, database storage and compute, Storage/monitoring egress, retained backup bytes, and any approved AI usage. Current synthetic checks used existing tooling without adding a paid service. A priced production estimate needs traffic, retention, provider quotes, and a budget approved by the owner.
 
 ## Dump Intelligence metrics
 
