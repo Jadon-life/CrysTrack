@@ -124,6 +124,25 @@ test('finance and Dump RPCs expose only authenticated execution and keep receipt
   }
 });
 
+test('manual release and a concurrent Dump contribution settle exactly once on the same target', async () => {
+  const owner = await account();
+  const first = await capture(owner, 'goal', { amount: '0.60', extracted: { category: 'savings' } });
+  assert.equal((await file(owner, first)).error, null);
+  const target = localSql(`SELECT id FROM public.finance_targets WHERE user_id='${owner.id}'`);
+  const contribution = await capture(owner, 'goal', { amount: '0.27', extracted: { category: 'savings' } });
+  const releaseArgs = { p_request_id: randomUUID(), p_flow: 'savings_release',
+    p_amount: '0.51', p_date: null, p_source: null, p_category: null, p_note: null, p_target_id: target };
+  const release = () => owner.client.rpc('finance_entry_submit', releaseArgs);
+  const [filed, released] = await Promise.all([file(owner, contribution), release()]);
+  assert.equal(filed.error, null);
+  assert.equal(released.error, null);
+  assert.equal((await file(owner, contribution)).data.replayed, true);
+  assert.equal((await release()).data.replayed, true);
+  assert.equal(localSql(`SELECT current_amount, (SELECT count(*) FROM public.money_entries WHERE target_id='${target}'),
+    (SELECT count(*) FROM public.activity_events WHERE entity_id IN ('${first}','${contribution}','${releaseArgs.p_request_id}'))
+    FROM public.finance_targets WHERE id='${target}'`), '0.36|3|3');
+});
+
 test('Dump ownership and lifecycle fields cannot be written directly', async () => {
   const [owner, other] = await Promise.all([account(), account()]);
   const item = await capture(owner, 'note');
