@@ -463,6 +463,29 @@ try {
     };
    });
    assert.ok(metrics.document.width<=viewport.width+1,name+' has horizontal overflow at '+viewport.width);
+   if(name==='today' && viewport.width>760){
+    const fold=await page.locator('.today-grid').evaluate(grid=>{
+     const r=selector=>grid.querySelector(selector).getBoundingClientRect();
+     const top=grid.getBoundingClientRect().top;
+     const overview=r('.overview-panel'),stage=r('.pin-stage'),lower=r('.today-lower'),head=r('.today-head');
+     return {top,overviewTop:overview.top,overviewBottom:overview.bottom,stageRight:stage.right,overviewLeft:overview.left,lowerTop:lower.top,headTop:head.top,stageBottom:stage.bottom};
+    });
+    assert.ok(fold.stageRight<=fold.overviewLeft,'Timeline must stay left of the complete Life overview');
+    assert.ok(fold.lowerTop>=viewport.height-24,'Lower Today cards belong on scroll: '+JSON.stringify(fold));
+    assert.ok(fold.lowerTop>=fold.overviewBottom&&fold.lowerTop>=fold.stageBottom,'Lower cards must not overlap the first fold');
+    if(viewport.width>=1024&&viewport.height>=768){
+     assert.ok(fold.overviewTop>=0&&fold.overviewBottom<=viewport.height+24,'Life overview should fit the first desktop view: '+JSON.stringify(fold));
+    }
+   }
+   if(name==='settings'){
+    const spacing=await page.locator('.arctic-settings-grid').evaluate(grid=>{
+     const stack=grid.querySelector('.arctic-settings-stack');
+     const profile=stack.querySelector('.arctic-profile-settings').getBoundingClientRect();
+     const movement=stack.querySelector('.arctic-motion-settings').getBoundingClientRect();
+     return {gap:movement.top-profile.bottom,left:Math.abs(profile.left-movement.left),width:Math.abs(profile.width-movement.width)};
+    });
+    assert.ok(spacing.gap>=12&&spacing.gap<=22&&spacing.left<1&&spacing.width<1,'Currency and Movement must remain adjacent: '+JSON.stringify(spacing));
+   }
    const filename=name+'-'+viewport.width+'x'+viewport.height+'.png';
    await page.screenshot({path:path.join(visualDir,filename),fullPage:false,animations:'disabled'});
    if([1440,390].includes(viewport.width)){
@@ -470,7 +493,7 @@ try {
    }
    measurements.push({name,route,filename,...metrics});
    console.log('Visual evidence: '+filename+'; document width '+metrics.document.width);
-   if(name==='today' && [1440,390].includes(viewport.width)){
+   if(name==='today'){
     assert.ok(metrics.stage && metrics.stage.height>0,'Class timeline must be rendered');
     const pins=page.locator('.panorama .class-pin');
     for(let i=0;i<Math.min(2,await pins.count());i++){
@@ -478,6 +501,16 @@ try {
      const detail=page.getByRole('dialog').filter({has:page.getByRole('button',{name:'Close class details'})});
      await detail.waitFor({state:'visible'});
      await detail.locator('.class-forest-photo').evaluate(async image=>{await image.decode();if(!image.naturalWidth)throw Error('Class forest failed to decode');});
+     if(viewport.width>760){
+      const bounds=await detail.evaluate(card=>{
+       const r=card.getBoundingClientRect(),stage=card.closest('.pin-stage').getBoundingClientRect(),overview=document.querySelector('.overview-panel').getBoundingClientRect();
+       return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,stageLeft:stage.left,stageRight:stage.right,overviewLeft:overview.left};
+      });
+      assert.ok(bounds.left>=bounds.stageLeft-1&&bounds.right<=Math.min(bounds.stageRight,bounds.overviewLeft)+1,'Class card must remain in timeline column: '+JSON.stringify(bounds));
+      assert.ok(bounds.top>=10&&bounds.bottom<=viewport.height-10,'Class details must fit viewport: '+JSON.stringify(bounds));
+      if(viewport.width>=1280&&viewport.height>=768)assert.ok(bounds.width>=320,'Roomy desktop card must be at least 320px');
+     }else assert.equal(await detail.getAttribute('aria-modal'),'true');
+
      await page.screenshot({path:path.join(visualDir,'today-class-'+(i+1)+'-'+viewport.width+'x'+viewport.height+'.png'),fullPage:false,animations:'disabled'});
      await detail.getByRole('button',{name:'Close class details'}).click();
      await detail.waitFor({state:'hidden'});
