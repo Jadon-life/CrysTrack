@@ -303,6 +303,7 @@ export default function SettingsPage() {
       {status && <div className="rounded-xl border border-[var(--theme-border)] bg-black/20 px-4 py-3 text-sm text-white">{status}</div>}
 
       <div className="arctic-settings-grid">
+        <div className="arctic-settings-stack">
       <section className="panel arctic-profile-settings" aria-label="A familiar face">
         <h2>A familiar face</h2>
         <p className="sub">What should CrysTrack call you?</p>
@@ -325,6 +326,13 @@ export default function SettingsPage() {
         <p className="sub mt-4">{isRestrictedPreview() ? 'The dollar preview uses a fixed demo rate of ₦1,550 per $1.' : 'The dollar view uses a reference exchange rate when available.'} Amounts are entered in naira.</p>
       </section>
 
+      <section className="panel arctic-motion-settings" aria-label="Movement & space">
+        <h2>Movement &amp; space</h2><p className="sub">Settle into a view that suits you.</p>
+        <div className="setting-line"><div><h3>Cinematic motion</h3><p className="sub">Gentle motion and flowing transitions.</p></div><button type="button" role="switch" aria-label="Cinematic motion" aria-checked={!reducedMotion} onClick={()=>setReducedMotion(!reducedMotion)} className={'settings-switch'+(!reducedMotion?' is-on':'')}><span/></button></div>
+        <p className="sub mt-4">Arctic Dark is the CrysTrack theme.</p>
+        <Link href="/?tour=1" className="arctic-btn mt-4">▷ Play the guided tour</Link>
+      </section>
+        </div>
       <section className="panel" aria-label="In your own rhythm">
         <h2>In your own rhythm</h2>
         <p className="sub">{isRestrictedPreview() ? 'Preferences for this demo.' : 'Manage when and how reminders reach you.'}</p>
@@ -348,12 +356,6 @@ export default function SettingsPage() {
         {isRestrictedPreview()&&<p className="sub rhythm-note">These are demo preferences. This view does not send notifications or connect to messaging accounts.</p>}
       </section>
 
-      <section className="panel arctic-motion-settings" aria-label="Movement & space">
-        <h2>Movement &amp; space</h2><p className="sub">Settle into a view that suits you.</p>
-        <div className="setting-line"><div><h3>Cinematic motion</h3><p className="sub">Gentle motion and flowing transitions.</p></div><button type="button" role="switch" aria-label="Cinematic motion" aria-checked={!reducedMotion} onClick={()=>setReducedMotion(!reducedMotion)} className={'settings-switch'+(!reducedMotion?' is-on':'')}><span/></button></div>
-        <p className="sub mt-4">Arctic Dark is the CrysTrack theme.</p>
-        <Link href="/?tour=1" className="arctic-btn mt-4">▷ Play the guided tour</Link>
-      </section>
       </div>
       <div className="flex flex-wrap gap-3"><button type="button" className="arctic-btn" onClick={()=>setActive('profile')}>Account</button><button type="button" className="arctic-btn" onClick={()=>setActive('privacy')}>Privacy &amp; Data</button>{!isRestrictedPreview()&&<button type="button" className="arctic-btn" onClick={()=>void signOut()}>Sign out</button>}</div>
       <Dialog.Root open={Boolean(active)} onOpenChange={open=>{if(!open)setActive('');}}><Dialog.Portal><Dialog.Overlay className="arctic-utility-overlay"/><Dialog.Content className="arctic-utility-dialog" aria-describedby={undefined}><div className="flex items-center justify-between gap-3 mb-4"><Dialog.Title className="text-lg">{active==='profile'?'Account':active==='privacy'?'Privacy & Data':'Reminders'}</Dialog.Title><Dialog.Close className="arctic-btn" aria-label="Close settings">×</Dialog.Close></div>
