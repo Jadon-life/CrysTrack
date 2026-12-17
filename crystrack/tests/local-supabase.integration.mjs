@@ -65,6 +65,41 @@ test('real local Auth and REST support synthetic signup and reject cross-owner w
   assert.equal((await client.auth.signOut()).error, null);
 });
 
+test('private Storage bytes restore with their checksum and remain owner scoped', async () => {
+  async function signInSynthetic() {
+    const client = createClient(keys.NEXT_PUBLIC_SUPABASE_URL, keys.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+      { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
+    const { data, error } = await client.auth.signUp({ email: `restore-${randomUUID()}@example.invalid`, password: randomUUID() + 'aA1!' });
+    assert.equal(error, null);
+    assert.ok(data.session && data.user);
+    return { id: data.user.id, bucket: client.storage.from('profile-avatars') };
+  }
+  const owner = await signInSynthetic();
+  const other = await signInSynthetic();
+  const source = `${owner.id}/restore-source.png`;
+  const restored = `${owner.id}/restore-target.png`;
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII=', 'base64');
+  const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+  const options = { contentType: 'image/png', upsert: false };
+  try {
+    assert.equal((await owner.bucket.upload(source, png, options)).error, null);
+    const captured = await owner.bucket.download(source);
+    assert.equal(captured.error, null);
+    const archive = Buffer.from(await captured.data.arrayBuffer());
+    assert.equal(sha256(archive), sha256(png));
+    assert.equal((await owner.bucket.upload(restored, archive, options)).error, null);
+    assert.ok((await other.bucket.download(restored)).error);
+    assert.ok((await other.bucket.upload(restored, png, { ...options, upsert: true })).error);
+    await other.bucket.remove([restored]);
+    const readBack = await owner.bucket.download(restored);
+    assert.equal(readBack.error, null);
+    assert.equal(readBack.data.type, 'image/png');
+    assert.equal(sha256(Buffer.from(await readBack.data.arrayBuffer())), sha256(archive));
+  } finally {
+    assert.equal((await owner.bucket.remove([source, restored])).error, null);
+  }
+});
+
 function insertDay(date, expected, evidence = 'incomplete') {
   localSql(`INSERT INTO crystrack_daily_draft.days(user_id,day_key,timezone,evidence,expected_count,closes_at)
     VALUES('${A}','${date}','Africa/Lagos','${evidence}',${expected},('${date}'::date+1)::timestamp AT TIME ZONE 'Africa/Lagos')`);
