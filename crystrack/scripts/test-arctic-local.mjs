@@ -35,7 +35,7 @@ const ownContext = async () => {
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.waitForURL(origin.href);
   await page.getByRole('heading', { name: 'Life overview', exact: true }).waitFor();
-  return { page, client, owner: signup.data.user.id };
+  return { page, client, owner: signup.data.user.id, email, password };
 };
 const json = async (response, status = 200) => {
   assert.equal(response.status(), status, new URL(response.url()).pathname);
@@ -203,7 +203,7 @@ try {
   // complete the recovery through the signed-in UI and real finance RPC.
   await a.page.evaluate(async ({ owner, body }) => {
     await new Promise((resolve, reject) => {
-      const open = indexedDB.open('crystrack-offline-first-v1', 1);
+      const open = indexedDB.open('crystrack-offline-first-v1', 2);
       open.onerror = () => reject(open.error);
       open.onsuccess = () => {
         const db = open.result;
@@ -241,6 +241,75 @@ try {
   assert.equal(Number(recovered.amount), 1.01);
   assert.deepEqual((await b.client.from('money_entries').select('id').eq('id', recovered.id)).data, []);
   console.log('PASS: four offline API writers reject a mismatched session, and keyboard recovery opens, closes and corrects a rejected finance capture.');
+
+  const expectedRequest = { requestId: randomUUID(), direction: 'expense', title: 'Synthetic forecast',
+    amountMin: '0.50', amountMax: '1.00', frequency: 'one_off' };
+  const estimate = await post(a, '/api/wealth/expected', expectedRequest, 201);
+  assert.equal((await post(a, '/api/wealth/expected', expectedRequest)).id, estimate.id);
+  const actual = { requestId: randomUUID(), flowId: estimate.id, action: 'confirm', actualAmount: '1.05' };
+  await json(await a.page.request.patch(new URL('/api/wealth/expected', origin).href, { data: actual }));
+  await json(await a.page.request.patch(new URL('/api/wealth/expected', origin).href, { data: actual }));
+  await json(await b.page.request.patch(new URL('/api/wealth/expected', origin).href, { data: actual }), 404);
+  const expectedLedger = await a.client.from('money_entries').select('amount').eq('expected_flow_id', estimate.id);
+  assert.equal(expectedLedger.error, null);
+  assert.deepEqual(expectedLedger.data.map(row => Number(row.amount)), [1.05]);
+
+  // Seed a rejected capture, enroll protection through Settings, then
+  // switch accounts in the same Chromium profile and recover as its owner.
+  const protectedIntent = { ...financeIntent, requestId: randomUUID() };
+  await a.page.evaluate(async ({ owner, body }) => {
+    const database = await new Promise((resolve, reject) => {
+      const open = indexedDB.open('crystrack-offline-first-v1', 2);
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    try {
+      await new Promise((resolve, reject) => {
+        const tx = database.transaction('outbox', 'readwrite');
+        tx.oncomplete = resolve;
+        tx.onerror = reject;
+        tx.objectStore('outbox').put({ id: crypto.randomUUID(), owner, kind: 'finance-entry', method: 'POST',
+          url: '/api/finance/entries', body, coalesceKey: null, createdAt: Date.now(), attempts: 1,
+          attempted: true, nextAttemptAt: 0, failure: 'rejected' });
+      });
+    } finally { database.close(); }
+  }, { owner: a.owner, body: protectedIntent });
+  const settingsPrivacy = async () => {
+    await a.page.goto(new URL('/settings', origin).href);
+    await a.page.getByRole('button', { name: 'Privacy & Data', exact: true }).click();
+  };
+  const switchTo = async account => {
+    await a.page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await a.page.waitForURL('**/auth');
+    await a.page.getByLabel('Email address', { exact: true }).fill(account.email);
+    await a.page.getByLabel('Password', { exact: true }).fill(account.password);
+    await a.page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await a.page.waitForURL(origin.href);
+    await a.page.getByRole('heading', { name: 'Life overview', exact: true }).waitFor();
+  };
+  await settingsPrivacy();
+  const passphrase = 'synthetic browser passphrase';
+  await a.page.getByLabel('Offline device passphrase').fill(passphrase);
+  await a.page.getByRole('button', { name: 'Encrypt device copy' }).click();
+  await a.page.getByRole('button', { name: 'Lock device copy' }).waitFor();
+  await a.page.getByRole('button', { name: 'Close settings' }).click();
+  await switchTo(b);
+  assert.equal(await a.page.getByRole('link', { name: 'Unlock offline changes in Settings' }).count(), 0);
+  await a.page.goto(new URL('/settings', origin).href);
+  await switchTo(a);
+  await a.page.getByRole('link', { name: 'Unlock offline changes in Settings' }).waitFor();
+  await settingsPrivacy();
+  await a.page.getByLabel('Offline device passphrase').fill(passphrase);
+  await a.page.getByRole('button', { name: 'Unlock device copy' }).click();
+  await a.page.getByRole('button', { name: 'Lock device copy' }).waitFor();
+  await a.page.getByRole('button', { name: 'Close settings' }).click();
+  await a.page.getByRole('button', { name: /1 unsynced change needs review/ }).click();
+  await recovery.getByRole('textbox', { name: 'Amount (NGN)' }).fill('1.02');
+  const resumed = a.page.waitForResponse(response => new URL(response.url()).pathname === '/api/finance/entries' && response.request().method() === 'POST');
+  await recovery.getByRole('button', { name: 'Retry', exact: true }).click();
+  assert.equal((await resumed).status(), 201);
+  assert.equal(Number((await a.client.from('money_entries').select('amount').eq('id', protectedIntent.requestId).single()).data.amount), 1.02);
+  console.log('PASS: forecast APIs use stable receipts and enrolled captures survive real logout and account switching before owner-only recovery.');
 } finally {
   await browser.close();
 }

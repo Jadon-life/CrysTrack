@@ -6,8 +6,11 @@ import { isRestrictedPreview } from '@/lib/preview/mode';
 import {
   clearDeviceData,
   lastSyncAt,
+  lockOfflineProtection,
+  offlineProtectionStatus,
   pendingCount,
   syncOutbox,
+  unlockOfflineProtection,
 } from '@/lib/offline-first';
 
 type VaultAPI = {
@@ -20,8 +23,8 @@ declare global {
 
 /**
  * Legacy encrypted-vault copies (pre offline-first) can still be removed.
- * The script is loaded only to check/remove that old copy; new offline
- * behaviour needs no passphrase, no setup, and no opt-in.
+ * The script is loaded only to check/remove that old copy. Active device
+ * protection uses the separate outbox and read-cache stores.
  */
 async function loadVaultScript(): Promise<VaultAPI> {
   if (window.CrysTrackOfflineVault) return window.CrysTrackOfflineVault;
@@ -50,12 +53,15 @@ export function OfflineWorkspaceControls() {
   const [legacyExists, setLegacyExists] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [protection, setProtection] = useState<'off' | 'locked' | 'unlocked'>('off');
+  const [passphrase, setPassphrase] = useState('');
 
   useEffect(() => {
     if (preview || !userId) return;
     let alive = true;
     const refresh = () => {
       void pendingCount().then((count) => { if (alive) setPending(count); });
+      void offlineProtectionStatus().then((status) => { if (alive) setProtection(status); }).catch(() => {});
       if (alive) setLastSync(lastSyncAt());
     };
     refresh();
@@ -93,35 +99,60 @@ export function OfflineWorkspaceControls() {
     }
   };
 
+  const unlock = async () => {
+    if (busy || preview) return;
+    setBusy(true);
+    try {
+      await unlockOfflineProtection(passphrase);
+      setPassphrase('');
+      setMessage('Offline device copy unlocked.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Could not unlock the device copy.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <section aria-label="Offline and sync" className="rounded-2xl border border-[#E6F8FF]/20 bg-[#0B2A3D]/20 p-4 space-y-3">
       <h3 className="text-lg font-semibold text-white">Offline &amp; sync</h3>
       <p className="text-sm text-[#A9E4F7]">
-        CrysTrack works offline automatically — no setup and no passphrase.
-        Routines, money entries and dumps you save without a connection are
-        kept on this device and sync by themselves when the connection
-        returns. Your last saved copy also opens offline.
+        Routines, money entries and dumps can wait on this device for reconnection.
+        Use a device passphrase to encrypt pending captures and saved reads and keep them after sign-out.
       </p>
       <p className="text-sm text-[#A9E4F7]" role="status">
-        {pending > 0
+        {protection === 'locked' ? 'Unlock this device copy to review or sync its pending changes.' : pending > 0
           ? `${pending} change${pending === 1 ? '' : 's'} waiting to sync.`
           : 'Everything on this device is synced.'}
         {lastSync ? ` Last synced ${new Date(lastSync).toLocaleString()}.` : ''}
       </p>
       <p className="text-xs text-[#A9E4F7]">
-        The device copy belongs to your account only: signing out or
-        switching accounts removes it. On a shared device, clear it below
-        when you finish.
+        {protection === 'off'
+          ? 'Pending changes stay on this device without encryption until you enable protection. Sign out after encrypting them on shared devices.'
+          : 'The device copy locks on sign-out and stays on this device. Your device passphrase is required after reopening and cannot be recovered by CrysTrack.'}
       </p>
+      {protection !== 'unlocked' && (
+        <div className="flex flex-wrap items-center gap-2">
+          <input type="password" aria-label="Offline device passphrase" value={passphrase} autoComplete="off"
+            disabled={preview || busy} onChange={event => setPassphrase(event.target.value)}
+            className="min-h-11 min-w-0 rounded-xl border border-[#A9E4F7]/50 bg-transparent px-3 text-white" />
+          <button type="button" disabled={preview || busy || !passphrase} onClick={() => void unlock()}
+            className="min-h-11 rounded-xl border border-[#A9E4F7]/50 px-4 text-[#E6F8FF] disabled:opacity-40">
+            {protection === 'off' ? 'Encrypt device copy' : 'Unlock device copy'}
+          </button>
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2">
-        {pending > 0 && (
+        {protection === 'unlocked' && <button type="button" onClick={lockOfflineProtection}
+          className="min-h-11 rounded-xl border border-[#A9E4F7]/50 px-4 text-[#E6F8FF]">Lock device copy</button>}
+        {pending > 0 && protection !== 'locked' && (
           <button type="button" disabled={busy || preview}
             onClick={() => void syncOutbox()}
             className="min-h-11 rounded-xl border border-[#A9E4F7]/50 px-4 text-[#E6F8FF] disabled:opacity-40">
             Sync now
           </button>
         )}
-        <button type="button" disabled={busy || preview} onClick={() => void clear()}
+        <button type="button" disabled={busy || preview || protection === 'locked'} onClick={() => void clear()}
           className="min-h-11 rounded-xl border border-[#A9E4F7]/40 px-4 text-sm text-[#A9E4F7] disabled:opacity-40">
           Clear device copy
         </button>

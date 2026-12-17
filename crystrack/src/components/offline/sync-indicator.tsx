@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { failedCaptures, offlineOwner, OUTBOX_SIGNAL_KEY, outboxStatus, resolveFailedCapture, syncOutbox, type OutboxEntry } from '@/lib/offline-first';
+import { failedCaptures, offlineOwner, offlineProtectionStatus, OUTBOX_SIGNAL_KEY, outboxStatus, resolveFailedCapture, syncOutbox, type OutboxEntry } from '@/lib/offline-first';
 import { isRestrictedPreview } from '@/lib/preview/mode';
 
 /**
@@ -15,6 +15,7 @@ export function SyncIndicator() {
   const [open, setOpen] = useState(false);
   const [rows, setRows] = useState<OutboxEntry[]>([]);
   const [error, setError] = useState('');
+  const [locked, setLocked] = useState(false);
 
   useEffect(() => {
     if (isRestrictedPreview()) return;
@@ -23,6 +24,7 @@ export function SyncIndicator() {
       void outboxStatus().then((status) => {
         if (alive) setStatus(status);
       });
+      void offlineProtectionStatus().then(status => { if (alive) setLocked(status === 'locked'); }).catch(() => {});
       if (open) void failedCaptures().then(entries => {
         if (alive) setRows(entries);
       }).catch(() => { if (alive) setError('This device’s offline storage is unavailable.'); });
@@ -51,7 +53,9 @@ export function SyncIndicator() {
   return (
     <Dialog.Root open={open} onOpenChange={value => { setOpen(value); setRows([]); setError(''); }}>
     {failed > 0 ? <Dialog.Trigger className="arctic-btn mb-4">{summary}</Dialog.Trigger>
-      : pending > 0 && <button type="button" className="arctic-btn mb-4" onClick={() => void syncOutbox()}>{summary}</button>}
+      : pending > 0 && (locked
+        ? <a className="arctic-btn mb-4" href="/settings">Unlock offline changes in Settings</a>
+        : <button type="button" className="arctic-btn mb-4" onClick={() => void syncOutbox()}>{summary}</button>)}
     <Dialog.Portal>
       <Dialog.Overlay className="arctic-utility-overlay" />
       <Dialog.Content className="arctic-utility-dialog">

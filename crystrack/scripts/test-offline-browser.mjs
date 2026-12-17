@@ -1,7 +1,9 @@
 /** Loopback-only browser checks for the active shell and legacy vault storage. */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { chromium } from 'playwright';
 import ts from 'typescript';
 
@@ -167,12 +169,17 @@ try {
 
   // Same-origin tabs run the actual outbox engine against a synthetic HTTP endpoint.
   phase = 'persist a failed outbox capture';
-  const engine = readFileSync(new URL('../src/lib/offline-first.ts', import.meta.url), 'utf8');
-  const { outputText } = ts.transpileModule(engine, {
+  const compile = name => ts.transpileModule(readFileSync(new URL('../src/lib/' + name, import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  });
+  }).outputText;
+  const engine = compile('offline-first.ts');
+  const sealing = compile('offline-seal.ts');
   const installEngine = async (target, owner) => {
-    await target.addScriptTag({ content: `(() => { const exports = {}; const require = () => ({isRestrictedPreview: () => false}); ${outputText}\nwindow.offlineTest = exports; })()` });
+    await target.addScriptTag({ content: `(() => {
+      const seal = (() => { const exports = {}; ${sealing}\n return exports; })();
+      const exports = {};
+      const require = name => name === './offline-seal' ? seal : {isRestrictedPreview: () => false};
+      ${engine}\nwindow.offlineTest = exports; })()` });
     await target.evaluate(id => window.offlineTest.setOfflineOwner(id), owner);
   };
   const owner = '11111111-1111-4111-8111-111111111111';
@@ -183,6 +190,52 @@ try {
   assert.equal(await page.evaluate(async ({ requestId, date }) => window.offlineTest.queueMutation('POST', '/api/finance/entries',
     { requestId, date, amount: '1.001', flowKind: 'expense' }), { requestId, date }), true);
   await page.waitForFunction(async () => (await window.offlineTest.outboxStatus()).failed === 1);
+  phase = 'seal existing active reads and rejected captures';
+  const passphrase = 'synthetic durable outbox passphrase';
+  await page.evaluate(async pass => {
+    await window.offlineTest.cacheRead('/api/wealth', { marker: 'SYNTHETIC_SEALED_WEALTH' });
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      const request = key === undefined ? put.call(this, value) : put.call(this, value, key);
+      if (this.name === 'reads' && value?.verifier) this.transaction.abort();
+      return request;
+    };
+    try {
+      await window.offlineTest.unlockOfflineProtection(pass);
+      return false;
+    } catch {
+      const [entry] = await window.offlineTest.failedCaptures();
+      return entry?.body.amount === '1.001' && await window.offlineTest.offlineProtectionStatus() === 'off';
+    } finally {
+      IDBObjectStore.prototype.put = put;
+    }
+  }, passphrase).then(result => assert.equal(result, true, 'Interrupted encryption must preserve the original capture.'));
+  await page.evaluate(async pass => {
+    await window.offlineTest.unlockOfflineProtection(pass);
+  }, passphrase);
+  const encrypted = await page.evaluate(async () => {
+    const database = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('crystrack-offline-first-v1', 2);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      const values = await Promise.all(['outbox','reads'].map(store => new Promise((resolve, reject) => {
+        const request = database.transaction(store).objectStore(store).getAll();
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      })));
+      return {
+        persistedPayloads: values.flat().filter(record => record.envelope?.sealed instanceof ArrayBuffer).length,
+        markerLeaked: JSON.stringify(values).includes('SYNTHETIC_SEALED_WEALTH'),
+        financeLeaked: JSON.stringify(values).includes('1.001'),
+      };
+    } finally {
+      database.close();
+    }
+  });
+  assert.deepEqual(encrypted, { persistedPayloads: 2, markerLeaked: false, financeLeaked: false });
+  await page.evaluate(() => window.offlineTest.setOfflineOwner(null));
 
   phase = 'restore the session and correct a rejected capture across tabs';
   const reopened = await context.newPage();
@@ -200,7 +253,15 @@ try {
   });
   await installEngine(reopened, null);
   assert.equal(await reopened.evaluate(() => window.outboxOpens), 0);
+  await reopened.evaluate(id => window.offlineTest.setOfflineOwner(id), otherOwner);
+  assert.deepEqual(await reopened.evaluate(() => window.offlineTest.outboxStatus()), { pending: 0, failed: 0 });
+  assert.equal(await reopened.evaluate(() => window.offlineTest.cachedRead('/api/wealth')), undefined);
   await reopened.evaluate(id => window.offlineTest.setOfflineOwner(id), owner);
+  assert.equal(await reopened.evaluate(() => window.offlineTest.offlineProtectionStatus()), 'locked');
+  assert.deepEqual(await reopened.evaluate(() => window.offlineTest.outboxStatus()), { pending: 1, failed: 0 });
+  assert.equal(await reopened.evaluate(() => window.offlineTest.unlockOfflineProtection('wrong synthetic passphrase').then(() => true, () => false)), false);
+  await reopened.evaluate(pass => window.offlineTest.unlockOfflineProtection(pass), passphrase);
+  assert.deepEqual(await reopened.evaluate(() => window.offlineTest.cachedRead('/api/wealth')), { marker: 'SYNTHETIC_SEALED_WEALTH' });
   const tab = await context.newPage();
   await tab.goto(origin + '/cached-page');
   await installEngine(tab, owner);
@@ -226,7 +287,44 @@ try {
   assert.equal(await tab.evaluate(item => window.offlineTest.resolveFailedCapture(item, 'dismiss').then(() => false, () => true), entry), true);
   await reopened.close();
   await tab.close();
-  console.log('PASS: rejected finance survives page closure and unresolved session startup, retains date and receipt during correction, signals the second tab and denies foreign recovery.');
+  console.log('PASS: encrypted active reads and rejected finance survive page closure and unresolved session startup, retain capture metadata and deny foreign recovery.');
+
+  phase = 'restart Chromium with sealed pending captures';
+  const profile = mkdtempSync(join(tmpdir(), 'crystrack-synthetic-offline-'));
+  const launchProfile = () => chromium.launchPersistentContext(profile, {
+    headless: true, ...(executablePath ? { executablePath } : {}),
+  });
+  let persistent;
+  try {
+    persistent = await launchProfile();
+    let workspace = persistent.pages()[0];
+    await workspace.goto(origin + '/cached-page');
+    await installEngine(workspace, owner);
+    await workspace.evaluate(pass => window.offlineTest.unlockOfflineProtection(pass), passphrase);
+    assert.equal(await workspace.evaluate(({ requestId, date }) => window.offlineTest.queueMutation('POST', '/api/finance/entries',
+      { requestId, date, amount: '1.001', flowKind: 'expense' }), { requestId, date }), true);
+    await workspace.waitForFunction(async () => (await window.offlineTest.outboxStatus()).failed === 1);
+    await persistent.close();
+    persistent = await launchProfile();
+    workspace = persistent.pages()[0];
+    await workspace.goto(origin + '/cached-page');
+    await installEngine(workspace, owner);
+    assert.equal(await workspace.evaluate(() => window.offlineTest.offlineProtectionStatus()), 'locked');
+    assert.deepEqual(await workspace.evaluate(() => window.offlineTest.outboxStatus()), { pending: 1, failed: 0 });
+    assert.equal(await workspace.evaluate(() => new Promise(resolve => {
+      const legacy = indexedDB.open('crystrack-offline-first-v1', 1);
+      legacy.onerror = () => resolve(legacy.error?.name);
+      legacy.onsuccess = () => { legacy.result.close(); resolve('Unexpected legacy open'); };
+    })), 'VersionError');
+    await workspace.evaluate(pass => window.offlineTest.unlockOfflineProtection(pass), passphrase);
+    const captures = await workspace.evaluate(() => window.offlineTest.failedCaptures());
+    assert.equal(captures[0].body.date, date);
+    assert.equal(captures[0].body.requestId, requestId);
+  } finally {
+    await persistent?.close();
+    rmSync(profile, { recursive: true, force: true });
+  }
+  console.log('PASS: a full browser restart retains the sealed capture and requires the owner’s passphrase, and older code cannot reopen the store.');
 } catch (error) {
   if (process.env.GITHUB_ACTIONS === 'true') {
     const detail = `${phase}: ${String(error).slice(0, 1000)}`.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');

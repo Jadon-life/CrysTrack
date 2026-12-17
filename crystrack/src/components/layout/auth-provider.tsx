@@ -4,7 +4,7 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { isRestrictedPreview, previewMode } from '@/lib/preview/mode';
 import { User } from '@supabase/supabase-js';
-import { pendingCount, setOfflineOwner } from '@/lib/offline-first';
+import { offlineProtectionStatus, pendingCount, setOfflineOwner } from '@/lib/offline-first';
 
 interface AuthContextType {
   user: User | null;
@@ -106,8 +106,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => listener.subscription.unsubscribe();
   }, [refreshUser, supabase]);
 
-  // Offline-first engine follows the signed-in owner: device cache/outbox
-  // are owner-scoped, and signing out or switching account purges them.
+  // Offline access follows the signed-in owner. Pending captures remain on
+  // the device, and an enrolled account's key is cleared on a transition.
   // Wait for the local session check so a slow start never purges data
   // that belongs to the user who is about to be restored.
   useEffect(() => {
@@ -117,11 +117,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signOut = async () => {
     if (!supabase) return; // No real session exists in the synthetic demo.
     if(!window.dispatchEvent(new Event('crystrack-before-signout',{cancelable:true})))return;
-    // Unsynced device changes belong to this account only and are removed
-    // on sign-out; make that one consequence explicit, nothing else blocks.
+    const protection = await offlineProtectionStatus().catch(() => 'off');
     const pending = await pendingCount();
-    if (pending > 0 && !window.confirm(
-      `${pending} change${pending === 1 ? '' : 's'} saved on this device ha${pending === 1 ? 's' : 've'} not synced yet. Signing out removes them. Sign out anyway?`,
+    if (protection === 'off' && pending > 0 && !window.confirm(
+      `${pending} unsynced change${pending === 1 ? '' : 's'} will stay on this device without encryption. You can encrypt them in Settings before signing out. Sign out anyway?`,
     )) return;
     purgeAttendanceKeys(null);
     await supabase.auth.signOut();
