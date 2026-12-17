@@ -690,14 +690,15 @@ type SendResult =
   | { outcome: 'paused' };
 
 async function sendEntry(entry: OutboxEntry): Promise<SendResult> {
+  if (currentOwner !== entry.owner) return { outcome: 'paused' };
   let response: Response;
   try {
-    const body = entry.kind === 'dump' && !entry.body.capturedAt
-      ? { ...entry.body, capturedAt: new Date(entry.createdAt).toISOString() }
-      : entry.body;
+    const body = { ...entry.body };
+    if (entry.kind === 'dump' && !body.capturedAt) body.capturedAt = new Date(entry.createdAt).toISOString();
+    if (entry.kind === 'finance-entry' && !body.date) body.date = new Date(entry.createdAt).toISOString();
     response = await fetch(entry.url, {
       method: entry.method,
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-CrysTrack-Offline-Owner': entry.owner },
       body: JSON.stringify(body),
       cache: 'no-store',
       signal: AbortSignal.timeout(15_000),
@@ -738,10 +739,11 @@ async function reconcileOutcome(entry: OutboxEntry): Promise<boolean> {
     if (task.today_status === entry.body.desiredStatus) return true;
     const revision = task.daily_revision;
     if (typeof revision !== 'number' || revision <= 0) return false;
+    if (currentOwner !== entry.owner) return false;
     const action = entry.body.desiredStatus === 'skipped' ? 'skip' : 'toggle';
     const retry = await fetch(`/api/tasks/${routineId}/occurrences/${day}/${action}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-CrysTrack-Offline-Owner': entry.owner },
       body: JSON.stringify({
         desiredStatus: entry.body.desiredStatus,
         expectedRevision: revision,

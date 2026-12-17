@@ -12,6 +12,13 @@ import { resolveLocalDeadline } from '@/lib/assignments';
 // double-create a money record. Corrections are logged as training data.
 const noStore = { headers: { 'Cache-Control': 'private, no-store' } };
 
+function withoutShadow<T extends { extracted?: Record<string, unknown> | null }>(item: T): T {
+  if (!item.extracted || !('shadow' in item.extracted)) return item;
+  const extracted = { ...item.extracted };
+  delete extracted.shadow;
+  return { ...item, extracted };
+}
+
 const schema = z
   .object({
     action: z.enum(['confirm', 'dismiss']).default('confirm'),
@@ -39,15 +46,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
   const supabase = await createClient();
   const {
-    data: { user },
+    data: { user }, error: authError,
   } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (authError || !user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  let body: unknown = {};
+  let body: unknown;
   try {
     body = await request.json();
   } catch {
-    body = {};
+    return NextResponse.json({ error: 'Invalid confirmation request.' }, { status: 400, ...noStore });
   }
   const parsed = schema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: 'Review the correction and try again.' }, { status: 400 });
@@ -68,7 +75,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: 'This item was cancelled and cannot be filed.' }, { status: 409, ...noStore });
   }
   if (!recordingFirmDate && (item.status === 'confirmed' || item.status === 'dismissed')) {
-    return NextResponse.json({ item, replayed: true }, noStore);
+    return NextResponse.json({ item: withoutShadow(item), replayed: true }, noStore);
   }
 
   if (parsed.data.action === 'dismiss') {
@@ -81,7 +88,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       .select('*')
       .maybeSingle();
     if (dismissError || !updated) return NextResponse.json({ error: 'Could not cancel this item. Refresh and retry.' }, { status: 409, ...noStore });
-    return NextResponse.json({ item: updated }, noStore);
+    return NextResponse.json({ item: withoutShadow(updated) }, noStore);
   }
 
   // Always-ask cards must be answered explicitly; no default filing.
@@ -547,8 +554,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     : changedFields.length
       ? `Learned — similar dumps will use your corrected ${changedFields.join(', ')}.`
       : null;
-  const publicItem = updated?.extracted && 'shadow' in updated.extracted
-    ? { ...updated, extracted: { ...updated.extracted, shadow: undefined } }
-    : updated;
+  const publicItem = updated ? withoutShadow(updated) : updated;
   return NextResponse.json({ item: publicItem, note, learned, modelDecision }, noStore);
 }

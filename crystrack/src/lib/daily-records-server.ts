@@ -28,8 +28,10 @@ export async function dailyWindow(client: DailyClient, from: string, to: string)
 }
 export async function setTaskOutcome(request: Request, params: {taskId:string;date:string}, action:'toggle'|'skip') {
   const client = await createClient();
-  const {data:{user}} = await client.auth.getUser();
-  if (!user) return NextResponse.json({error:'Unauthorized'}, {status:401});
+  const {data:{user},error:authError} = await client.auth.getUser();
+  if (authError || !user) return NextResponse.json({error:'Unauthorized'}, {status:401});
+  const replayOwner = request.headers.get('X-CrysTrack-Offline-Owner');
+  if (replayOwner !== null && replayOwner !== user.id) return NextResponse.json({error:'Offline workspace account changed'}, {status:403});
   try {
     dayKeySchema.parse(params.date); z.string().uuid().parse(params.taskId);
     const body = outcomeRequestSchema.parse(await request.json());

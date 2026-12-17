@@ -21,7 +21,7 @@ test('the authenticated route forwards exact decimal text and maps replay and re
     name => name === '@/lib/supabase/server' ? { createClient: async () => client } : require(name),
     loaded, loaded.exports,
   );
-  const send = body => loaded.exports.POST(new Request('http://localhost/api/finance/entries', { method: 'POST', body }));
+  const send = (body, headers) => loaded.exports.POST(new Request('http://localhost/api/finance/entries', { method: 'POST', body, headers }));
   const payload = JSON.stringify({ requestId: id, flowKind: 'savings_release', amount: '50.00' });
   assert.equal((await send(payload)).status, 201);
   assert.equal(calls[0].name, 'finance_entry_submit');
@@ -35,4 +35,7 @@ test('the authenticated route forwards exact decimal text and maps replay and re
   assert.doesNotMatch(await conflict.text(), /private detail/);
   assert.equal((await send('{ malformed')).status, 400);
   assert.equal((await send(JSON.stringify({ flowKind: 'expense', amount: '0.001' }))).status, 400);
+  const before = calls.length;
+  assert.equal((await send(payload, { 'X-CrysTrack-Offline-Owner': 'foreign-account' })).status, 403);
+  assert.equal(calls.length, before);
 });

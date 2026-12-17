@@ -29,8 +29,10 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return fail('Unauthorized', 401);
+  const { data: { user }, error: authError } = await supabase.auth.getUser();
+  if (authError || !user) return fail('Unauthorized', 401);
+  const replayOwner = request.headers.get('X-CrysTrack-Offline-Owner');
+  if (replayOwner !== null && replayOwner !== user.id) return fail('Offline workspace account changed', 403);
   const input = mutation.safeParse(await request.json().catch(() => null));
   if (!input.success) return fail('Invalid attendance request.', 400);
   const { day, timetableId, attended, revision, requestId } = input.data;

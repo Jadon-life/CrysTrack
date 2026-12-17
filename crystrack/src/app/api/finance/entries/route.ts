@@ -23,6 +23,8 @@ export async function POST(request: Request) {
   const supabase = await createClient();
   const { data: { user }, error: authError } = await supabase.auth.getUser();
   if (authError || !user) return fail('Unauthorized', 401);
+  const replayOwner = request.headers.get('X-CrysTrack-Offline-Owner');
+  if (replayOwner !== null && replayOwner !== user.id) return fail('Offline workspace account changed', 403);
 
   const parsed = submission.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return fail('Invalid money entry. Check the amount and entry details.', 400);

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { chromium } from 'playwright';
+import ts from 'typescript';
 
 const publicFile = name => readFileSync(new URL('../public/' + name, import.meta.url));
 const routes = new Map([
@@ -134,6 +135,60 @@ try {
   assert.deepEqual(vault, { authenticated: true, plaintextOnDisk: false, wrongPass: true, otherOwner: true, unchanged: true, removed: true });
   assert.deepEqual(errors, []);
   console.log('PASS: Chromium IndexedDB and WebCrypto preserve the encrypted legacy snapshot; wrong credentials and foreign accounts leave it unchanged.');
+
+  // Same-origin tabs run the actual outbox engine against a synthetic HTTP endpoint.
+  const engine = readFileSync(new URL('../src/lib/offline-first.ts', import.meta.url), 'utf8');
+  const { outputText } = ts.transpileModule(engine, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  });
+  const installEngine = async (target, owner) => {
+    await target.addScriptTag({ content: `(() => { const exports = {}; const require = () => ({isRestrictedPreview: () => false}); ${outputText}\nwindow.offlineTest = exports; })()` });
+    await target.evaluate(id => window.offlineTest.setOfflineOwner(id), owner);
+  };
+  const owner = '11111111-1111-4111-8111-111111111111';
+  const otherOwner = '22222222-2222-4222-8222-222222222222';
+  const requests = [];
+  const accepted = new Set();
+  await context.route(origin + '/api/finance/entries', async route => {
+    const input = route.request().postDataJSON();
+    requests.push(input);
+    if (input.amount === '1.001') return route.fulfill({ status: 400 });
+    accepted.add(input.requestId);
+    await route.fulfill({ status: 201 });
+  });
+  await installEngine(page, owner);
+  const requestId = '33333333-3333-4333-8333-333333333333';
+  const date = '2026-11-12T22:30:00.000Z';
+  assert.equal(await page.evaluate(async ({ requestId, date }) => window.offlineTest.queueMutation('POST', '/api/finance/entries',
+    { requestId, date, amount: '1.001', flowKind: 'expense' }), { requestId, date }), true);
+  await page.waitForFunction(async () => (await window.offlineTest.outboxStatus()).failed === 1);
+
+  const reopened = await context.newPage();
+  await page.close();
+  await reopened.goto(origin + '/cached-page');
+  await installEngine(reopened, owner);
+  const tab = await context.newPage();
+  await tab.goto(origin + '/cached-page');
+  await installEngine(tab, owner);
+  await tab.evaluate(key => {
+    window.sawOutboxSignal = false;
+    addEventListener('storage', event => { if (event.key === key) window.sawOutboxSignal = true; });
+  }, 'crystrack-outbox-change');
+  const entry = await reopened.evaluate(async () => (await window.offlineTest.failedCaptures())[0]);
+  assert.equal(entry.body.date, date);
+  await reopened.evaluate(item => window.offlineTest.resolveFailedCapture(item, 'retry', '1.01'), entry);
+  await tab.waitForFunction(() => window.sawOutboxSignal);
+  await reopened.waitForFunction(async () => {
+    const status = await window.offlineTest.outboxStatus();
+    return status.pending === 0 && status.failed === 0;
+  });
+  assert.ok(requests.every(input => input.requestId === requestId && input.date === date));
+  assert.deepEqual([...accepted], [requestId]);
+  await tab.evaluate(id => window.offlineTest.setOfflineOwner(id), otherOwner);
+  assert.equal(await tab.evaluate(item => window.offlineTest.resolveFailedCapture(item, 'dismiss').then(() => false, () => true), entry), true);
+  await reopened.close();
+  await tab.close();
+  console.log('PASS: rejected finance survives page closure, retains date and receipt during correction, signals the second tab and denies foreign recovery.');
 } finally {
   if (browser) await browser.close();
   await new Promise(resolve => server.close(resolve));
