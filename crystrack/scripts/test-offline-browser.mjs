@@ -15,7 +15,14 @@ const routes = new Map([
   ['/sign-in-test', ['text/html', '<h1>Online sign-in</h1>']],
   ['/api/private', ['application/json', '{"marker":"SYNTHETIC_PRIVATE_RESPONSE"}']],
 ]);
+let originReachable = true;
 const server = createServer((request, response) => {
+  if (!originReachable) {
+    // Chromium's page offline setting may not propagate to a restarted worker.
+    // Cut the origin transport as well, so any actual network fetch rejects.
+    request.socket.destroy();
+    return;
+  }
   if (request.url === '/redirect-to-auth') {
     response.writeHead(302, { Location: '/auth' }).end();
     return;
@@ -56,6 +63,7 @@ try {
   await page.getByRole('heading', { name: 'Authentication' }).waitFor();
   await page.goto(origin + '/cached-page');
 
+  originReachable = false;
   await context.setOffline(true);
   await page.reload();
   await page.getByRole('heading', { name: 'Previously opened page' }).waitFor();
@@ -71,7 +79,17 @@ try {
   await page.waitForFunction(async () => !(await caches.match('/cached-page')));
   await page.goto(origin + '/cached-page');
   await page.getByRole('link', { name: 'Try again' }).waitFor();
+  await page.evaluate(async () => {
+    for (const cache of await caches.keys()) await caches.delete(cache);
+  });
+  const emptyCacheResponse = await page.goto(origin + '/never-visited');
+  assert.equal(emptyCacheResponse.status(), 503);
+  assert.equal(emptyCacheResponse.fromServiceWorker(), true);
+  await page.getByRole('heading', { name: 'CrysTrack is offline' }).waitFor();
+  await page.getByRole('link', { name: 'Try again' }).waitFor();
+  originReachable = true;
   await context.setOffline(false);
+  assert.equal((await page.goto(origin + '/never-visited')).status(), 404);
   await page.goto(origin + '/sign-in-test');
   await page.getByRole('heading', { name: 'Online sign-in' }).waitFor();
   console.log('PASS: a cached page reloads offline, an uncached page offers recovery, private API results stay network-only, and sign-in opens on reconnect.');

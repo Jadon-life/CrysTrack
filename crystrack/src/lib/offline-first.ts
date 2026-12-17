@@ -64,6 +64,7 @@ export const READ_CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const DB_NAME = 'crystrack-offline-first-v1';
 const SYNC_LOCK = 'crystrack-offline-first-sync';
 const LAST_SYNC_KEY = 'crystrack-offline-last-sync';
+export const OUTBOX_SIGNAL_KEY = 'crystrack-outbox-change';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const OUTCOME_RE = /^\/api\/tasks\/([0-9a-f-]{36})\/occurrences\/(\d{4}-\d{2}-\d{2})\/(toggle|skip)$/i;
@@ -300,8 +301,65 @@ export async function outboxStatus() {
   }
 }
 
+export async function failedCaptures() {
+  const owner = currentOwner;
+  if (!owner || !storageAvailable()) return [];
+  const entries = await pendingEntries(owner);
+  return currentOwner === owner ? entries.filter(isFailedCapture) : [];
+}
+
+function isFailedCapture(entry: OutboxEntry) {
+  return Boolean(entry.failure) && (entry.kind === 'finance-entry' || entry.kind === 'dump');
+}
+
+/** Compare the displayed version and update it in one IndexedDB transaction. */
+export async function resolveFailedCapture(displayed: OutboxEntry, action: 'retry' | 'dismiss', correction?: string) {
+  const owner = currentOwner;
+  if (!owner || !storageAvailable() || owner !== displayed.owner) throw new Error('Your offline workspace changed.');
+  const database = await db();
+  await new Promise<void>((resolve, reject) => {
+    const transaction = database.transaction('outbox', 'readwrite');
+    const store = transaction.objectStore('outbox');
+    const read = store.get(displayed.id);
+    let changed = false;
+    transaction.oncomplete = () => changed ? resolve() : reject(new Error('This capture changed. Refresh the review and try again.'));
+    transaction.onabort = transaction.onerror = () => reject(new Error('Could not update this device’s offline storage.'));
+    read.onsuccess = () => {
+      const entry = read.result;
+      if (currentOwner !== owner || !validEntry(entry, owner) || !isFailedCapture(entry) ||
+          entry.attempts !== displayed.attempts || entry.failure !== displayed.failure ||
+          JSON.stringify(entry.body) !== JSON.stringify(displayed.body)) return;
+      if (action === 'dismiss') store.delete(entry.id);
+      else {
+        const body = { ...entry.body };
+        if (correction !== undefined) {
+          if (entry.failure !== 'rejected') return;
+          if (entry.kind === 'dump') {
+            const text = correction.trim();
+            if (!text || text.length > 10000) return;
+            body.text = text;
+          } else {
+            if (!/^\d{1,10}(?:\.\d{1,2})?$/.test(correction) || !/[1-9]/.test(correction)) return;
+            body.amount = correction;
+          }
+        }
+        // Reuse the original request ID and capture metadata. A receipt that
+        // already exists can conflict, but this recovery cannot create a second entry.
+        store.put({ ...entry, body, nextAttemptAt: 0, failure: undefined });
+      }
+      changed = true;
+    };
+  });
+  await publishPending();
+  if (action === 'retry') {
+    scheduleRetry(3_000);
+    void syncOutbox();
+  }
+}
+
 async function publishPending() {
   emit('crystrack-outbox-changed', await outboxStatus());
+  try { localStorage.setItem(OUTBOX_SIGNAL_KEY, crypto.randomUUID()); } catch { /* storage events are optional */ }
 }
 
 /** Delete every device record that does not belong to `owner`. */
@@ -423,6 +481,7 @@ export function setOfflineOwner(owner: string | null) {
   const previous = currentOwner;
   currentOwner = owner;
   if (previous === owner && started) return;
+  if (previous !== owner) emit('crystrack-outbox-changed', { pending: 0, failed: 0 });
   void (async () => {
     if (!owner) {
       await purgeOtherOwners(null);
@@ -760,7 +819,7 @@ async function syncPass(owner: string): Promise<void> {
     emit('crystrack-crystal-updated');
   }
   await publishPending();
-  const remaining = await pendingEntries(owner).catch(() => []);
+  const remaining = (await pendingEntries(owner).catch(() => [])).filter(entry => !entry.failure);
   if (remaining.length) {
     const nextAt = Math.min(...remaining.map((e) => e.nextAttemptAt));
     scheduleRetry(Math.min(5 * 60_000, Math.max(5_000, nextAt - Date.now())));

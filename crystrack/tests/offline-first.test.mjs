@@ -148,7 +148,8 @@ test('no routine offline probe, provider, status card, or opt-in remains', () =>
 test('finance receipt id covers every flow kind server-side', () => {
   const route = fs.readFileSync('src/app/api/finance/entries/route.ts', 'utf8');
   assert.doesNotMatch(route, /flowKind !== 'expense' \|\| body\.requestId/);
-  assert.match(route, /existing\.type === storageTypeFor\(flowKind\)/);
+  assert.match(route, /rpc\('finance_entry_submit'/);
+  assert.match(route, /p_request_id: body\.requestId/);
   const page = fs.readFileSync('src/app/finance/page.tsx', 'utf8');
   assert.match(page, /requestId: expenseIntent\.current\.id/);
   assert.doesNotMatch(page, /flowKind === 'expense' \? \{requestId/);
@@ -190,6 +191,7 @@ function fakeCaches(store = new Map()) {
       };
     },
     async keys() { return [...store.keys()]; },
+    async match(request, { cacheName }) { return (await this.open(cacheName)).match(request); },
     async delete(name) { return store.delete(name); },
   };
 }

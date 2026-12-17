@@ -17,7 +17,7 @@
  *   network path above keeps working regardless.
  * - No push/notification handlers: push stays paused.
  */
-const VERSION = 'v2';
+const VERSION = 'v3';
 const SHELL_CACHE = `crystrack-shell-${VERSION}`;
 const STATIC_CACHE = `crystrack-static-${VERSION}`;
 const KNOWN_CACHES = [SHELL_CACHE, STATIC_CACHE];
@@ -75,16 +75,17 @@ async function handleNavigation(event, url) {
     }
     return response;
   } catch {
-    if (cacheable) {
-      const cache = await caches.open(SHELL_CACHE);
-      const exact = await cache.match(request);
-      if (exact && generation === shellGeneration) return exact;
-    }
-    const fallback = await (await caches.open(STATIC_CACHE)).match('/offline.html');
+    // Cache Storage can be unavailable or evicted independently of the worker.
+    const exact = cacheable ? await caches.match(request, { cacheName: SHELL_CACHE }).catch(() => undefined) : undefined;
+    if (exact && generation === shellGeneration) return exact;
+    const fallback = await caches.match('/offline.html', { cacheName: STATIC_CACHE }).catch(() => undefined);
     if (fallback) return fallback;
-    return new Response('CrysTrack is offline. Reconnect and try again.', {
+    return new Response(`<!doctype html><html lang="en"><meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>CrysTrack is offline</title><main><h1>CrysTrack is offline</h1>
+      <p>Reconnect to open this page.</p><a href="/">Try again</a></main></html>`, {
       status: 503,
-      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+      headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
     });
   }
 }
