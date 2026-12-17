@@ -101,7 +101,7 @@ export function ArcticShell({ children }: { children: React.ReactNode }) {
           <span className="arctic-avatar">
             {avatarUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={avatarUrl} alt="" referrerPolicy="no-referrer" onError={() => setAvatar(current => current?.url === avatarUrl ? { ...current, url: null } : current)} />
+              <img src={avatarUrl} alt="" referrerPolicy="no-referrer" onError={() => setAvatar(current => current && current.owner === user?.id && current.url === avatarUrl ? { ...current, url: null } : current)} />
             ) : first.slice(0, 1).toUpperCase()}
           </span>
           <span className="profile-text"><small>{greeting},</small><strong>{first}</strong></span>
