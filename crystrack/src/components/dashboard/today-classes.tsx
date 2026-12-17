@@ -142,46 +142,41 @@ export function TodayClasses({ timezone, onContext }: { timezone: string; headin
     if (compact || !card || !stage || !pin) return;
     const stageRect = stage.getBoundingClientRect();
     const pinRect = pin.getBoundingClientRect();
+    // FUT-003: preserve the original compact leaf, not a larger dialog.
+    // Measure the full settled card before choosing its anchored position.
     const margin = 12;
     const room = Math.min(stageRect.right, innerWidth - margin) - stageRect.left;
+    const width = Math.max(1, Math.min(286, room - 12));
+    card.style.width = `${width}px`;
+    card.style.maxHeight = '';
+    const naturalHeight = card.getBoundingClientRect().height;
     const lower = document.querySelector('.today-lower')?.getBoundingClientRect().top ?? innerHeight;
+    const viewportBottom = innerHeight - margin;
+    const preferredBottom = Math.min(viewportBottom, lower - 8);
+    const bottom = preferredBottom - margin >= naturalHeight ? preferredBottom : viewportBottom;
+    const heightCap = Math.max(1, bottom - margin);
+    card.style.maxHeight = `${heightCap}px`;
+    const height = card.getBoundingClientRect().height;
+    const minLeft = stageRect.left + 6;
+    const maxLeft = stageRect.left + room - width - 6;
+    const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+    // Shift UP only as far as needed to keep the entire leaf above the
+    // bottom edge. No page scroll, no changes to the card's visual size.
+    const maxTop = Math.max(margin, bottom - height);
+    const top = clamp(pinRect.top - 35, margin, maxTop);
+    const center = (pinRect.left + pinRect.right - width) / 2;
+    const candidates = [
+      [pinRect.right + 12, top], [pinRect.left - width - 12, top],
+      [center, top], [center, pinRect.top - height - 8], [center, pinRect.bottom + 8],
+    ].map(([left, y]) => [clamp(left, minLeft, maxLeft), clamp(y, margin, maxTop)]);
     const neighbors = Object.values(pinRefs.current).filter(element => element && element !== pin)
       .map(element => element!.getBoundingClientRect());
-    const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
-    // Try the generous card first. A narrower viewport or nearby class may
-    // need the previous compact desktop size rather than an overlapping card.
-    const widths = [...new Set([352, 320, 286].map(value => Math.max(1, Math.min(value, room - 12))))];
-    const overlapArea = (x: number, y: number, width: number, height: number, rect: DOMRect) =>
+    const overlapArea = (x: number, y: number, rect: DOMRect) =>
       Math.max(0, Math.min(x + width + 5, rect.right) - Math.max(x - 5, rect.left)) *
       Math.max(0, Math.min(y + height + 5, rect.bottom) - Math.max(y - 5, rect.top));
-    const placements: { width: number; heightCap: number; left: number; y: number; overlap: number }[] = [];
-    for (const width of widths) {
-      card.style.width = `${width}px`;
-      card.style.maxHeight = '';
-      const naturalHeight = card.getBoundingClientRect().height;
-      const preferredBottom = Math.min(innerHeight - margin, lower - 8);
-      const bottom = preferredBottom - margin >= naturalHeight ? preferredBottom : innerHeight - margin;
-      const heightCap = Math.max(1, bottom - margin);
-      card.style.maxHeight = `${heightCap}px`;
-      const height = card.getBoundingClientRect().height;
-      const minLeft = stageRect.left + 6;
-      const maxLeft = stageRect.left + room - width - 6;
-      const maxTop = Math.max(margin, bottom - height);
-      const top = clamp(pinRect.top - 35, margin, maxTop);
-      const center = (pinRect.left + pinRect.right - width) / 2;
-      const candidates = [
-        [pinRect.right + 12, top], [pinRect.left - width - 12, top],
-        [center, pinRect.top - height - 8], [center, pinRect.bottom + 8], [center, top],
-      ].map(([left, y]) => [clamp(left, minLeft, maxLeft), clamp(y, margin, maxTop)]);
-      for (const [left, y] of candidates) {
-        placements.push({ width, heightCap, left, y, overlap: neighbors.reduce((sum, rect) => sum + overlapArea(left, y, width, height, rect), 0) });
-      }
-      if (placements.some(candidate => candidate.overlap === 0)) break;
-    }
+    const placements = candidates.map(([left, y]) => ({ left, y, overlap: neighbors.reduce((sum, rect) => sum + overlapArea(left, y, rect), 0) }));
     const best = placements.find(candidate => candidate.overlap === 0) ??
       placements.reduce((a, b) => b.overlap < a.overlap ? b : a);
-    card.style.width = `${best.width}px`;
-    card.style.maxHeight = `${best.heightCap}px`;
     card.style.left = `${best.left - stageRect.left}px`;
     card.style.top = `${best.y - stageRect.top}px`;
     const focus = () => {
