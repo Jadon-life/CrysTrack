@@ -17,15 +17,16 @@
  *   network path above keeps working regardless.
  * - No push/notification handlers: push stays paused.
  */
-const VERSION = 'v1';
+const VERSION = 'v2';
 const SHELL_CACHE = `crystrack-shell-${VERSION}`;
 const STATIC_CACHE = `crystrack-static-${VERSION}`;
 const KNOWN_CACHES = [SHELL_CACHE, STATIC_CACHE];
+let shellGeneration = 0;
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     try {
-      const cache = await caches.open(SHELL_CACHE);
+      const cache = await caches.open(STATIC_CACHE);
       await cache.add('/offline.html');
     } catch {
       // Precaching the fallback must never block activation.
@@ -57,27 +58,29 @@ function isStaticAsset(url) {
     url.pathname === '/favicon.ico';
 }
 
-async function handleNavigation(request) {
+async function handleNavigation(event, url) {
+  const { request } = event;
+  const generation = shellGeneration;
+  const cacheable = !url.search && !url.pathname.startsWith('/auth');
   try {
     const response = await fetch(request);
     // Remember the shell for this exact URL so an offline reload of a
     // page the user actually visited opens the app, not a dead end.
     // Auth pages and non-200 responses are never stored.
-    const url = new URL(request.url);
-    if (response.ok && !url.pathname.startsWith('/auth')) {
+    if (response.ok && !response.redirected && cacheable && generation === shellGeneration) {
       const copy = response.clone();
-      caches.open(SHELL_CACHE)
-        .then(cache => cache.put(request, copy))
-        .catch(() => null);
+      event.waitUntil(caches.open(SHELL_CACHE)
+        .then(cache => generation === shellGeneration ? cache.put(request, copy) : undefined)
+        .catch(() => null));
     }
     return response;
   } catch {
-    const cache = await caches.open(SHELL_CACHE);
-    const exact = await cache.match(request, { ignoreSearch: true });
-    if (exact) return exact;
-    const home = await cache.match('/');
-    if (home) return home;
-    const fallback = await cache.match('/offline.html');
+    if (cacheable) {
+      const cache = await caches.open(SHELL_CACHE);
+      const exact = await cache.match(request);
+      if (exact && generation === shellGeneration) return exact;
+    }
+    const fallback = await (await caches.open(STATIC_CACHE)).match('/offline.html');
     if (fallback) return fallback;
     return new Response('CrysTrack is offline. Reconnect and try again.', {
       status: 503,
@@ -86,13 +89,14 @@ async function handleNavigation(request) {
   }
 }
 
-async function handleStatic(request) {
+async function handleStatic(event) {
+  const { request } = event;
   const cache = await caches.open(STATIC_CACHE);
   const cached = await cache.match(request);
   if (cached) return cached;
   const response = await fetch(request);
   if (response.ok) {
-    cache.put(request, response.clone()).catch(() => null);
+    event.waitUntil(cache.put(request, response.clone()).catch(() => null));
   }
   return response;
 }
@@ -104,11 +108,11 @@ self.addEventListener('fetch', event => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/')) return;
   if (request.mode === 'navigate') {
-    event.respondWith(handleNavigation(request));
+    event.respondWith(handleNavigation(event, url));
     return;
   }
   if (isStaticAsset(url)) {
-    event.respondWith(handleStatic(request));
+    event.respondWith(handleStatic(event));
   }
   // Everything else (RSC payloads, images, fonts) goes straight to the
   // network untouched.
@@ -128,6 +132,7 @@ self.addEventListener('sync', event => {
 
 self.addEventListener('message', event => {
   if (event.data && event.data.type === 'crystrack-clear-shell') {
-    event.waitUntil(Promise.all(KNOWN_CACHES.map(key => caches.delete(key))));
+    shellGeneration += 1;
+    event.waitUntil(caches.delete(SHELL_CACHE));
   }
 });

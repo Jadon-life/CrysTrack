@@ -212,8 +212,11 @@ test('worker is network-first for navigations and only falls back when fetch fai
 
   const navigate = async (url) => {
     let result;
-    events.fetch({ request: navRequest(url), respondWith: (p) => { result = p; } });
-    return result;
+    const writes = [];
+    events.fetch({ request: navRequest(url), respondWith: (p) => { result = p; }, waitUntil: (p) => writes.push(p) });
+    const response = await result;
+    await Promise.all(writes);
+    return response;
   };
   assert.equal(await (await navigate('https://crystrack.invalid/tasks')).text(), 'live app');
   online = false;
@@ -231,7 +234,7 @@ test('worker never intercepts API, non-GET, cross-origin, or caches auth pages',
   });
   const intercepted = (request) => {
     let called = false;
-    events.fetch({ request, respondWith: () => { called = true; } });
+    events.fetch({ request, respondWith: () => { called = true; }, waitUntil: () => {} });
     return called;
   };
   assert.equal(intercepted({ method: 'GET', mode: 'cors', url: 'https://crystrack.invalid/api/tasks' }), false);

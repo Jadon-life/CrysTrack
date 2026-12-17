@@ -10,10 +10,16 @@ const routes = new Map([
   ['/offline.html', ['text/html', publicFile('offline.html')]],
   ['/offline-workspace.js', ['text/javascript', publicFile('offline-workspace.js')]],
   ['/cached-page', ['text/html', '<h1>Previously opened page</h1>']],
+  ['/cached-page?intent=synthetic', ['text/html', '<h1>Query action</h1>']],
+  ['/auth', ['text/html', '<h1>Authentication</h1>']],
   ['/sign-in-test', ['text/html', '<h1>Online sign-in</h1>']],
   ['/api/private', ['application/json', '{"marker":"SYNTHETIC_PRIVATE_RESPONSE"}']],
 ]);
 const server = createServer((request, response) => {
+  if (request.url === '/redirect-to-auth') {
+    response.writeHead(302, { Location: '/auth' }).end();
+    return;
+  }
   const route = routes.get(request.url);
   if (!route) {
     response.writeHead(404).end('Not found');
@@ -44,6 +50,11 @@ try {
   await page.getByRole('heading', { name: 'Previously opened page' }).waitFor();
   assert.equal(await page.evaluate(async () => (await fetch('/api/private')).status), 200);
   await page.waitForFunction(async () => Boolean(await caches.match('/cached-page')));
+  await page.goto(origin + '/cached-page?intent=synthetic');
+  await page.getByRole('heading', { name: 'Query action' }).waitFor();
+  await page.goto(origin + '/redirect-to-auth');
+  await page.getByRole('heading', { name: 'Authentication' }).waitFor();
+  await page.goto(origin + '/cached-page');
 
   await context.setOffline(true);
   await page.reload();
@@ -56,6 +67,10 @@ try {
     const cachesAndKeys = await Promise.all((await caches.keys()).map(async name => (await (await caches.open(name)).keys())));
     return cachesAndKeys.flat().map(request => new URL(request.url).pathname).sort();
   }), ['/cached-page', '/offline.html']);
+  await page.evaluate(() => navigator.serviceWorker.controller.postMessage({ type: 'crystrack-clear-shell' }));
+  await page.waitForFunction(async () => !(await caches.match('/cached-page')));
+  await page.goto(origin + '/cached-page');
+  await page.getByRole('link', { name: 'Try again' }).waitFor();
   await context.setOffline(false);
   await page.goto(origin + '/sign-in-test');
   await page.getByRole('heading', { name: 'Online sign-in' }).waitFor();
