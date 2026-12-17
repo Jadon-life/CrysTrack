@@ -6,11 +6,14 @@ test('cancel is scoped to authenticated owner, explicit item IDs and pending sta
  const route=fs.readFileSync('src/app/api/dumps/cancel/route.ts','utf8');
  assert.match(route,/auth\.getUser\(\)/);
  assert.match(route,/if \(!user\)/);
- assert.ok(route.includes(".eq('user_id', user.id)"));
- assert.ok(route.includes(".in('id', itemIds)"));
- assert.ok(route.includes(".in('status', ['proposed', 'needs_review'])"));
- assert.match(route,/status: 'dismissed'/);
- assert.doesNotMatch(route,/dump_corrections|money_entries|dump_shadow_scores/);
+ const migration=fs.readFileSync('src/db/migrations/0037_dump_owner_and_lifecycle.sql','utf8');
+ const cancel=migration.split('CREATE FUNCTION public.dump_items_cancel')[1];
+ assert.match(route,/rpc\('dump_items_cancel', \{ p_ids: itemIds }\)/);
+ assert.match(cancel,/WHERE user_id = owner_id AND id = ANY\(p_ids\)/);
+ assert.match(cancel,/ORDER BY id FOR UPDATE/);
+ assert.match(cancel,/SET status = 'dismissed'.*\n.*status IN \('proposed','needs_review'\)/);
+ assert.match(cancel,/status = 'confirmed'.*\n.*PT409/);
+ assert.doesNotMatch(cancel,/dump_corrections|money_entries|dump_shadow_scores/);
  assert.match(route,/if \(error\) return NextResponse\.json/);
 });
 test('current review cancels only displayed items and waits for acknowledgement', () => {

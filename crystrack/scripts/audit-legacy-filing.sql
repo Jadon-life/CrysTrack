@@ -28,4 +28,13 @@ SELECT
   (SELECT count(*) FROM public.dumps d WHERE NOT EXISTS (
     SELECT 1 FROM public.dump_items i WHERE i.dump_id = d.id AND i.user_id = d.user_id)) AS captures_without_owned_cards;
 
+-- The following checks can be run before 0037. Any positive count is a
+-- migration review blocker. Do not expose raw IDs or rewrite historic rows.
+SELECT 'foreign_dump_item_parent' AS finding, count(*) FROM public.dump_items i
+JOIN public.dumps d ON d.id = i.dump_id WHERE d.user_id <> i.user_id
+UNION ALL SELECT 'foreign_correction_parent', count(*) FROM public.dump_corrections c
+JOIN public.dump_items i ON i.id = c.dump_item_id WHERE i.user_id <> c.user_id
+UNION ALL SELECT 'foreign_shadow_score_parent', count(*) FROM public.dump_shadow_scores s
+JOIN public.dump_items i ON i.id = s.dump_item_id WHERE i.user_id <> s.user_id;
+
 ROLLBACK;

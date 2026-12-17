@@ -284,11 +284,17 @@ export function startShadow(
   };
 }
 
-/** DB row (dump_model_state) <-> ShadowState. Unknown versions fall back safe. */
+// A registered candidate is available for shadow evaluation. A release must
+// explicitly add it to the live approval policy and database constraint.
+function approvedLiveVersion(version: unknown): version is string {
+  return version === LIVE_BASELINE_VERSION;
+}
+
+/** DB row (dump_model_state) <-> ShadowState. */
 export function stateFromRow(row: Record<string, unknown> | null, userId: string): ShadowState {
   if (!row) return initialShadowState(userId);
   const base = initialShadowState(userId);
-  const live = knownModelVersion(row.live_version) ? (row.live_version as string) : base.liveVersion;
+  const live = approvedLiveVersion(row.live_version) ? row.live_version : base.liveVersion;
   const shadow = knownModelVersion(row.shadow_version) ? (row.shadow_version as string) : null;
   const status = (['shadowing', 'promoted', 'discarded', 'idle'] as const)
     .includes(row.status as ShadowStatus) ? (row.status as ShadowStatus) : 'idle';
@@ -303,7 +309,7 @@ export function stateFromRow(row: Record<string, unknown> | null, userId: string
     shadowFullyCorrect: Number(row.shadow_fully_correct ?? 0),
     liveTypeCorrect: Number(row.live_type_correct ?? 0),
     shadowTypeCorrect: Number(row.shadow_type_correct ?? 0),
-    history: Array.isArray(row.history) ? row.history.filter(knownModelVersion) : [],
+    history: Array.isArray(row.history) ? row.history.filter(approvedLiveVersion) : [],
     decidedAt: typeof row.decided_at === 'string' ? row.decided_at : null,
     decisionReason: typeof row.decision_reason === 'string' ? row.decision_reason : null,
   };

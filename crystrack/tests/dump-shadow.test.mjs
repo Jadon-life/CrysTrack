@@ -53,6 +53,17 @@ test('live scoring cannot promote a candidate awaiting independent validation', 
   assert.equal(modelWeights('constructor'), null);
 });
 
+test('persisted candidate versions cannot become live through reads or rollback history', () => {
+  const state = shadow.stateFromRow({
+    live_version: CANDIDATE_VERSION, shadow_version: CANDIDATE_VERSION, status: 'shadowing',
+    history: [LIVE_BASELINE_VERSION, CANDIDATE_VERSION],
+  }, 'user-1');
+  assert.equal(state.liveVersion, LIVE_BASELINE_VERSION);
+  assert.equal(state.shadowVersion, CANDIDATE_VERSION);
+  assert.deepEqual(state.history, [LIVE_BASELINE_VERSION]);
+  assert.equal(rollbackShadow(state).liveVersion, LIVE_BASELINE_VERSION);
+});
+
 test('rules are exactly Emmanuel\u2019s thresholds', () => {
   assert.deepEqual({ ...SHADOW_RULES }, {
     minScored: 30, earlyMarginCount: 5, earlyMarginPp: 10, hardScored: 100, hardDays: 30,

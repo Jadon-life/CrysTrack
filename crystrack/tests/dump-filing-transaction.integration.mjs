@@ -65,7 +65,7 @@ test('all supported filing destinations commit and return the original receipt o
   assert.equal(localSql(`SELECT count(*) FROM public.activity_events WHERE user_id='${owner.id}' AND type='finance_entry'`), '3');
 });
 
-test('filing rejects foreign and changed submissions, and serializes a direct cancellation', async () => {
+test('filing rejects foreign and changed submissions, and serializes a bulk cancellation', async () => {
   const [owner, other] = await Promise.all([account(), account()]);
   const id = await capture(owner, 'expense', { amount: 1.97 });
   assert.equal((await file(other, id)).error?.code, 'PT404');
@@ -74,32 +74,54 @@ test('filing rejects foreign and changed submissions, and serializes a direct ca
   assert.equal(results.find(result => result.error).error.code, 'PT409');
   assert.equal(localSql(`SELECT count(*) FROM public.money_entries WHERE id='${id}'`), '1');
   const race = await capture(owner, 'expense', { amount: 2.68 });
-  const [confirmed, cancelled] = await Promise.all([file(owner, race), owner.client.from('dump_items')
-    .update({ status: 'dismissed' }).eq('id', race).in('status', ['needs_review', 'proposed']).select('id')]);
-  assert.equal(cancelled.error, null);
-  assert.notEqual(Boolean(confirmed.data), Boolean(cancelled.data.length));
+  const cancel = (actor, ids) => actor.client.rpc('dump_items_cancel', { p_ids: ids });
+  assert.equal((await cancel(other, [race])).error?.code, 'PT404');
+  assert.equal((await cancel(owner, [id, race])).error?.code, 'PT409');
+  assert.equal(localSql(`SELECT status FROM public.dump_items WHERE id='${race}'`), 'proposed');
+  const [confirmed, cancelled] = await Promise.all([file(owner, race), cancel(owner, [race, race])]);
+  assert.notEqual(Boolean(confirmed.error), Boolean(cancelled.error));
+  assert.equal((confirmed.error ?? cancelled.error).code, 'PT409');
   assert.equal(localSql(`SELECT count(*) FROM public.money_entries WHERE id='${race}'`), confirmed.data ? '1' : '0');
   const fractional = await capture(owner, 'expense', { amount: 2 });
   assert.equal((await file(owner, fractional, { amount: 2.001 })).error?.code, '22023');
   assert.equal(localSql(`SELECT status FROM public.dump_items WHERE id='${fractional}'`), 'proposed');
 });
 
-test('finance, capture and filing RPCs expose only authenticated execution and keep receipt tables private', () => {
+test('finance and Dump RPCs expose only authenticated execution and keep receipt tables private', () => {
   const functions = [
     'public.finance_entry_submit(uuid,text,numeric,timestamptz,text,text,text,uuid)',
     'public.dump_capture_submit(uuid,text,text,timestamptz,text,jsonb)',
     'public.dump_item_file(uuid,jsonb)',
+    'public.dump_items_cancel(uuid[])',
   ];
-  for (const [index, signature] of functions.entries()) {
+  for (const signature of functions) {
     assert.equal(localSql(`SELECT prosecdef, proconfig @> ARRAY['search_path=""'],
       has_function_privilege('authenticated',oid,'EXECUTE'),
       has_function_privilege('anon',oid,'EXECUTE'), has_function_privilege('service_role',oid,'EXECUTE')
-      FROM pg_proc WHERE oid='${signature}'::regprocedure`), `${index === 1 ? 'f' : 't'}|t|t|f|f`);
+      FROM pg_proc WHERE oid='${signature}'::regprocedure`), 't|t|t|f|f');
   }
   for (const table of ['crystrack_finance_write.receipts', 'crystrack_dump_filing.receipts']) {
     assert.equal(localSql(`SELECT relrowsecurity, has_table_privilege('authenticated',oid,'SELECT'),
       has_table_privilege('authenticated',oid,'INSERT') FROM pg_class WHERE oid='${table}'::regclass`), 't|f|f');
   }
+});
+
+test('Dump ownership and lifecycle fields cannot be written directly', async () => {
+  const [owner, other] = await Promise.all([account(), account()]);
+  const item = await capture(owner, 'note');
+  const foreignItem = await capture(other, 'note');
+  assert.equal((await owner.client.from('dump_items').update({ status: 'confirmed' }).eq('id', item)).error?.code, '42501');
+  assert.equal((await owner.client.from('dump_items').delete().eq('id', item)).error?.code, '42501');
+  assert.equal((await owner.client.from('dump_corrections').insert({
+    dump_item_id: foreignItem, user_id: owner.id, proposed_type: 'note', corrected_type: 'task',
+  })).error?.code, '42501');
+  assert.equal((await owner.client.from('dump_shadow_scores').insert({
+    dump_item_id: foreignItem, user_id: owner.id, live_version: 'synthetic', shadow_version: 'synthetic',
+    live_type_correct: false, shadow_type_correct: false, live_fully_correct: false, shadow_fully_correct: false,
+  })).error?.code, '23503');
+  assert.equal((await owner.client.from('dump_model_state')
+    .insert({ user_id: owner.id, live_version: 'candidate-r24-2026-12' })).error?.code, '23514');
+  assert.equal(localSql(`SELECT status FROM public.dump_items WHERE id='${item}'`), 'proposed');
 });
 
 test('failure after destination write rolls back ledger, target, activity, confirmation and receipts', async () => {
