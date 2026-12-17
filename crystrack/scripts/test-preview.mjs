@@ -262,8 +262,32 @@ try {
  await page.goto(origin+'/finance');
  await page.locator('.dump-command input').waitFor();
  const dumpInput=page.locator('.dump-command input');
+ await page.locator('#ct-intro').waitFor({state:'hidden'});
  await dumpInput.focus();
  assert.equal(await dumpInput.evaluate(el=>getComputedStyle(el).outlineStyle),'none');
+ // The decorative search glyph and action must not cover the input or caret.
+ const dumpViewport=page.viewportSize();
+ for(const width of [1280,768,390,360]){
+  await page.setViewportSize({width,height:900});
+  await dumpInput.click({position:{x:5,y:10}});
+  await dumpInput.fill('D');
+  await dumpInput.press('Home');
+  const geometry=await dumpInput.evaluate(input=>{
+   const form=input.closest('.dump-command');
+   const icon=form.querySelector(':scope > svg');
+   const action=form.querySelector('.dump-read');
+   const r=input.getBoundingClientRect(),i=icon.getBoundingClientRect(),a=action.getBoundingClientRect();
+   const css=getComputedStyle(input);
+   return {left:r.left,right:r.right,iconRight:i.right,actionLeft:a.left,padding:parseFloat(css.paddingLeft),hit:document.elementFromPoint(r.left+parseFloat(css.paddingLeft)+1,r.top+r.height/2)===input,caret:css.caretColor,color:css.color,focused:document.activeElement===input,selectionStart:input.selectionStart,hitElement:document.elementFromPoint(r.left+parseFloat(css.paddingLeft)+1,r.top+r.height/2)?.outerHTML.slice(0,180)};
+  });
+  assert.ok(geometry.left>=geometry.iconRight+4,'Dump icon overlaps input at '+width);
+  assert.ok(geometry.right<=geometry.actionLeft,'Dump action overlaps input at '+width);
+  assert.ok(geometry.padding>=4&&geometry.hit&&geometry.focused&&geometry.selectionStart===0,'Dump first glyph and caret must have a clear, clickable area at '+width+': '+JSON.stringify(geometry));
+  assert.equal(geometry.caret,geometry.color,'Dump caret must be visible');
+  assert.equal(await dumpInput.inputValue(),'D');
+ }
+ await dumpInput.fill('');
+ await page.setViewportSize(dumpViewport);
  await page.getByRole('heading',{name:/Money, counted/}).waitFor();
  await page.getByRole('button',{name:'$',exact:true}).click();
  const amountTrigger=page.locator('.wealth-balance .money-amount-trigger');
