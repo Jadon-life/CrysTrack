@@ -41,7 +41,8 @@ test('all supported filing destinations commit and return the original receipt o
     ['assignment', 'assignment', { event_date: today, date_certainty: 'confirmed' }],
     ['assignment', 'dump_item_watchlist', { event_date: today, date_certainty: 'tentative' }],
     ['note', 'note', {}],
-    ['bill', 'wealth_recurring_bill', { amount: 124.32, extracted: { wealthCategory: 'Utilities', frequency: 'monthly' } }],
+    ['bill', 'wealth_recurring_bill', { amount: 124.32, event_date: today, date_certainty: 'confirmed',
+      extracted: { wealthCategory: 'Utilities', frequency: 'monthly' } }],
     ['budget', 'wealth_monthly_budget', { amount: 74.42, extracted: { wealthCategory: 'Food' } }],
     ['expected', 'wealth_expected_flow', { amount: 12.53, extracted: { direction: 'expense' } }],
     ['debt', 'wealth_debt', { amount: 42.67, extracted: { counterparty: 'Synthetic person', debtKind: 'liability' } }],
@@ -63,6 +64,23 @@ test('all supported filing destinations commit and return the original receipt o
   }
   assert.equal(localSql(`SELECT current_amount FROM public.finance_targets WHERE user_id='${owner.id}'`), '9.87');
   assert.equal(localSql(`SELECT count(*) FROM public.activity_events WHERE user_id='${owner.id}' AND type='finance_entry'`), '3');
+});
+
+test('Dump bill without a confirmed schedule leaves no commitment, correction or receipt', async () => {
+  const owner = await account();
+  const bill = await capture(owner, 'bill', { amount: '18.30', event_date: today, date_certainty: 'tentative' });
+  for (const edits of [{ frequency: 'monthly' }, { dateCertainty: 'confirmed' }]) {
+    assert.equal((await file(owner, bill, edits)).error?.code, 'PT400');
+    assert.equal(localSql(`SELECT status,
+      (SELECT count(*) FROM public.wealth_recurring_bills WHERE id='${bill}'),
+      (SELECT count(*) FROM public.wealth_bill_occurrences WHERE bill_id='${bill}'),
+      (SELECT count(*) FROM public.dump_corrections WHERE dump_item_id='${bill}'),
+      (SELECT count(*) FROM crystrack_dump_filing.receipts WHERE item_id='${bill}')
+      FROM public.dump_items WHERE id='${bill}'`), 'proposed|0|0|0|0');
+  }
+  const corrected = await file(owner, bill, { dateCertainty: 'confirmed', frequency: 'monthly' });
+  assert.equal(corrected.error, null);
+  assert.equal(corrected.data.item.created_record_type, 'wealth_recurring_bill');
 });
 
 test('filing rejects foreign and changed submissions, and serializes a bulk cancellation', async () => {

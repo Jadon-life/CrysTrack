@@ -187,7 +187,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
   const [message, setMessage] = useState<string | null>(null);
   const [watchlist, setWatchlist] = useState<Item[]>([]);
   const [counterparties, setCounterparties] = useState<Record<string, string>>({});
-  const [fieldEdits, setFieldEdits] = useState<Record<string, { title?: string; amount?: string; eventDate?: string }>>({});
+  const [fieldEdits, setFieldEdits] = useState<Record<string, { title?: string; amount?: string; eventDate?: string; frequency?: string }>>({});
   const [history, setHistory] = useState<Array<{ id: string; raw_text: string; created_at: string; items: Item[] }> | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -321,6 +321,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
           ? { amount: amountEdit } : {}),
         ...(fe.eventDate !== undefined
           ? { eventDate: fe.eventDate || null, dateCertainty: fe.eventDate ? 'confirmed' : 'unknown' } : {}),
+        ...(fe.frequency ? { frequency: fe.frequency } : {}),
       });
       removedIds.current.add(item.id);
       setItems(prev => prev.filter(i => i.id !== item.id));
@@ -636,14 +637,31 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                           placeholder="Amount"
                           className="min-h-10 w-24 rounded-lg border border-white/10 bg-black/30 px-2 text-xs text-white placeholder:text-white/40"
                         />
-                        <label className="sr-only" htmlFor={`dump-date-${item.id}`}>Correct date for {item.title}</label>
+                        <label className="sr-only" htmlFor={`dump-date-${item.id}`}>{effectiveType === 'bill' ? 'First due date for' : 'Correct date for'} {item.title}</label>
                         <input
                           id={`dump-date-${item.id}`}
                           type="date"
-                          value={fieldEdits[item.id]?.eventDate ?? item.event_date ?? ''}
+                          value={fieldEdits[item.id]?.eventDate ?? (effectiveType === 'bill' && item.date_certainty !== 'confirmed' ? '' : item.event_date ?? '')}
                           onChange={(e) => setFieldEdits((prev) => ({ ...prev, [item.id]: { ...prev[item.id], eventDate: e.target.value } }))}
                           className="min-h-10 rounded-lg border border-white/10 bg-black/30 px-2 text-xs text-white"
                         />
+                        {effectiveType === 'bill' && (
+                          <>
+                            <label className="sr-only" htmlFor={`dump-frequency-${item.id}`}>Repeat schedule for {item.title}</label>
+                            <select
+                              id={`dump-frequency-${item.id}`}
+                              value={fieldEdits[item.id]?.frequency ?? item.extracted?.frequency ?? ''}
+                              onChange={(e) => setFieldEdits(prev => ({ ...prev, [item.id]: { ...prev[item.id], frequency: e.target.value } }))}
+                              className="min-h-10 rounded-lg border border-white/10 bg-black/30 px-2 text-xs text-white"
+                            >
+                              <option value="" disabled>Choose repeat schedule</option>
+                              <option value="weekly">Weekly</option>
+                              <option value="monthly">Monthly</option>
+                              <option value="quarterly">Quarterly</option>
+                              <option value="yearly">Yearly</option>
+                            </select>
+                          </>
+                        )}
                       </div>
                       <p className="mt-1 text-[11px] text-white/45">Fix anything wrong — CrysTrack learns from your correction.</p>
                       {notSure && (
