@@ -1,7 +1,7 @@
 import { createClient } from '@/lib/supabase/server';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { sortDump, type DumpCorrection } from '@/lib/dump-sorter';
+import { sortDump, resolveDumpTimezone, type DumpCorrection } from '@/lib/dump-sorter';
 import { modelWeights, stateFromRow, stateToRow } from '@/lib/dump-shadow';
 
 // Dump brain v1. Requires migration 0026_dump_brain.sql to be applied through
@@ -21,6 +21,7 @@ const createSchema = z
   .object({
     text: z.string().trim().min(1).max(10000),
     idempotencyKey: z.string().uuid().optional(),
+    timezone: z.string().trim().min(1).max(100).optional(),
     source: z.enum(['manual_dump', 'whatsapp_export', 'share', 'voice']).default('manual_dump'),
   })
   .strict();
@@ -155,10 +156,14 @@ export async function POST(request: Request) {
     }
   } catch { /* shadow storage not set up yet — live sorting continues */ }
   const now = new Date();
+  // Manual relative dates mean the calendar day at capture, not UTC midnight.
+  // Do not overwrite the owner's saved home or scheduling timezone.
+  const { data: profile } = await supabase.from('profiles').select('timezone,scheduling_timezone').eq('user_id', user.id).maybeSingle();
+  const timezone = resolveDumpTimezone(parsed.data.timezone, profile?.scheduling_timezone, profile?.timezone);
   const liveWeights = modelWeights(shadowState.liveVersion) ?? undefined;
-  const proposals = sortDump(text, now, corrections, { model: liveWeights });
+  const proposals = sortDump(text, now, corrections, { model: liveWeights, timezone });
   const shadowProposals = shadowState.status === 'shadowing' && shadowState.shadowVersion
-    ? sortDump(text, now, corrections, { model: modelWeights(shadowState.shadowVersion) ?? undefined })
+    ? sortDump(text, now, corrections, { model: modelWeights(shadowState.shadowVersion) ?? undefined, timezone })
     : null;
   const { data: dump, error: dumpError } = await supabase
     .from('dumps')
