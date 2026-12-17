@@ -142,6 +142,24 @@ try {
   assert.deepEqual((await b.client.from('dump_shadow_scores').select('id').eq('user_id', a.owner)).data, []);
   console.log('PASS: authenticated Arctic review, ambiguity, owner-only learning, dismissal, language, Watchlist, shadow scoring, reload and fresh-account isolation.');
 
+  const captured = await a.page.request.post(new URL('/api/dumps', origin).href, { data: {
+    text: 'Submit CSC 312 lab report tomorrow', timezone: 'Africa/Lagos',
+    capturedAt: '2026-11-12T22:30:00.000Z', idempotencyKey: randomUUID(),
+  } });
+  assert.equal(captured.status(), 201);
+  assert.equal((await captured.json()).items[0].event_date, '2026-11-13');
+
+  await a.page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+  await a.page.reload();
+  await a.page.getByRole('heading', { name: 'Life overview', exact: true }).waitFor();
+  await a.page.waitForFunction(async () => Boolean(await caches.match('/')));
+  await a.page.context().setOffline(true);
+  await a.page.reload();
+  await a.page.getByRole('heading', { name: 'Life overview', exact: true }).waitFor();
+  assert.equal(await a.page.evaluate(() => fetch('/api/dumps').then(() => false, () => true)), true);
+  await a.page.context().setOffline(false);
+  console.log('PASS: the authenticated Today shell reloads during disconnection, and Dump relative dates use the captured Lagos day.');
+
   const { day } = await get(a, '/api/daily-records/context');
   const course = randomUUID(), timetable = randomUUID();
   const weekday = new Date(day + 'T12:00:00Z').getUTCDay();

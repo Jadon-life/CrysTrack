@@ -47,6 +47,7 @@ export interface OutboxEntry {
   /** True once a send may have reached the server. Immutable after this. */
   attempted: boolean;
   nextAttemptAt: number;
+  failure?: 'rejected' | 'conflict';
 }
 
 export interface ReadCacheRecord {
@@ -282,16 +283,25 @@ export async function pendingClassAttendance(day: string) {
 }
 
 export async function pendingCount(): Promise<number> {
-  if (!storageAvailable() || !currentOwner) return 0;
+  const { pending, failed } = await outboxStatus();
+  return pending + failed;
+}
+
+export async function outboxStatus() {
+  const owner = currentOwner;
+  if (!storageAvailable() || !owner) return { pending: 0, failed: 0 };
   try {
-    return (await pendingEntries(currentOwner)).length;
+    const entries = await pendingEntries(owner);
+    if (currentOwner !== owner) return { pending: 0, failed: 0 };
+    const failed = entries.filter(entry => entry.failure).length;
+    return { pending: entries.length - failed, failed };
   } catch {
-    return 0;
+    return { pending: 0, failed: 0 };
   }
 }
 
 async function publishPending() {
-  emit('crystrack-outbox-changed', { pending: await pendingCount() });
+  emit('crystrack-outbox-changed', await outboxStatus());
 }
 
 /** Delete every device record that does not belong to `owner`. */
@@ -623,10 +633,13 @@ type SendResult =
 async function sendEntry(entry: OutboxEntry): Promise<SendResult> {
   let response: Response;
   try {
+    const body = entry.kind === 'dump' && !entry.body.capturedAt
+      ? { ...entry.body, capturedAt: new Date(entry.createdAt).toISOString() }
+      : entry.body;
     response = await fetch(entry.url, {
       method: entry.method,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(entry.body),
+      body: JSON.stringify(body),
       cache: 'no-store',
       signal: AbortSignal.timeout(15_000),
     });
@@ -689,6 +702,7 @@ async function syncPass(owner: string): Promise<void> {
   let confirmedAny = false;
   for (const entry of entries) {
     if (currentOwner !== owner) return; // account changed mid-sync
+    if (entry.failure) continue;
     if (entry.nextAttemptAt > Date.now()) break; // strict FIFO ordering
     // Persist "attempted" BEFORE sending: if the app dies mid-request the
     // retry is byte-identical under the same idempotency key.
@@ -706,6 +720,12 @@ async function syncPass(owner: string): Promise<void> {
       // to sync after signing back in. Never replay under another owner.
       await saveEntry({ ...attempted, nextAttemptAt: Date.now() + 60_000 });
       break;
+    }
+    if ((entry.kind === 'finance-entry' || entry.kind === 'dump') &&
+        (result.outcome === 'conflict' || result.outcome === 'drop')) {
+      // Neither a rejection nor a conflict proves that the intended record exists.
+      await saveEntry({ ...attempted, failure: result.outcome === 'conflict' ? 'conflict' : 'rejected' });
+      continue;
     }
     if (result.outcome === 'conflict') {
       if (entry.kind === 'class-attendance') {

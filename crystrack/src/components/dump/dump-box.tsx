@@ -226,6 +226,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
       const data = await post('/api/dumps', {
         text: text.trim(),
         idempotencyKey: crypto.randomUUID(),
+        capturedAt: new Date().toISOString(),
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Africa/Lagos',
       });
       if (isQueued(data)) {

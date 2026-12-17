@@ -22,6 +22,7 @@ const createSchema = z
     text: z.string().trim().min(1).max(10000),
     idempotencyKey: z.string().uuid().optional(),
     timezone: z.string().trim().min(1).max(100).optional(),
+    capturedAt: z.string().datetime().optional(),
     source: z.enum(['manual_dump', 'whatsapp_export', 'share', 'voice']).default('manual_dump'),
   })
   .strict();
@@ -98,7 +99,12 @@ export async function POST(request: Request) {
   }
   const parsed = createSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: 'Dump some text first.' }, { status: 400 });
-  const { text, idempotencyKey, source } = parsed.data;
+  const { text, idempotencyKey, source, capturedAt } = parsed.data;
+  const receivedAt = new Date();
+  const captureTime = capturedAt ? new Date(capturedAt) : receivedAt;
+  if (!Number.isFinite(captureTime.getTime()) || captureTime.getTime() > receivedAt.getTime() + 300_000) {
+    return NextResponse.json({ error: 'Check the capture time on your device.' }, { status: 400, ...noStore });
+  }
 
   // Idempotent replay: same key returns the original dump and only pending proposals.
   if (idempotencyKey) {
@@ -155,15 +161,14 @@ export async function POST(request: Request) {
       await supabase.from('dump_model_state').upsert(stateToRow(shadowState), { onConflict: 'user_id' });
     }
   } catch { /* shadow storage not set up yet — live sorting continues */ }
-  const now = new Date();
   // Manual relative dates mean the calendar day at capture, not UTC midnight.
   // Do not overwrite the owner's saved home or scheduling timezone.
   const { data: profile } = await supabase.from('profiles').select('timezone,scheduling_timezone').eq('user_id', user.id).maybeSingle();
   const timezone = resolveDumpTimezone(parsed.data.timezone, profile?.scheduling_timezone, profile?.timezone);
   const liveWeights = modelWeights(shadowState.liveVersion) ?? undefined;
-  const proposals = sortDump(text, now, corrections, { model: liveWeights, timezone });
+  const proposals = sortDump(text, captureTime, corrections, { model: liveWeights, timezone });
   const shadowProposals = shadowState.status === 'shadowing' && shadowState.shadowVersion
-    ? sortDump(text, now, corrections, { model: modelWeights(shadowState.shadowVersion) ?? undefined, timezone })
+    ? sortDump(text, captureTime, corrections, { model: modelWeights(shadowState.shadowVersion) ?? undefined, timezone })
     : null;
   const { data: dump, error: dumpError } = await supabase
     .from('dumps')

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { pendingCount, syncOutbox } from '@/lib/offline-first';
+import { outboxStatus, syncOutbox } from '@/lib/offline-first';
 import { isRestrictedPreview } from '@/lib/preview/mode';
 
 /**
@@ -10,19 +10,14 @@ import { isRestrictedPreview } from '@/lib/preview/mode';
  * action required — syncing is automatic; tapping just retries sooner.
  */
 export function SyncIndicator() {
-  const [pending, setPending] = useState(0);
+  const [{ pending, failed }, setStatus] = useState({ pending: 0, failed: 0 });
 
   useEffect(() => {
     if (isRestrictedPreview()) return;
     let alive = true;
-    const refresh = (event?: Event) => {
-      const detail = (event as CustomEvent<{ pending?: number }> | undefined)?.detail;
-      if (typeof detail?.pending === 'number') {
-        if (alive) setPending(detail.pending);
-        return;
-      }
-      void pendingCount().then((count) => {
-        if (alive) setPending(count);
+    const refresh = () => {
+      void outboxStatus().then((status) => {
+        if (alive) setStatus(status);
       });
     };
     refresh();
@@ -33,7 +28,7 @@ export function SyncIndicator() {
     };
   }, []);
 
-  if (isRestrictedPreview() || pending === 0) return null;
+  if (isRestrictedPreview() || (pending === 0 && failed === 0)) return null;
   return (
     <button
       type="button"
@@ -42,7 +37,8 @@ export function SyncIndicator() {
       role="status"
       aria-live="polite"
     >
-      Saved on this device · {pending} change{pending === 1 ? '' : 's'} will sync automatically
+      {failed > 0 && `${failed} unsynced ${failed === 1 ? 'change needs' : 'changes need'} review. `}
+      {pending > 0 && `Saved on this device · ${pending} ${pending === 1 ? 'change' : 'changes'} will sync automatically`}
     </button>
   );
 }
