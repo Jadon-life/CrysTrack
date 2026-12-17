@@ -291,8 +291,9 @@ try {
  assert.ok(await authForest.evaluate(img=>img.naturalWidth>0),'Approved Arctic forest background must load on auth');
  assert.equal(await page.locator('.auth-card').count(),1);
  assert.equal(await page.locator('input[type=password]').count(),0,'Synthetic auth preview must never expose real sign-in');
- const glass=await page.locator('.auth-card').evaluate(el=>getComputedStyle(el));
- assert.ok(glass.backdropFilter.includes('blur'),'Auth panel must retain the Arctic glass treatment');
+ const glass=await page.locator('.auth-card').evaluate(el=>getComputedStyle(el).backdropFilter);
+ assert.ok(glass.includes('blur('),'Auth panel must retain the Arctic glass treatment; computed '+glass);
+ await page.locator('.auth-card').evaluate(el=>{if(!getComputedStyle(el).backgroundColor.startsWith('rgba('))throw Error('Auth panel must remain translucent');});
  await page.screenshot({path:path.join(root,'.preview-test/auth-arctic-desktop.png'),fullPage:true});
  await page.setViewportSize({width:390,height:844});
  await page.goto(origin+'/auth');
@@ -303,6 +304,7 @@ try {
  await page.setViewportSize({width:1280,height:900});
  await page.goto(origin+'/auth/reset-password');
  await page.getByRole('heading',{name:'Password recovery',exact:true}).waitFor();
+ assert.ok((await page.locator('.auth-card').evaluate(el=>getComputedStyle(el).backdropFilter)).includes('blur('),'Recovery panel must retain Arctic glass');
  await page.waitForFunction(()=>[...document.querySelectorAll('.auth-brand__mark img,.auth-environment__image')].every(img=>img.complete&&img.naturalWidth>0));
  assert.ok(await page.locator('.auth-environment__image').evaluate(img=>img.naturalWidth>0));
  await page.screenshot({path:path.join(root,'.preview-test/auth-recovery-arctic-desktop.png'),fullPage:true});
