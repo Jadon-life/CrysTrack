@@ -20,7 +20,10 @@ export async function POST(request: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const body = await request.json();
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return NextResponse.json({ error: 'Invalid money entry' }, { status: 400 });
+  }
   const amount = Number(body.amount);
   const requested = String(body.flowKind || body.type || '');
   const flowKind = requested === 'transfer' ? 'transfer' : requested;
@@ -32,13 +35,36 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Amount must be greater than zero' }, { status: 400 });
   }
 
+  // Optional receipt ID for every flow kind. Replays return the real
+  // persisted entry; clients cannot pass shard values or create a second
+  // entry (or a second target adjustment) for the same submission. This
+  // is what makes offline outbox replay safe for money.
+  const parsedRequest = body.requestId == null ? null : z.string().uuid().safeParse(body.requestId);
+  if (parsedRequest && !parsedRequest.success) return NextResponse.json({ error: 'Invalid entry submission ID' }, { status: 400 });
+  const expenseId = parsedRequest?.success ? parsedRequest.data : null;
+  const targetId: string | null = body.targetId || null;
+  const category = body.category || (flowKind === 'saving' || flowKind === 'savings_release' ? 'Savings' : null);
+  const replay = async () => {
+    const { data: existing, error: readError } = await supabase.from('money_entries').select('*').eq('id', expenseId!).eq('user_id', user.id).maybeSingle();
+    if (readError) return NextResponse.json({ error: 'Could not verify this entry submission' }, { status: 503 });
+    if (!existing) return null;
+    // Decimal text comparison only: no rounding or financial arithmetic is added.
+    const decimalKey = (value: unknown) => String(value).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+    const same = existing.type === storageTypeFor(flowKind) && (existing.flow_kind || existing.type) === flowKind &&
+      decimalKey(existing.amount) === decimalKey(amount) && existing.source === (body.source || null) &&
+      existing.category === category && existing.note === (body.note || null) && existing.target_id === targetId &&
+      (!body.date || new Date(existing.date).getTime() === new Date(body.date).getTime());
+    return same ? NextResponse.json(existing) : NextResponse.json({ error: 'This entry submission changed. Start a new entry.' }, { status: 409 });
+  };
+  if (expenseId) { const existing = await replay(); if (existing) return existing; }
+
   if (flowKind === 'savings_release') {
     const { data: savingsEntries, error: savingsError } = await supabase
       .from('money_entries')
       .select('amount, type, flow_kind')
       .eq('user_id', user.id);
 
-    if (savingsError) return NextResponse.json({ error: savingsError.message }, { status: 500 });
+    if (savingsError) return NextResponse.json({ error: 'Could not verify your savings balance' }, { status: 503 });
 
     const savedBalance = (savingsEntries || []).reduce((sum: number, item: any) => {
       const kind = String(item.flow_kind || item.type || '');
@@ -52,28 +78,6 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Release amount exceeds your recorded savings balance' }, { status: 400 });
     }
   }
-
-  // Optional receipt ID for every flow kind. Replays return the real
-  // persisted entry; clients cannot pass shard values or create a second
-  // entry (or a second target adjustment) for the same submission. This
-  // is what makes offline outbox replay safe for money.
-  const parsedRequest = body.requestId == null ? null : z.string().uuid().safeParse(body.requestId);
-  if (parsedRequest && !parsedRequest.success) return NextResponse.json({ error: 'Invalid entry submission ID' }, { status: 400 });
-  const expenseId = parsedRequest?.success ? parsedRequest.data : null;
-  const targetId: string | null = body.targetId || null;
-  const replay = async () => {
-    const { data: existing, error: readError } = await supabase.from('money_entries').select('*').eq('id', expenseId!).eq('user_id', user.id).maybeSingle();
-    if (readError) return NextResponse.json({ error: 'Could not verify this entry submission' }, { status: 503 });
-    if (!existing) return null;
-    // Decimal text comparison only: no rounding or financial arithmetic is added.
-    const decimalKey = (value: unknown) => String(value).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
-    const same = existing.type === storageTypeFor(flowKind) && (existing.flow_kind || existing.type) === flowKind &&
-      decimalKey(existing.amount) === decimalKey(amount) && existing.source === (body.source || null) &&
-      existing.category === (body.category || null) && existing.note === (body.note || null) && existing.target_id === targetId &&
-      (!body.date || new Date(existing.date).getTime() === new Date(body.date).getTime());
-    return same ? NextResponse.json(existing) : NextResponse.json({ error: 'This entry submission changed. Start a new entry.' }, { status: 409 });
-  };
-  if (expenseId) { const existing = await replay(); if (existing) return existing; }
 
   if (targetId) {
     const { data: target } = await supabase
@@ -100,7 +104,7 @@ export async function POST(request: Request) {
       amount,
       date: body.date || new Date().toISOString(),
       source: body.source || null,
-      category: body.category || (flowKind === 'saving' || flowKind === 'savings_release' ? 'Savings' : null),
+      category,
       note: body.note || null,
       target_id: targetId,
     })
@@ -111,7 +115,7 @@ export async function POST(request: Request) {
     const existing = await replay();
     return existing || NextResponse.json({ error: 'Entry submission is unavailable' }, { status: 409 });
   }
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: 'Could not save the money entry' }, { status: 503 });
 
   if (targetId && (flowKind === 'saving' || flowKind === 'savings_release')) {
     const delta = flowKind === 'saving' ? amount : -amount;
