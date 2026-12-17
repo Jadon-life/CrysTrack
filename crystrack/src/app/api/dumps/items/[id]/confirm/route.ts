@@ -476,8 +476,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   // Automatic shadow scoring: the user's final filing is ground truth.
   // Both live and shadow proposals are scored, the running per-user score
-  // updates, and the winner decision runs immediately (auto-promote /
-  // auto-discard per src/lib/dump-shadow.ts). Best-effort: shadow storage
+  // updates, and clearly underperforming candidates can be discarded.
+  // Promotion requires an independently validated version. Shadow storage
   // problems never fail a confirm the user already completed.
   let modelDecision: { action: string; reason: string; live: string } | null = null;
   const shadow = item.extracted?.shadow;
