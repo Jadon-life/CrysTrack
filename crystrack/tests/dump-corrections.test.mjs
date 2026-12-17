@@ -151,7 +151,7 @@ test('pidgin expected/ca/note families', () => {
 test('wiring: API feeds corrections in, confirm records full correction, cards editable', () => {
   const post = fs.readFileSync('src/app/api/dumps/route.ts', 'utf8');
   assert.ok(post.includes("from('dump_corrections')"));
-  assert.ok(post.includes('sortDump(text, now, corrections, { model: liveWeights })'));
+  assert.ok(post.includes('sortDump(text, now, corrections, { model: liveWeights, timezone })'));
   const confirm = fs.readFileSync('src/app/api/dumps/items/[id]/confirm/route.ts', 'utf8');
   assert.ok(confirm.includes('proposedSnapshot'));
   assert.ok(confirm.includes('changedFields'));
