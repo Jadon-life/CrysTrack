@@ -717,7 +717,10 @@ export function classifySegment(segment: string, now: Date = new Date(), correct
     && (HABIT_INTENT.test(segment) || HABIT_VERB_DAILY.test(segment))
     && !/\b(buy|pay|spend|send|call|submit|download|finish|assignment|homework|test|exam)\b/i.test(segment);
   // An intention to save is not money already set aside.
-  const plannedSaving = SAVINGS.test(segment) && /\b(?:save up|(?:want|need|plan|aim|hope) to save|will save|must save|going to save|goal(?: is to)? save|target(?: is to)? save)\b/i.test(segment);
+  const plannedSaving = SAVINGS.test(segment) && (
+    /^(?:please\s+)?save\b/i.test(segment) ||
+    /\b(?:save up|(?:want|need|plan|aim|hope) to save|will save|must save|going to save|goal(?: is to)? save|target(?: is to)? save)\b/i.test(segment)
+  );
   // Explicit future errands must not become completed expenses merely
   // because they mention food, a price or the verb "pay".
   const plannedErrand = !PAST_SPEND.test(segment) && !INCOME.test(segment)

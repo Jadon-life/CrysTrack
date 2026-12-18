@@ -254,6 +254,11 @@ try {
   const expectedLedger = await a.client.from('money_entries').select('amount').eq('expected_flow_id', estimate.id);
   assert.equal(expectedLedger.error, null);
   assert.deepEqual(expectedLedger.data.map(row => Number(row.amount)), [1.05]);
+  const [savingPlan] = (await dump(a, 'Save 5k for rent')).items;
+  assert.equal(savingPlan.proposed_type, 'goal');
+  assert.notEqual(savingPlan.extracted.category, 'savings');
+  assert.equal((await file(a, savingPlan.id, { action: 'confirm' })).item.created_record_type, 'goal');
+  assert.deepEqual((await a.client.from('money_entries').select('id').eq('id', savingPlan.id)).data, []);
 
   // Seed a rejected capture, enroll protection through Settings, then
   // switch accounts in the same Chromium profile and recover as its owner.

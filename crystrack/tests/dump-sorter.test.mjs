@@ -278,6 +278,9 @@ test('plans to save or buy are not completed money movements', () => {
   const [plan] = sortDump('I want to save 50k next month', now);
   assert.equal(plan.type, 'goal');
   assert.notEqual(plan.category, 'savings');
+  const [imperative] = sortDump('Save 5k for rent', now);
+  assert.equal(imperative.type, 'goal');
+  assert.notEqual(imperative.category, 'savings');
   assert.equal(sortDump('saved 5k today', now)[0].category, 'savings');
   assert.equal(sortDump('I need to buy food for 2k tomorrow', now)[0].type, 'task');
   assert.equal(sortDump('bought food for 2k today', now)[0].type, 'expense');
