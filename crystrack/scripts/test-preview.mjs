@@ -215,8 +215,12 @@ try {
   await dismiss.click();
   await dialog.getByRole('button',{name:'Confirm all (2)',exact:true}).waitFor();
   assert.equal(remaining.length,2);
-  if(viewport.width>760) await page.keyboard.press('Escape');
-  else await dialog.getByRole('button',{name:'Cancel dump',exact:true}).click();
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({state:'hidden'});
+  assert.equal(remaining.length,2,'Escape must preserve the pending capture for later review');
+  await pending.click();
+  await dialog.getByRole('button',{name:'Confirm all (2)',exact:true}).waitFor();
+  await dialog.getByRole('button',{name:'Cancel dump',exact:true}).click();
   await dialog.waitFor({state:'hidden'});
   assert.equal(remaining.length,0);
   assert.equal(new Set(dismissedIds).size,3);

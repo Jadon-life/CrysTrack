@@ -96,6 +96,17 @@ try {
   assert.equal(localSql(`SELECT count(*),sum(amount) FROM public.money_entries WHERE user_id='${owner}'`), '3|27.89');
   assert.equal(localSql(`SELECT outstanding_amount FROM public.wealth_debts WHERE user_id='${owner}' AND id='${debt.id}'`), '20.24');
   assert.equal(localSql(`SELECT count(*) FROM public.money_entries WHERE user_id='${owner}' AND date='${capture.capturedAt}'`), '2');
+  const exports = '/api/account/export';
+  const wealthReview = { mode: 'review', categories: ['wealth'] };
+  const oldExport = await accept(await post(recovery, exports, wealthReview), 200);
+  assert.equal(oldExport.counts.money_entries.rows, 3);
+  const newExport = await accept(await post(candidate, exports, {
+    mode: 'download', categories: ['wealth', 'dump'], confirm: 'EXPORT_PRIVATE_INFORMATION',
+  }), 200);
+  assert.equal(newExport.manifest.owner, owner);
+  assert.equal(newExport.data.dump_legacy_reviews[0].title, 'Legacy guess');
+  assert.equal(newExport.data.money_entries.length, 3);
+  assert.equal(newExport.data.wealth_commitment_receipts.length, 2);
   const directWrite = await client.from('money_entries').insert({
     id: randomUUID(), user_id: owner, type: 'saving', flow_kind: 'saving', amount: 1, date: capture.capturedAt,
   });
