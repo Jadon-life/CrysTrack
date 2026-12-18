@@ -1,5 +1,6 @@
 /** Signed-in synthetic regression against a guarded normal build and local Supabase. */
 import assert from 'node:assert/strict';
+import { waitForBrowserCondition } from './wait-for-browser-condition.mjs';
 import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { chromium } from 'playwright';
@@ -152,7 +153,7 @@ try {
   await a.page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
   await a.page.reload();
   await a.page.getByRole('heading', { name: 'Life overview', exact: true }).waitFor();
-  await a.page.waitForFunction(async () => Boolean(await caches.match('/')));
+  await waitForBrowserCondition(a.page, async () => Boolean(await caches.match('/')), 'Signed-in Today was never cached');
   await a.page.context().setOffline(true);
   await a.page.reload();
   await a.page.getByRole('heading', { name: 'Life overview', exact: true }).waitFor();
@@ -175,11 +176,11 @@ try {
   await mark.click();
   await a.page.getByRole('status').filter({ hasText: 'Waiting to sync' }).waitFor();
   await a.page.context().setOffline(false);
-  await a.page.waitForFunction(async ({ day, timetable }) => {
+  await waitForBrowserCondition(a.page, async ({ day, timetable }) => {
     const response = await fetch('/api/attendance?day=' + day);
     if (!response.ok) return false;
     return (await response.json()).records.some(row => row.timetable_id === timetable && row.attended);
-  }, { day, timetable });
+  }, 'Attendance never reached the owner’s account', { day, timetable });
   assert.deepEqual((await get(b, '/api/attendance?day=' + day)).records, []);
   await a.page.goto(new URL('/history', origin).href);
   await a.page.getByRole('button', { name: 'Study', exact: true }).click();

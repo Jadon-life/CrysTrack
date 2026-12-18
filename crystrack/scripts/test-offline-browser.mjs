@@ -1,5 +1,6 @@
 /** Loopback-only browser checks for the active shell and legacy vault storage. */
 import assert from 'node:assert/strict';
+import { waitForBrowserCondition } from './wait-for-browser-condition.mjs';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
@@ -82,7 +83,7 @@ try {
   await page.reload();
   await page.getByRole('heading', { name: 'Previously opened page' }).waitFor();
   assert.equal(await page.evaluate(async () => (await fetch('/api/private')).status), 200);
-  await page.waitForFunction(async () => Boolean(await caches.match('/cached-page')));
+  await waitForBrowserCondition(page, async () => Boolean(await caches.match('/cached-page')), 'Navigation shell was never cached');
   await page.goto(origin + '/cached-page?intent=synthetic');
   await page.getByRole('heading', { name: 'Query action' }).waitFor();
   await page.goto(origin + '/redirect-to-auth');
@@ -105,7 +106,7 @@ try {
   }), ['/cached-page', '/offline.html']);
   phase = 'clear app shell while disconnected';
   await page.evaluate(() => navigator.serviceWorker.controller.postMessage({ type: 'crystrack-clear-shell' }));
-  await page.waitForFunction(async () => !(await caches.match('/cached-page')));
+  await waitForBrowserCondition(page, async () => !(await caches.match('/cached-page')), 'Navigation shell was never cleared');
   await page.goto(origin + '/cached-page');
   await page.getByRole('link', { name: 'Try again' }).waitFor();
   phase = 'evict all caches and use built-in recovery';
@@ -189,7 +190,7 @@ try {
   const date = '2026-11-12T22:30:00.000Z';
   assert.equal(await page.evaluate(async ({ requestId, date }) => window.offlineTest.queueMutation('POST', '/api/finance/entries',
     { requestId, date, amount: '1.001', flowKind: 'expense' }), { requestId, date }), true);
-  await page.waitForFunction(async () => (await window.offlineTest.outboxStatus()).failed === 1);
+  await waitForBrowserCondition(page, async () => (await window.offlineTest.outboxStatus()).failed === 1, 'Initial rejection never persisted');
   phase = 'seal existing active reads and rejected captures';
   const passphrase = 'synthetic durable outbox passphrase';
   await page.evaluate(async pass => {
@@ -275,10 +276,10 @@ try {
   await reopened.evaluate(item => window.offlineTest.resolveFailedCapture(item, 'retry', '1.01'), entry);
   await sent;
   await tab.waitForFunction(() => window.sawOutboxSignal);
-  await reopened.waitForFunction(async () => {
+  await waitForBrowserCondition(reopened, async () => {
     const status = await window.offlineTest.outboxStatus();
     return status.pending === 0 && status.failed === 0;
-  });
+  }, 'Corrected capture never left the outbox');
   assert.ok(financeRequests.some(input => input.amount === '1.001'));
   assert.ok(financeRequests.some(input => input.amount === '1.01'));
   assert.ok(financeRequests.every(input => input.requestId === requestId && input.date === date));
@@ -303,7 +304,7 @@ try {
     await workspace.evaluate(pass => window.offlineTest.unlockOfflineProtection(pass), passphrase);
     assert.equal(await workspace.evaluate(({ requestId, date }) => window.offlineTest.queueMutation('POST', '/api/finance/entries',
       { requestId, date, amount: '1.001', flowKind: 'expense' }), { requestId, date }), true);
-    await workspace.waitForFunction(async () => (await window.offlineTest.outboxStatus()).failed === 1);
+    await waitForBrowserCondition(workspace, async () => (await window.offlineTest.outboxStatus()).failed === 1, 'Rejection never persisted before browser shutdown');
     await persistent.close();
     persistent = await launchProfile();
     workspace = persistent.pages()[0];
