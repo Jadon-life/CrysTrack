@@ -171,12 +171,10 @@ test('neutral transfer, savings release, debts and confirmed expected receipts r
     ['transfer', '200.00'],
   ])
     add(u, n, '2026-10-02', k);
-  owner(
-    u,
+  localSql(
     `INSERT INTO wealth_debts(user_id,kind,counterparty,original_amount,outstanding_amount,due_date) VALUES('${u}','liability','Synthetic lender',20,7.25,'2026-10-31T22:59Z'),('${u}','receivable','Synthetic friend',8,3,NULL)`,
   );
-  owner(
-    u,
+  localSql(
     `INSERT INTO wealth_expected_flows(user_id,direction,title,amount_min,amount_max,frequency,last_confirmed_at) VALUES('${u}','income','Synthetic confirmed',50,60,'monthly','2026-09-30T23:30Z'),('${u}','expense','Synthetic expected',1.25,2.25,'monthly',NULL)`,
   );
   const before = snapshot(u),

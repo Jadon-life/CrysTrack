@@ -323,7 +323,8 @@ async function writeDeviceRecord(storeName: OfflineStore, owner: string, id: str
   const encoded = record && protection && key ? await encodeRecord(key, storeName, record) : record;
   const database = await db();
   await new Promise<void>((resolve, reject) => {
-    const transaction = database.transaction(storeName === 'reads' ? ['reads'] : ['reads', 'outbox'], 'readwrite');
+    const transaction = database.transaction(storeName === 'reads' ? ['reads'] : ['reads', 'outbox'], 'readwrite',
+      { durability: storeName === 'outbox' ? 'strict' : 'default' });
     const store = transaction.objectStore(storeName);
     const check = transaction.objectStore('reads').get(offlineProtectionKey(owner));
     let written = false;
@@ -381,7 +382,7 @@ export async function unlockOfflineProtection(passphrase: string) {
     // The verifier and every encrypted replacement commit together. If
     // another tab changed the snapshot, the original records stay intact.
     await new Promise<void>((resolve, reject) => {
-      const transaction = database.transaction(['outbox','reads'], 'readwrite');
+      const transaction = database.transaction(['outbox','reads'], 'readwrite', { durability: 'strict' });
       const outboxStore = transaction.objectStore('outbox');
       const readsStore = transaction.objectStore('reads');
       const observedOutbox = outboxStore.getAll();

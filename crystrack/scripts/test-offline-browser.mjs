@@ -316,11 +316,15 @@ try {
       legacy.onerror = () => resolve(legacy.error?.name);
       legacy.onsuccess = () => { legacy.result.close(); resolve('Unexpected legacy open'); };
     })), 'VersionError');
+    // Test the restored capture while disconnected, independently of replay.
+    originReachable = false;
     await workspace.evaluate(pass => window.offlineTest.unlockOfflineProtection(pass), passphrase);
     const captures = await workspace.evaluate(() => window.offlineTest.failedCaptures());
+    assert.equal(captures.length, 1, 'The rejected state must be durable before any retry after browser restart');
     assert.equal(captures[0].body.date, date);
     assert.equal(captures[0].body.requestId, requestId);
   } finally {
+    originReachable = true;
     await persistent?.close();
     rmSync(profile, { recursive: true, force: true });
   }

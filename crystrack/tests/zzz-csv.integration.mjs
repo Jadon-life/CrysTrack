@@ -325,8 +325,11 @@ test('CSV import never mutates savings, debt, expected flow, paid bills or exist
   const target = randomUUID();
   owner(u,
     `INSERT INTO finance_targets(id,user_id,title,target_amount) VALUES('${target}','${u}','Synthetic target',1000);
-     SELECT finance_entry_submit('${randomUUID()}','saving',10,NULL,NULL,NULL,NULL,'${target}');
-     INSERT INTO wealth_expected_flows(user_id,direction,title,amount_min) VALUES('${u}','income','Synthetic expected',100);
+     SELECT finance_entry_submit('${randomUUID()}','saving',10,NULL,NULL,NULL,NULL,'${target}');`,
+  );
+  // Restore historical fixture state without reopening client write privileges.
+  localSql(
+    `INSERT INTO wealth_expected_flows(user_id,direction,title,amount_min) VALUES('${u}','income','Synthetic expected',100);
      INSERT INTO wealth_debts(user_id,kind,counterparty,original_amount,outstanding_amount) VALUES('${u}','liability','Synthetic',100,80)`,
   );
   const snapshot = () =>
