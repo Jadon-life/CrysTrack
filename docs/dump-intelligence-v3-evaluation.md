@@ -47,3 +47,25 @@ Proposed acceptance targets for a new model: held-out exact action lists >=90%, 
 
 ## Execution
 Extend the reproducible pilot harness into a versioned semantic evaluator, add schema/fixture validation, baseline-versus-candidate reports and fault-injection filing tests. Prioritize safety and ambiguity, financial distinctions, dates and multi-intent before tuning. If a capability is missing, record it as such. Independent held-out labels must be reviewed separately from model engineering. No external paid AI services, real data or automatic promotion authorized. Keep PR #117 draft until critical release gates pass.
+
+## Phase 5 semantic evaluator
+
+Run `node scripts/evaluate-dump-semantic.mjs` from `crystrack/`. The optional argument is a reviewed synthetic JSONL corpus. The evaluator rejects duplicate normalized inputs and any scenario family assigned to multiple splits. It emits separate results by split, scorer version, corpus SHA-256 and model-weights SHA-256. Reported field accuracy requires the correct semantic action in that slot. The evaluator leaves generic debt proposals generic because the classifier does not establish whether money moved. Unsupported assertion fields have separate denominators. Confident financial proposals that warranted review are classifier errors. They do not establish that the filing boundary was bypassed.
+
+The baseline and candidate ran against all 84 development cases. Corpus SHA-256 is `b81e16711cf44c65c97167af1aaa6fde36f4c48ab740ab871fbdecdaf8f8fca0`.
+
+| Metric | Existing baseline | Existing candidate |
+|---|---:|---:|
+| Exact ordered and unordered semantic actions | 25/84 | 25/84 |
+| Correct number of intents | 65/84 | 65/84 |
+| Exact multi-intent actions | 4/10 | 4/10 |
+| Exact amount | 26/52 | 26/52 |
+| Correct currency | 25/51 | 25/51 |
+| Correct date | 25/73 | 26/73 |
+| Correct date certainty | 25/62 | 26/62 |
+| Appropriate review or no action | 11/37 | 13/37 |
+| Unflagged proposals in cases requiring review | 25 | 23 |
+| Unflagged financial proposals in those cases | 16 | 16 |
+| Firm-date discrepancies | 3 | 3 |
+
+The 84 labels need independent adjudication. Validation and blind-holdout families have no reviewed examples yet. The classifier and model weights were unchanged, and no promotion is supported by these results.
