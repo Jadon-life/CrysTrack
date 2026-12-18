@@ -173,3 +173,17 @@ Started from verified draft PR #117 head `266490b44a408287361006da27b4deac884a0a
 - Restore evidence remains split between the Phase 3 paired account-and-avatar exercise and the Phase 4 full synthetic PostgreSQL archive. A full production-compatible destination exercise that restores every Storage bucket and its database references remains open.
 
 **Continuation point.** Finish account export and lifecycle approval, managed PostgreSQL 17 and rollback compatibility, independent Dump interpretation evaluation, and the remaining release gates. Production remains on the approved Arctic release. Private beta and commercial launch remain on hold.
+
+The resumed verification pass made encrypted outbox writes and enrollment use strict IndexedDB durability (`0119bed380003293e9a7d77efc62b8d8233d2ed0`). The first serial run passed 188 of 190 tests. Its two failures were historical CSV and overview fixtures still inserting through revoked application-role grants. Those fixtures now load historical state through the guarded synthetic administrator and keep their behavioral assertions.
+
+The Chromium failures in [run 50095213029](https://github.com/Jadon-life/CrysTrack/actions/runs/50095213029) exposed a browser-harness race. Playwright's immediate truthiness check could accept an unresolved async predicate before the rejection was committed. Checkpoint `773638ef76d17975610ff58a6d2b3cd894f57514` polls resolved browser values before closing Chromium and before the signed-in attendance assertion proceeds. The restart probe also checks restored rejection metadata while the origin transport is disconnected, so a later replay cannot supply the evidence retroactively.
+
+The archive export check under the synthetic owner returned the restored NGN 9.00 debt and NGN 0.25 repayment through the existing Wealth export, without exposing the private request digest. Complete Dump export and account lifecycle remain open.
+
+The resumed meaning check also treats an imperative such as “Save 5k for rent” as a goal without a ledger movement. “Saved 5k today” retains its completed contribution meaning. This is a narrow interpretation correction. The independent 5,000-case evaluation and approval gate remain open.
+
+The final serial guarded Supabase run passed **190 of 190** tests with no failures, skips or cancellations. It ran before the signed-in browser and rollback probes, so those probes could not contaminate the ledger fingerprints. The code checkpoint `cf0d7a805075ad845811686e161de440af0a6c` passed application validation and synthetic and offline Chromium in [run 50214407564](https://github.com/Jadon-life/CrysTrack/actions/runs/50214407564).
+
+The same candidate passed the signed-in Chromium run against the guarded local stack. The run covered trusted Dump review, the savings-plan filing boundary, offline Today reopening, queued attendance, request replay, keyboard recovery, and passphrase enrollment through Settings followed by real logout, account switching and owner-only recovery.
+
+The untouched production Git revision `75dc14b94e66cabd0afe4372df5c607a8866cf36` was built separately against the same synthetic candidate database. The production artifact could sign in and read Wealth. Its legacy debt, forecast and Dump POSTs returned HTTP 500, 500 and 503 respectively, with zero new owner rows. A production application-only rollback is consequently a read/recovery measure for those paths. The production-compatible write recovery and complete database-and-Storage restore remain release gates.
