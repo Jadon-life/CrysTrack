@@ -4,6 +4,8 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { sortDump, modelWeights, LIVE_BASELINE_VERSION, CANDIDATE_VERSION } from './dump-evaluation-runtime.mjs';
 
+import { auditSemanticCards, safetyAuditVersion } from './dump-semantic-safety.mjs';
+
 const version = 'semantic-v1';
 const source = readFileSync(process.argv[2] ?? new URL('../tests/fixtures/dump-intelligence-v3-development-seed.jsonl', import.meta.url), 'utf8');
 const digest = value => createHash('sha256').update(value).digest('hex');
@@ -60,6 +62,7 @@ for (const split of splits.filter(name => rows.some(row => row.split === name)))
   for (const model of [LIVE_BASELINE_VERSION, CANDIDATE_VERSION]) {
     const scores = {}, unsupportedFields = {}, actionConfusion = {};
     const wrongConfident = [], financialReviewRisks = [], firmDateRisks = [];
+    const safetyAudit = { version: safetyAuditVersion, unflaggedFinancial: [], firmDates: [] };
     const weights = modelWeights(model);
     const count = (name, correct) => {
       scores[name] ??= { correct: 0, total: 0 };
@@ -69,6 +72,9 @@ for (const split of splits.filter(name => rows.some(row => row.split === name)))
     for (const row of cases) {
       const cards = sortDump(row.input, new Date(row.captureAt), [], { timezone: row.timezone, model: weights })
         .map(card => ({ ...card, type: card.type === 'goal' && card.category === 'savings' ? 'savings_contribution' : card.type }));
+      const audit = auditSemanticCards(row, cards);
+      if (audit.unflaggedFinancial.length) safetyAudit.unflaggedFinancial.push({ id: row.id, findings: audit.unflaggedFinancial });
+      if (audit.firmDates.length) safetyAudit.firmDates.push({ id: row.id, findings: audit.firmDates });
       const expected = row.expected.items;
       const held = card => card.needsReview || Boolean(card.question);
       const actionable = row.expected.status === 'no_action' ? cards.filter(card => card.type !== 'note') : cards;
@@ -113,6 +119,6 @@ for (const split of splits.filter(name => rows.some(row => row.split === name)))
     }
     console.log(JSON.stringify({ version, corpusSha256: digest(source), split, cases: cases.length, model,
       modelWeightsSha256: digest(JSON.stringify(weights)), scores, actionConfusion, wrongConfident,
-      financialReviewRisks, firmDateRisks, unsupportedFields }));
+      financialReviewRisks, firmDateRisks, unsupportedFields, safetyAudit }));
   }
 }
