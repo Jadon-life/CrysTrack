@@ -86,7 +86,7 @@ test('confirm maps new types to existing wealth tables/RPCs idempotently', () =>
   assert.match(confirm, /submission = p_input/);
   assert.match(confirm, /receipt\.result \|\| jsonb_build_object\('replayed', true\)/);
   const dumps = fs.readFileSync('src/app/api/dumps/route.ts', 'utf8');
-  assert.match(dumps, /frequency: p\.frequency/);
+  assert.match(fs.readFileSync('src/lib/dump-proposal-row.ts', 'utf8'), /frequency: p\.frequency/);
   assert.match(dumps, /view.*history|history/);
 });
 

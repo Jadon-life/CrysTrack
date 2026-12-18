@@ -61,7 +61,7 @@ function bootstrap() {
     '0033_finance_entry_transaction.sql', '0034_dump_capture_transaction.sql',
     '0035_dump_filing_transaction.sql', '0036_guard_savings_writes.sql', '0037_dump_owner_and_lifecycle.sql',
     '0038_finance_owner_and_general_savings.sql', '0039_require_confirmed_dump_bill_schedule.sql',
-    '0040_wealth_commitment_transactions.sql', '0041_dump_confirmation_semantics.sql', '0042_trust_dump_proposals.sql'];
+    '0040_wealth_commitment_transactions.sql', '0041_dump_confirmation_semantics.sql', '0042_trust_dump_proposals.sql', '0043_legacy_dump_review.sql', '0044_dump_and_receipt_export.sql'];
   for (const name of names) {
     const sql = fs.readFileSync(path.join(folder, name), 'utf8');
     const hash = createHash('sha256').update(sql).digest('hex');
@@ -137,7 +137,7 @@ function main(args) {
     console.log('Reset and reseeded only the dedicated local Docker database.');
   } else if (action === 'test') {
     assertTarget();
-    const result = spawnSync(process.execPath, ['--test', '--test-concurrency=1', 'tests/local-supabase.integration.mjs', 'tests/class-attendance.integration.mjs', 'tests/daily-records.integration.mjs', 'tests/crystals.integration.mjs', 'tests/assignments.integration.mjs', 'tests/week-grid.integration.mjs', 'tests/offline-outcomes.integration.mjs', 'tests/budgets.integration.mjs', 'tests/zz-bills.integration.mjs', 'tests/zzz-csv.integration.mjs', 'tests/zzzz-overview.integration.mjs', 'tests/zzzz-wealth-week.integration.mjs', 'tests/zzzzz-ai-privacy.integration.mjs', 'tests/zzzzzz-account-export.integration.mjs', 'tests/finance-entry-transaction.integration.mjs', 'tests/dump-capture-transaction.integration.mjs', 'tests/dump-filing-transaction.integration.mjs', 'tests/wealth-commitment.integration.mjs'], { cwd: ROOT, env, stdio: 'inherit' });
+    const result = spawnSync(process.execPath, ['--test', '--test-concurrency=1', 'tests/local-supabase.integration.mjs', 'tests/class-attendance.integration.mjs', 'tests/daily-records.integration.mjs', 'tests/crystals.integration.mjs', 'tests/assignments.integration.mjs', 'tests/week-grid.integration.mjs', 'tests/offline-outcomes.integration.mjs', 'tests/budgets.integration.mjs', 'tests/zz-bills.integration.mjs', 'tests/zzz-csv.integration.mjs', 'tests/zzzz-overview.integration.mjs', 'tests/zzzz-wealth-week.integration.mjs', 'tests/zzzzz-ai-privacy.integration.mjs', 'tests/zzzzzz-account-export.integration.mjs', 'tests/finance-entry-transaction.integration.mjs', 'tests/dump-capture-transaction.integration.mjs', 'tests/dump-filing-transaction.integration.mjs', 'tests/dump-legacy-review.integration.mjs', 'tests/wealth-commitment.integration.mjs'], { cwd: ROOT, env, stdio: 'inherit' });
     if (result.status !== 0) process.exitCode = 1;
   } else if (action === 'dev') {
     const values = readLocalKeys();

@@ -1,16 +1,19 @@
 import { z } from 'zod';
-import catalog from './catalog.json';
-import columnTypes from './column-types.json';
+import baseCatalog from './catalog.json';
+import baseColumnTypes from './column-types.json';
+import phase5 from './dump-and-receipts.json';
+const catalog = [...baseCatalog, ...phase5.catalog];
+const columnTypes = { ...baseColumnTypes, ...phase5.columnTypes };
 export const EXPORT_VERSION = 'crystrack-account/v1' as const;
 export const MAX_EXPORT_BYTES = 12 * 1024 * 1024;
-export const categorySchema = z.enum(['tasks', 'assignments', 'goals', 'wealth', 'settings', 'history', 'ai']);
+export const categorySchema = z.enum(['tasks', 'assignments', 'goals', 'wealth', 'settings', 'history', 'ai', 'dump']);
 export type ExportCategory = z.infer<typeof categorySchema>;
 export const categoryLabels: Record<ExportCategory,string> = {
   tasks:'Tasks, daily notes & verified history', assignments:'Assignments', goals:'Goals & check-ins',
   wealth:'Wealth & financial provenance', settings:'Profile, preferences & reminder metadata',
-  history:'Activity & Crystal receipts', ai:'Current-consent AI conversations',
+  history:'Activity & Crystal receipts', ai:'Current-consent AI conversations', dump:'Dump captures, reviews & filing history',
 };
-const categories = z.array(categorySchema).min(1).max(7).refine(v=>new Set(v).size===v.length);
+const categories = z.array(categorySchema).min(1).max(8).refine(v=>new Set(v).size===v.length);
 export const exportRequestSchema = z.discriminatedUnion('mode',[
   z.object({mode:z.literal('review'),categories}).strict(),
   z.object({mode:z.literal('download'),categories,confirm:z.literal('EXPORT_PRIVATE_INFORMATION')}).strict(),
@@ -18,11 +21,12 @@ export const exportRequestSchema = z.discriminatedUnion('mode',[
 export const exclusions = [
   'Not a complete account backup; no automatic restore is provided.',
   'Auth identities, credentials, tokens, password hashes, push subscriptions and Telegram connections/keys are excluded.',
-  'Device storage, unsynchronized offline intents, caches, device opt-in and internal mutation/receipt/lease metadata are excluded.',
+  'Device storage, unsynchronized offline intents, caches, device opt-in, replay fingerprints, leases and internal receipt payloads are excluded.',
   'Avatar assets/URLs, opaque config/activity/notification payloads/errors and original bank files/CSV reviewed-row payloads are excluded.',
   'Activity/reminder polymorphic entity_id links are excluded: target ownership cannot always be proved after deletion. Owner-held event IDs, types and times remain included.',
   'AI-generated insights and embedded analyses, provider/system prompts and raw external requests are excluded.',
   'AI conversations/messages are limited to trusted stored provenance at the current enabled consent revision; revoked/deleted/unproven/older-revision messages are excluded.',
+  'Dump scoring state, private receipt payloads and unverified historical destination IDs are excluded.',
   'Legacy child records without a provable owner-parent are excluded. Deleted records cannot be reconstructed.',
   'Open and incomplete daily records are not verified closed-day history. No new day recovery, closure or reward calculation is performed.',
 ];
@@ -64,6 +68,12 @@ export function validateSnapshot(raw:unknown,owner:string,selected:ExportCategor
       for(const field of d.decimals){const v=row[field];if(v!==null&&(typeof v!=='string'||! /^-?\d+(?:\.\d+)?$/.test(v)))throw Error('EXPORT_DECIMAL');}
       const id=JSON.stringify(d.order.map(k=>row[k]));if(ids.has(id))throw Error('EXPORT_DUPLICATE');ids.add(id);
     }
+  }
+  if(!countsOnly&&selected.includes('dump')){
+    const dumps=new Set(s.data.dumps.map(row=>row.id)),items=new Set(s.data.dump_items.map(row=>row.id));
+    if(s.data.dump_items.some(row=>!dumps.has(row.dump_id))
+      || s.data.dump_corrections.some(row=>!items.has(row.dump_item_id))
+      || [...s.data.dump_legacy_reviews,...s.data.dump_filing_receipts].some(row=>!items.has(row.item_id)))throw Error('EXPORT_DUMP_RELATION');
   }
   if(!countsOnly&&selected.includes('ai')){
     const conversations=new Set(s.data.ai_conversations.map(r=>r.id));

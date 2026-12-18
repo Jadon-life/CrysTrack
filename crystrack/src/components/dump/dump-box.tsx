@@ -30,6 +30,8 @@ import { fetcher, isQueued, post } from '@/lib/api';
 // untouched everywhere else in the app. Simple front, heavy backend.
 type Item = {
   id: string;
+  needsReclassification?: boolean;
+  legacy_review_version?: string | null;
   raw_segment: string;
   proposed_type: string;
   title: string;
@@ -313,6 +315,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
       }
       const data = await post(`/api/dumps/items/${item.id}/confirm`, {
         action,
+        ...(item.legacy_review_version ? { reviewVersion: item.legacy_review_version } : {}),
         ...(correctedType
           && (correctedType !== item.proposed_type || item.extracted?.question)
           ? { correctedType }
@@ -351,6 +354,28 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
     }
   }
 
+  async function reclassify(item: Item) {
+    if (actionLock.current) return;
+    actionLock.current = true;
+    setActingId(item.id);
+    setReviewMessage(null);
+    try {
+      const data = await post(`/api/dumps/items/${item.id}/reclassify`, {});
+      if (!data?.item) throw new Error('The original card was kept. Try checking it again.');
+      setItems(previous => previous.map(existing => existing.id === item.id ? data.item : existing));
+      setEdits(previous => Object.fromEntries(Object.entries(previous).filter(([id]) => id !== item.id)));
+      setFieldEdits(previous => Object.fromEntries(Object.entries(previous).filter(([id]) => id !== item.id)));
+      setCounterparties(previous => Object.fromEntries(Object.entries(previous).filter(([id]) => id !== item.id)));
+      setHistory(null);
+      setReviewMessage('Reading refreshed. Review this card and confirm it individually.');
+    } catch (error) {
+      setReviewMessage(error instanceof Error ? error.message : 'Could not refresh the original reading.');
+    } finally {
+      actionLock.current = false;
+      setActingId(null);
+    }
+  }
+
   async function actOne(item: Item, action: 'confirm' | 'dismiss') {
     if (actionLock.current) return;
     actionLock.current = true;
@@ -372,6 +397,10 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
 
   async function confirmAll() {
     if (actionLock.current || reviewItems.length === 0) return;
+    if (reviewItems.some(item => item.needsReclassification || item.legacy_review_version)) {
+      setReviewMessage('Confirm older captures individually after checking each new reading.');
+      return;
+    }
     const unanswered = reviewItems.find((item) => item.extracted?.question && !edits[item.id]);
     if (unanswered) {
       setReviewMessage(unanswered.extracted?.question ?? 'Choose a type for the highlighted card first.');
@@ -540,7 +569,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
         </div>
       )}
 
-      <Dialog.Root open={sheetOpen && reviewItems.length > 0} onOpenChange={open => { if (!open) void cancelReview(); }}>
+      <Dialog.Root open={sheetOpen && reviewItems.length > 0} onOpenChange={open => { if (!open && !actionLock.current) setSheetOpen(false); }}>
         <Dialog.Portal>
           <Dialog.Overlay className="dump-review-overlay" />
           <Dialog.Content className="dump-review-dialog"
@@ -750,7 +779,12 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                         </option>
                       ))}
                     </select>
-                    <button
+                    {item.needsReclassification ? <button type="button"
+                      onClick={() => void reclassify(item)} disabled={confirmingAll || actingId !== null}
+                      aria-label={`Check original reading for ${item.title}`}
+                      className="inline-flex min-h-10 items-center rounded-lg bg-white/5 px-3 text-xs font-semibold text-white">
+                      Check original reading
+                    </button> : <button
                       type="button"
                       onClick={() => void actOne(item, 'confirm')}
                       disabled={Boolean(item.extracted?.question && !edits[item.id]) || confirmingAll || actingId !== null}
@@ -758,7 +792,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                       className="inline-flex min-h-10 items-center gap-1 rounded-lg bg-[#1E7EA0]/20 px-3 text-xs font-semibold text-[#E6F8FF] disabled:opacity-40"
                     >
                       <Check className="h-3.5 w-3.5" aria-hidden="true" /> Confirm
-                    </button>
+                    </button>}
                     <button
                       type="button"
                       onClick={() => void actOne(item, 'dismiss')}

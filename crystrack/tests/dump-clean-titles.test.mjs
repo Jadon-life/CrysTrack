@@ -135,7 +135,8 @@ test('confirm filing preserves frequency where the schema supports it', () => {
   assert.match(confirm, /'Repeats ' \|\| frequency \|\| ' — from a dump\.'/);
   // Weekday travels from sorter to stored extracted metadata.
   const dumps = fs.readFileSync('src/app/api/dumps/route.ts', 'utf8');
-  assert.match(dumps, /frequency: p\.frequency, weekday: p\.weekday/);
+  assert.match(fs.readFileSync('src/lib/dump-proposal-row.ts', 'utf8'), /frequency: p\.frequency, weekday: p\.weekday/);
+  assert.match(dumps, /dumpProposalRow/);
   // Ownership scoping untouched (no security weakening).
   assert.match(confirm, /FROM public\.dump_items WHERE id = p_id AND user_id = owner_id FOR UPDATE/);
 });

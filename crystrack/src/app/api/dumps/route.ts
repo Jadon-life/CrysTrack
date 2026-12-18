@@ -3,6 +3,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { sortDump, resolveDumpTimezone, type DumpCorrection } from '@/lib/dump-sorter';
+import { dumpProposalRow } from '@/lib/dump-proposal-row';
 import { modelWeights, stateFromRow, stateToRow } from '@/lib/dump-shadow';
 
 // Dump brain v1. Requires migration 0026_dump_brain.sql to be applied through
@@ -43,7 +44,7 @@ export async function GET(request: Request) {
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const { data, error } = await supabase
     .from('dump_items')
-    .select('*')
+    .select('*, dumps(verified_proposals)')
     .eq('user_id', user.id)
     .in('status', ['proposed', 'needs_review'])
     .order('created_at', { ascending: false })
@@ -82,7 +83,9 @@ export async function GET(request: Request) {
     .from('dump_items').select('*').eq('user_id', user.id)
     .eq('status', 'confirmed').eq('created_record_type', 'dump_item_watchlist')
     .order('created_at', { ascending: false }).limit(50);
-  return NextResponse.json({ items: (data ?? []).map(stripShadow), watchlist: (watchlist ?? []).map(stripShadow) }, noStore);
+  return NextResponse.json({ items: (data ?? []).map(({ dumps, ...item }) => ({
+    ...stripShadow(item), needsReclassification: (Array.isArray(dumps) ? dumps[0] : dumps)?.verified_proposals === false && !item.legacy_review_version,
+  })), watchlist: (watchlist ?? []).map(stripShadow) }, noStore);
 }
 
 export async function POST(request: Request) {
@@ -107,6 +110,34 @@ export async function POST(request: Request) {
   const captureTime = capturedAt ? new Date(capturedAt) : receivedAt;
   if (!Number.isFinite(captureTime.getTime()) || captureTime.getTime() > receivedAt.getTime() + 300_000) {
     return NextResponse.json({ error: 'Check the capture time on your device.' }, { status: 400, ...noStore });
+  }
+  if (idempotencyKey) {
+    const { data: original, error } = await supabase.from('dumps').select('*')
+      .eq('user_id', user.id).eq('idempotency_key', idempotencyKey).eq('verified_proposals', false).maybeSingle();
+    if (error) return unavailable();
+    if (original) {
+      if (original.raw_text !== text || original.source !== source
+        || (original.captured_at && (!capturedAt || Date.parse(original.captured_at) !== captureTime.getTime()))
+        || (original.capture_timezone && original.capture_timezone !== parsed.data.timezone)) {
+        return NextResponse.json({ error: 'This capture changed. Open the original card in Dump.' }, { status: 409, ...noStore });
+      }
+      const { data: waiting, error: waitingError } = await supabase.from('dump_items').select('*')
+        .eq('user_id', user.id).eq('dump_id', original.id)
+        .in('status', ['proposed', 'needs_review']).order('position');
+      if (waitingError) return unavailable();
+      if (!waiting?.length) {
+        const { count, error: countError } = await supabase.from('dump_items').select('id', { count: 'exact', head: true })
+          .eq('user_id', user.id).eq('dump_id', original.id);
+        if (countError) return unavailable();
+        if (!count) return NextResponse.json({ error: 'The original capture was preserved, but its review cards are missing. Keep this capture for recovery.' }, { status: 409, ...noStore });
+      }
+      return NextResponse.json({
+        dump: original, replayed: true,
+        items: (waiting ?? []).map(item => ({
+          ...stripShadow(item), needsReclassification: !item.legacy_review_version,
+        })),
+      }, noStore);
+    }
   }
   let trustedWriter: ReturnType<typeof createAdminClient>;
   try {
@@ -163,38 +194,25 @@ export async function POST(request: Request) {
     : null;
   const rows = proposals.map((p, position) => {
     const sp = shadowProposals?.[position] ?? null;
+    const row = dumpProposalRow(p);
     return {
-    position,
-    raw_segment: p.raw,
-    proposed_type: p.type,
-    title: p.title,
-    amount: p.amount,
-    currency: p.currency,
-    course_code: p.courseCode,
-    event_date: p.date,
-    date_certainty: p.dateCertainty,
-    confidence: p.confidence,
-    reasons: p.reasons,
-    extracted: {
-      needsReview: p.needsReview, confidenceLabel: p.confidenceLabel, amountApproximate: p.amountApproximate,
-      category: p.category, frequency: p.frequency, weekday: p.weekday, counterparty: p.counterparty, debtKind: p.debtKind,
-      direction: p.direction, wealthCategory: p.wealthCategory, venue: p.venue, durationHours: p.durationHours,
-      question: p.question,
-      requiresLinkedDebt: /\b(?:repa(?:id|y(?:ment|ing)?)|pa(?:id|y)\b[^.!?\n]{0,45}\bback)\b/i.test(p.raw),
-      // Hidden shadow proposal: scored on confirm, stripped from responses.
-      shadow: sp ? {
-        liveVersion: shadowState.liveVersion, shadowVersion: shadowState.shadowVersion,
-        proposal: {
-          type: sp.type, title: sp.title, amount: sp.amount, currency: sp.currency,
-          courseCode: sp.courseCode, date: sp.date, dateCertainty: sp.dateCertainty,
-          confidence: sp.confidence, category: sp.category, frequency: sp.frequency,
-          weekday: sp.weekday, counterparty: sp.counterparty, debtKind: sp.debtKind,
-          direction: sp.direction, wealthCategory: sp.wealthCategory, venue: sp.venue,
-          durationHours: sp.durationHours,
-        },
-      } : null,
-    },
-    status: p.needsReview ? 'needs_review' : 'proposed',
+      ...row,
+      position,
+      extracted: {
+        ...row.extracted,
+        // Hidden shadow proposal: scored on confirm, stripped from responses.
+        shadow: sp ? {
+          liveVersion: shadowState.liveVersion, shadowVersion: shadowState.shadowVersion,
+          proposal: {
+            type: sp.type, title: sp.title, amount: sp.amount, currency: sp.currency,
+            courseCode: sp.courseCode, date: sp.date, dateCertainty: sp.dateCertainty,
+            confidence: sp.confidence, category: sp.category, frequency: sp.frequency,
+            weekday: sp.weekday, counterparty: sp.counterparty, debtKind: sp.debtKind,
+            direction: sp.direction, wealthCategory: sp.wealthCategory, venue: sp.venue,
+            durationHours: sp.durationHours,
+          },
+        } : null,
+      },
     };
   });
   const { data, error } = await trustedWriter.rpc('dump_capture_classified', {

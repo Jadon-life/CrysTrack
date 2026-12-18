@@ -36,6 +36,7 @@ const schema = z
     budgetMonth: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(),
     wealthCategory: z.string().trim().min(1).max(80).optional(),
     venue: z.string().trim().min(1).max(120).optional(),
+    reviewVersion: z.string().uuid().optional(),
   })
   .strict();
 

@@ -21,7 +21,7 @@ test('current review cancels only displayed items and waits for acknowledgement'
  assert.ok(ui.includes('await discard(reviewItems.map(item => item.id))'));
  assert.ok(ui.includes("data?.cancelled !== true"));
  assert.ok(ui.includes('removedIds.current.add(id)'));
- assert.ok(ui.includes('if (!open) void cancelReview()'));
+ assert.ok(ui.includes('if (!open && !actionLock.current) setSheetOpen(false)'));
  assert.ok(!ui.includes('Closing keeps unconfirmed items waiting'));
  const confirm=fs.readFileSync('src/db/migrations/0041_dump_confirmation_semantics.sql','utf8');
  assert.ok(confirm.includes('This item was cancelled and cannot be filed.'));
