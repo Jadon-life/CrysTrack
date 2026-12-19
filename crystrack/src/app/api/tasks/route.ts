@@ -48,14 +48,14 @@ function normaliseReminderConfig(value: any) {
     ? Array.from(new Set(value.channels.filter((channel: unknown) => channel === 'push' || channel === 'telegram')))
     : ['push'];
   return {
-    enabled: value?.enabled !== false,
+    enabled: value?.enabled === true,
     channels: channels.length ? channels : ['push'],
     beforeMinutes: Math.min(180, Math.max(0, Number(value?.beforeMinutes ?? 15) || 0)),
-    atPreferredTime: value?.atPreferredTime !== false,
+    atPreferredTime: false,
     followUpMinutes: Array.isArray(value?.followUpMinutes)
       ? value.followUpMinutes.map(Number).filter((minutes: number) => Number.isFinite(minutes) && minutes > 0 && minutes <= 720).slice(0, 4)
-      : [120],
-    endOfDayReminder: value?.endOfDayReminder !== false,
+      : [],
+    endOfDayReminder: false,
   };
 }
 

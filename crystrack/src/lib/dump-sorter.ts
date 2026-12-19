@@ -1,4 +1,4 @@
-// Dump brain: rules-first sorter. Pure functions, no network, no AI.
+// Dump brain: rules-first sorter with a local Naive Bayes fallback. No network.
 // Locale: Nigerian English/pidgin money shorthand is the default pack
 // (user correction, 2026-12-12: "4h" = 4 hours, always duration;
 // "4 hundred" / "four hundred" = ₦400 in money context; bare numbers after
@@ -91,7 +91,7 @@ const EXPENSE_WORDS = /\b(spent|spend|paid|pay|bought|buying|cost me|transport|r
 const PAST_SPEND = /\b(spent|paid|bought|printed|photocopied|took|entered|used)\b/i;
 const ASSIGNMENT = /\b(assignment|homework|test|exam|quiz|practical|deadline|due|ca test|project defence|presentation|submit (?:the |my )?(?:assignment|homework|project|report))\b/i;
 const GOAL = /\b(goal|aim to|target|save up|i want to (?:reach|achieve|get)|by (?:december|january|next (?:month|semester|year)) i)\b/i;
-const TASK = /\b(save|download|upload|read|study|revise|practice|call|remind|finish|write|prepare|attend|go to|buy|fix|send|check|learn|submit|apply|i (?:want|need|have) to|must)\b/i;
+const TASK = /\b(save|download|upload|read|study|revise|practice|call|email|print|remind|finish|write|prepare|attend|go to|buy|fix|send|check|learn|submit|apply|i (?:want|need|have) to|must)\b/i;
 // Savings is money kept aside toward a target: goal + category savings.
 // Never expense (still his money), never income (would double-count).
 const SAVINGS = /\b(put aside|kept aside|set aside|invested|deposited|contributed|ajo|esusu|thrift|savings)\b|\b(saved|save|putting)\b[^.]*?(?:\d|hundred|aside|away|up for|towards?|for)/i;
@@ -155,6 +155,26 @@ function financialContext(segment: string, hasAmount: boolean, futureDate: boole
 // ("4h" = 4 hours, never money); only the hundred word means money.
 const MONEY_CONTEXT = /\b(spent|spend|paid|pay|bought|cost|fare|cab|taxi|keke|okada|bus|uber|bolt|transport|printed|printing|photocopy|recharge|airtime|data|food|lunch|sent|received|allowance|salary|saved|borrowed|lent|repaid|refunded|withdrew|ajo|esusu|about|around|roughly|for|bill|budget|owe|owes|expecting|expected|limit|cap|rent|subscription|fees|handout|manual|money)\b/i;
 
+// Correct a small set of familiar action typos only where the action belongs.
+// Names, entities and the original capture never pass through a spellchecker.
+// "aid" is a valid word: accept the missing p only with a purchase amount and
+// a familiar purchase purpose, never in "financial aid" or "aid the students".
+function readObviousActionTypo(raw: string) {
+  const match = /^(\s*(?:i\s+)?(?:(?:just|already|never|not|did(?: not|n['’]t)|have(?: not|n['’]t)|had(?: not|n['’]t))\s+)?)(aid|padi|piad|paidd|spnet|sepnt|recieved|receieved|borowed)\b/i.exec(raw);
+  if (!match || NOTE_PREFIX.test(raw) || SPEECH.test(raw)) return { reading: raw, reason: null };
+  const typo = match[2].toLowerCase();
+  const tail = raw.slice(match[0].length);
+  // A name before a real verb ("Padi sent me ...") is not an action typo.
+  if (!/^\s+(?:(?:about|around|roughly)\s+)?(?:[₦$£€]\s*)?\d/.test(tail)) return { reading: raw, reason: null };
+  if (typo === 'aid' && !/^\s+(?:[₦$£€]\s*)?\d[\d,]*(?:\.\d+)?\s*(?:k|naira|dollars?|usd|ngn)?\s+(?:for|on)\s+(?:data|airtime|lunch|food|dinner|breakfast|transport|printing|groceries|fuel)\b/i.test(tail))
+    return { reading: raw, reason: null };
+  const replacements: Record<string, string> = { aid: 'paid', padi: 'paid', piad: 'paid', paidd: 'paid', spnet: 'spent', sepnt: 'spent', recieved: 'received', receieved: 'received', borowed: 'borrowed' };
+  const word = replacements[typo];
+  const reading = match[1] + word + tail;
+  if (!extractMoney(reading)) return { reading: raw, reason: null };
+  return { reading, reason: `Read "${match[2]}" as "${word}" from the context; your original words are kept.` };
+}
+
 const CATEGORIES: Array<[RegExp, string]> = [
   [/\b(saved|save|put aside|kept aside|set aside|invested|deposited|contributed|ajo|esusu|thrift|savings)\b/i, 'savings'],
   [/\b(cab|taxi|keke|okada|bus|uber|bolt|transport|fare|fuel)\b/i, 'transport'],
@@ -173,11 +193,12 @@ type Clause = {
   planned: boolean;
   expense: boolean;
   elliptical: boolean;
+  spendingCurrency: Currency | null;
 };
 
 // A small predicate lexicon, shared by boundary detection and scope resolution.
 // Arguments (amount, person, course, date) are never part of the carried state.
-const PREDICATE = /\b(?:spend|spent|pay|paid|buy|bought|printed|photocopied|receive|received|save|saved|borrow|borrowed|lend|lent|loaned|owe|owes|collect|collected|send|sent|gave|give|repay|repaid|withdraw|withdrew|earned|transferred|deposited|invested|returned|read|study|revise|practice|call|download|upload|submit|finish|write|attend|said|says|wrote|told|reported)\b/i;
+const PREDICATE = /\b(?:spend|spent|pay|paid|buy|bought|print|printed|photocopied|receive|received|save|saved|borrow|borrowed|lend|lent|loaned|owe|owes|collect|collected|send|sent|gave|give|repay|repaid|withdraw|withdrew|earned|transferred|deposited|invested|returned|read|study|revise|practice|call|email|download|upload|submit|finish|write|attend|said|says|wrote|told|reported)\b/i;
 const SPEECH = /\b(?:said|says|wrote|told|reported)\b|["“‘]|(?:^|\s)'(?=\w)/i;
 const MODAL = /\b(?:might|could|would|may|maybe|probably|never|not|no|\w+n['’]t|wanted|planned|intended)\b/i;
 const COMPLETED = /^(?:spent|paid|bought|printed|photocopied|received|saved|borrowed|lent|loaned|collected|sent|gave|repaid|withdrew|earned|transferred|deposited|invested|returned)$/;
@@ -242,7 +263,8 @@ function decomposeDump(text: string): Clause[] {
     const raw = text.slice(start, end).trim();
     const prev = /[;\n.]/.test(join) ? undefined : clauses.at(-1);
     const comma = join.startsWith(',');
-    const head = clauseHead(raw);
+    const reading = readObviousActionTypo(raw).reading;
+    const head = clauseHead(reading);
     const elliptical = Boolean(prev?.expense && /^(?:and|plus|also|and also)$/.test(join)
       && /^(?:[₦$£€]\s*)?\d[\d,.]*\s*(?:k|naira|dollars?|pounds?|euros?)?\s+(?:for|on)\b/i.test(raw));
     if (prev) {
@@ -280,7 +302,11 @@ function decomposeDump(text: string): Clause[] {
       || Boolean((prev?.unrealised || prev?.planned) && !head.self && !head.other
         && !head.academic && !COMPLETED.test(head.verb));
     const expense = !recipient && (elliptical || /^(?:paid|spent|bought)$/.test(head.verb));
-    clauses.push({ sequential: join === 'then' || join === 'and then', raw, other, recipient, conditional, unrealised, planned, expense, elliptical });
+    // A unit may be shared within one coordinated spending phrase. Each
+    // amount still comes from its own clause; a new explicit unit wins.
+    const spendingCurrency = expense && EXPLICIT_CURRENCY.test(reading) ? extractMoney(reading)?.currency ?? null
+      : elliptical ? prev?.spendingCurrency ?? null : null;
+    clauses.push({ sequential: join === 'then' || join === 'and then', raw, other, recipient, conditional, unrealised, planned, expense, elliptical, spendingCurrency });
   }
   return clauses.filter(c => c.raw.length > 1);
 }
@@ -297,6 +323,7 @@ export interface MoneyHit {
 }
 
 const SYMBOLS: Record<string, Currency> = { '₦': 'NGN', $: 'USD', '£': 'GBP', '€': 'EUR' };
+const EXPLICIT_CURRENCY = /[₦$£€]|\b(?:naira|dollars?|pounds?|euros?|ngn|usd|gbp|eur)\b/i;
 export const CURRENCY_SYMBOL: Record<Currency, string> = { NGN: '₦', USD: '$', GBP: '£', EUR: '€' };
 
 export function extractMoney(segment: string): MoneyHit | null {
@@ -407,6 +434,7 @@ export function extractDate(
   // constraint with the bounded domain supplied by a point or an ISO week.
   let domain: string[] | undefined;
   let weekday: number | undefined;
+  let inferredCalendarYear: number | undefined;
   const restrict = (days: string[]) => {
     domain = domain ? domain.filter(day => days.includes(day)) : days;
   };
@@ -441,7 +469,8 @@ export function extractDate(
     }
   }
 
-  for (const [term] of s.matchAll(CALENDAR_TERM)) {
+  for (const match of s.matchAll(CALENDAR_TERM)) {
+    const [term] = match;
     const words = term.split(' ');
     const day = WEEKDAYS.indexOf(words.at(-1)!);
     if (day >= 0) {
@@ -459,6 +488,9 @@ export function extractDate(
       const [year, month, date] = term[4] === '-' ? nums : nums.reverse();
       if (year < 1000 || !calendar(year, month, date)) return open('invalid calendar date');
     } else if (/\d/.test(term)) {
+      // "due 22nd December" is a complete month/day below, not a lone
+      // monthly ordinal such as "due on the 22nd".
+      if (new RegExp(`^ (?:of )?(?:${MONTHS.join('|')})\\b`).test(s.slice(match.index! + term.length))) continue;
       if (extractFrequency(s) !== 'monthly') return open('missing month');
       const date = parseInt(words.at(-1)!, 10);
       const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + Number(date < now.getUTCDate()), 1));
@@ -477,8 +509,21 @@ export function extractDate(
     const right = after.match(/^ (\d{1,2})(?:st|nd|rd|th)?\b/);
     const year = after.slice(right?.[0].length ?? 0).match(/^ (\d{4})\b/);
     if (m[0] === 'may' && !left && !right && !year && !/\b(?:in|by|due) $/.test(before)) continue;
-    if (!year || !(left || right)) return open('incomplete calendar date');
-    if (!calendar(+year[1], MONTHS.indexOf(m[0]) + 1, Number(left?.[1] ?? right?.[1]))) return open('invalid calendar date');
+    if (!(left || right)) return open('incomplete calendar date');
+    const month = MONTHS.indexOf(m[0]) + 1;
+    const date = Number(left?.[1] ?? right?.[1]);
+    let inferredYear = now.getUTCFullYear();
+    if (!year) {
+      // A complete day/month has an ordinary calendar reading. Upcoming
+      // work uses its next occurrence; a completed money event uses its
+      // latest occurrence. Do not search other years to force weekday fit.
+      const completed = /\b(?:paid|spent|bought|received|saved|borrowed|lent|repaid)\b/.test(s);
+      const candidate = new Date(Date.UTC(inferredYear, month - 1, date));
+      if (completed && isoDay(candidate) > isoDay(now)) inferredYear--;
+      else if (!completed && isoDay(candidate) < isoDay(now)) inferredYear++;
+      inferredCalendarYear = inferredYear;
+    }
+    if (!calendar(year ? +year[1] : inferredYear, month, date)) return open('invalid calendar date');
   }
 
   if (/\b(?:this|next|last) month\b|\bend of (?:the )?month\b|\bmonth ?end\b/.test(s) && !BUDGET.test(s)) return open('month without a day');
@@ -491,7 +536,8 @@ export function extractDate(
     return open('uncertain or invalidated date');
   if (/\b(?:before|after|between|until|within|or)\b/.test(s.replace(OFFSET, ''))) return open('range or alternative');
   if (domain?.length !== 1) return open(domain?.length === 0 ? 'contradictory dates' : 'no unique day');
-  return { date: isoDay(addDays(new Date(domain[0]), shift)), certainty: 'confirmed', reason: 'date agrees with calendar constraints' };
+  return { date: isoDay(addDays(new Date(domain[0]), shift)), certainty: 'confirmed', reason: 'date agrees with calendar constraints'
+    + (inferredCalendarYear == null ? '' : `; year ${inferredCalendarYear} follows the capture date and action`) };
 }
 
 // --- Trained ML classifier (Naive Bayes, ~/workspace/crystrack-ml/train.py,
@@ -642,6 +688,9 @@ export function cleanDumpTitle(segment: string, ctx: CleanTitleContext): string 
   s = s.replace(/\b(?:day after tomorrow|yesterday|last night|today|tonight|this night|tomorrow|next week|this week|next month|this month|end of (?:the )?month|month ?end|in \d{1,3} days?)\b/gi, ' ');
   s = s.replace(/\b\d{4}-\d{2}-\d{2}\b/g, ' ');
   s = s.replace(/\b(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/gi, ' ');
+  s = s.replace(new RegExp(`\\b(?:on |due |by )?\\d{1,2}(?:st|nd|rd|th)? (?:of )?(?:${MONTHS.join('|')})(?: \\d{4})?\\b`, 'gi'), ' ');
+  s = s.replace(new RegExp(`\\b(?:on |due |by )?(?:${MONTHS.join('|')}) \\d{1,2}(?:st|nd|rd|th)?(?: \\d{4})?\\b`, 'gi'), ' ');
+  s = s.replace(new RegExp(`\\b(?:${COUNT}) days? later\\b`, 'gi'), ' ');
   s = s.replace(/\b(?:by|in|before)\s+(?:january|february|march|april|may|june|july|august|september|october|november|december)(?:\s+\d{1,2}(?:st|nd|rd|th)?)?\b/gi, ' ');
   s = s.replace(/\b\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b/g, ' ');
   // Amount phrases: symbol/k/hundred forms always; a bare number only when
@@ -727,13 +776,13 @@ const PERSON_STOP = new Set(['the','a','an','my','me','him','her','them','money'
 function debtFrame(segment: string, scope?: Clause) {
   if (!scope || scope.conditional || scope.unrealised || scope.planned || SPEECH.test(segment)
     || NOTE_PREFIX.test(segment) || MODAL.test(segment) || /\b(?:if|unless|or|and)\b/i.test(segment)) return null;
-  const match = /^(?:(.+?)\s+)?\b(owes?|borrowed|lent|loaned|repaid|paid|returned)\b\s+(.+)$/i.exec(segment);
+  const match = /^(?:(.+?)\s+)?\b(owes?|borrowed|lent|loaned|repaid|paid|gave|returned)\b\s+(.+)$/i.exec(segment);
   if (!match) return null;
   const verb = match[2].toLowerCase();
   const declaration = verb.startsWith('owe');
-  const repayment = /^(?:repaid|paid|returned)$/.test(verb);
+  const repayment = /^(?:repaid|paid|gave|returned)$/.test(verb);
   const tail = match[3];
-  if (verb === 'paid' && !/^(?:[a-z]+\s+)?back\b/i.test(tail)) return null;
+  if ((verb === 'paid' || verb === 'gave') && !/^(?:[a-z]+\s+)?back\b/i.test(tail)) return null;
   // A relative clause describes the original loan, not this payment.
   const reference = repayment && /\s+(?:out of (?:the )?[^,;]+? i borrowed|of what i lent)\b/i.exec(tail);
   if (verb === 'returned' && !reference) return null;
@@ -877,15 +926,26 @@ export function classifySegment(segment: string, now: Date = new Date(), correct
   return classifyClause(segment, now, corrections, options, clauses.length === 1 ? clauses[0] : undefined);
 }
 
-function classifyClause(segment: string, now: Date, corrections: DumpCorrection[], options: SortDumpOptions, scope?: Clause, antecedent?: string): DumpProposal {
-  const reasons: string[] = [];
+function classifyClause(rawSegment: string, now: Date, corrections: DumpCorrection[], options: SortDumpOptions, scope?: Clause, antecedent?: string): DumpProposal {
+  const { reading: segment, reason: typoReason } = readObviousActionTypo(rawSegment);
+  const reasons: string[] = typoReason ? [typoReason] : [];
   // Do not let the first match silently win when several values compete
   // for one predicate. Keep the original text for the review question.
   const frame = debtFrame(segment, scope);
   const statement = frame?.statement ?? segment;
   const multiple = !scope || (MONEY_CONTEXT.test(statement) && /\b\d{3,}\s+or\s+\d{3,}\b/i.test(statement))
     || (statement.match(/[₦$£€]\s*\d[\d,.]*k?|\b\d[\d,.]*\s*(?:k|naira|dollars?|pounds?|euros?)\b/gi)?.length ?? 0) > 1;
-  const money = multiple ? null : extractMoney(statement);
+  // An inherited spending predicate supplies grammar only. Read the amount
+  // from this fragment, never from the preceding expense.
+  let money = multiple ? null : extractMoney(statement) ?? (frame?.repayment ? extractMoney(`repaid ${statement}`) : null);
+  if (!multiple && scope?.elliptical) {
+    const leading = /^\s*(\d[\d,]*(?:\.\d+)?)\s+(?:for|on)\b/i.exec(statement);
+    if (!money && leading) money = { amount: Number(leading[1].replace(/,/g, '')), currency: 'NGN', approximate: false, reason: `amount: ${leading[1]} under the preceding spending verb` };
+    if (money && scope.spendingCurrency && !EXPLICIT_CURRENCY.test(statement)) money = {
+      ...money, currency: scope.spendingCurrency,
+      reason: `amount: ${money.amount}; ${scope.spendingCurrency} shared by these coordinated spending amounts`,
+    };
+  }
   const amount = money?.amount ?? null;
   const courseCode = extractCourseCode(statement);
   const anchor = options.timezone ? dumpCalendarAnchor(now, resolveDumpTimezone(options.timezone)) : now;
@@ -938,7 +998,7 @@ function classifyClause(segment: string, now: Date, corrections: DumpCorrection[
   const disputedParty = (DEBT_OWE.test(segment) || DEBT_OWED.test(segment))
     && /\b(?:from|owe|lent|lend|to) (?:my )?[a-z]+(?: [a-z]+)? (?:or|and) [a-z]+\b/i.test(segment);
   const prospective = scope?.planned && /\b(?:borrow|lend|repay|owe)\b/i.test(segment);
-  const repayment = frame?.repayment || /\b(?:repaid|paid (?:[a-z]+ )?back|debt repayment)\b/i.test(segment);
+  const repayment = frame?.repayment || /\b(?:repaid|(?:paid|gave|give) (?:[a-z]+ )?back|debt repayment)\b/i.test(segment);
   const withheld = !scope ? 'Separate the actions before confirming.'
     : attributed ? 'Whose action is this? Check the speaker before confirming.'
     : dateReview && DATE_CHANGE.test(statement) ? 'Which existing event changed? Check the original wording before scheduling anything.'
@@ -1085,7 +1145,7 @@ function classifyClause(segment: string, now: Date, corrections: DumpCorrection[
   // or even "Fairly sure" on a vague phrase.
   if (!strong && amount == null && !date && !courseCode && weekday == null) confidence = Math.min(confidence, 0.5);
   // Missing essentials stay reviewable however strong the wording is.
-  if (['bill', 'budget', 'expected', 'debt'].includes(type) && amount == null) confidence = Math.min(confidence, 0.65);
+  if (['expense', 'income', 'bill', 'budget', 'expected', 'debt'].includes(type) && amount == null) confidence = Math.min(confidence, 0.65);
   if (type === 'debt' && !counterparty) confidence = Math.min(confidence, 0.7);
   if (UNCERTAIN.test(segment)) { confidence -= 0.1; reasons.push('uncertain wording'); }
   confidence = Math.max(0.1, Math.min(0.95, Math.round(confidence * 100) / 100));
@@ -1225,7 +1285,7 @@ function classifyClause(segment: string, now: Date, corrections: DumpCorrection[
     reasons.push(`clean title: "${title}" (your words kept as the raw dump)`);
   }
   return {
-    raw: segment,
+    raw: rawSegment,
     ...(resolved && { relation: resolved.relation }),
     type,
     title,

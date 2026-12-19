@@ -10,7 +10,8 @@ import {chromium} from 'playwright';
 import {apiWriterInventory} from './preview-write-audit.mjs';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
-const safeEnv=Object.fromEntries(['PATH','TMPDIR','LANG','HTTPS_PROXY','HTTP_PROXY','NO_PROXY'].filter(k=>process.env[k]).map(k=>[k,process.env[k]]));
+// Keep an explicitly supplied trust store for proxied build tooling; no app secrets.
+const safeEnv=Object.fromEntries(['PATH','TMPDIR','LANG','HTTPS_PROXY','HTTP_PROXY','NO_PROXY','NODE_EXTRA_CA_CERTS','SSL_CERT_FILE','NODE_USE_ENV_PROXY'].filter(k=>process.env[k]).map(k=>[k,process.env[k]]));
 const blank=Object.fromEntries(fs.readFileSync(path.join(root,'.env.example'),'utf8').split('\n').filter(l=>/^[A-Z][A-Z0-9_]*=/.test(l)).map(l=>[l.split('=')[0],'']));
 // All values below are fake test markers; the known production HOST is a deny target, never a request destination.
 const markers=['yfzglhwjtpirbwhqatdx.supabase.co','ISSUE11_FAKE_PUBLIC_KEY','ISSUE11_FAKE_SERVICE_KEY','ISSUE11_FAKE_AI_KEY','ISSUE11_FAKE_PUBLIC_OTHER'];
@@ -341,12 +342,18 @@ try {
 
  await page.goto(origin+'/settings');
  await page.getByText('Synthetic read-only demo',{exact:false}).first().waitFor();
- const reminderSwitch=page.getByRole('switch',{name:'Class reminders',exact:true});
- const before=await reminderSwitch.getAttribute('aria-checked');
- await reminderSwitch.click();
- await reminderSwitch.and(page.locator(`[aria-checked="${before==='true'?'false':'true'}"]`)).waitFor();
- await reminderSwitch.click();
- await reminderSwitch.and(page.locator(`[aria-checked="${before}"]`)).waitFor();
+ await page.getByRole('button',{name:'Manage',exact:true}).first().click();
+ const reminderDialog=page.getByRole('dialog',{name:'Reminders',exact:true});
+ const reminderChannel=reminderDialog.getByRole('combobox',{name:'Reminder channel'});
+ assert.equal(await reminderChannel.inputValue(),'off');
+ await reminderChannel.selectOption('push');
+ const classReminder=reminderDialog.getByRole('checkbox',{name:'Classes',exact:true});
+ const before=await classReminder.isChecked();
+ await classReminder.setChecked(!before);
+ assert.equal(await classReminder.isChecked(),!before);
+ await classReminder.setChecked(before);
+ await reminderChannel.selectOption('off');
+ await reminderDialog.getByRole('button',{name:'Close settings',exact:true}).click();
  await page.getByRole('button',{name:'Account',exact:true}).click();
  const upload=page.getByRole('dialog',{name:'Account'}).locator('input[type=file]');
  assert.ok(await upload.count(),'Avatar upload control must be probed');
@@ -355,10 +362,11 @@ try {
  assert.equal(await page.evaluate(()=>localStorage.length),0,'Demo interactions must not persist data');
  await page.getByRole('button',{name:'Close settings',exact:true}).click();
  await page.getByRole('button',{name:'Manage',exact:true}).first().click();
+ await page.getByRole('dialog',{name:'Reminders',exact:true}).getByRole('combobox',{name:'Reminder channel'}).selectOption('both');
  await page.getByRole('button',{name:'Connect Telegram',exact:true}).click();
  await page.getByText('This is a read-only synthetic demo. Changes and integrations are disabled.',{exact:true}).waitFor();
- await page.getByRole('button',{name:/^(Retry setup|Enable reminders)$/}).click();
- await page.getByText('Push is disabled in the synthetic demo.',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'Enable Push',exact:true}).click();
+ await page.getByRole('dialog',{name:'Reminders',exact:true}).getByText('Push is disabled in the synthetic demo.',{exact:true}).first().waitFor();
  await page.getByRole('button',{name:'Close settings',exact:true}).click();
  await page.getByText('Arctic Dark is the CrysTrack theme.',{exact:true}).waitFor();
  await page.getByRole('button',{name:'Privacy & Data',exact:true}).click();

@@ -6,6 +6,8 @@
 // normal group chatter stays silent. Sending is best-effort: any failure
 // returns 0 and must never fail the sync itself.
 import type { DigestAnnouncement } from './whatsapp-digest';
+import { notificationChannels, remindersAllowed } from './notification-policy';
+import { assertRealServicesAllowed } from './preview/mode';
 
 export interface UrgentAlertItem {
   groupName: string;
@@ -43,25 +45,40 @@ export async function sendUrgentTelegramAlert(
   userId: string,
   items: UrgentAlertItem[],
   fetchImpl: typeof fetch = fetch,
+  now: Date = new Date(),
 ): Promise<number> {
   try {
     const text = formatUrgentTelegramText(items);
     if (!text) return 0;
     const token = process.env.TELEGRAM_BOT_TOKEN;
     if (!token) return 0;
-    const { data: connection } = await admin
+    const [preferenceResult, profileResult] = await Promise.all([
+      admin.from('user_preferences').select('reminder_defaults, default_reminder_channels, dnd_enabled, dnd_start_time, dnd_end_time').eq('user_id', userId).maybeSingle(),
+      admin.from('profiles').select('scheduling_timezone, timezone').eq('user_id', userId).maybeSingle(),
+    ]);
+    if (preferenceResult.error || profileResult.error || !profileResult.data) return 0;
+    const preferences = preferenceResult.data;
+    const timezone = profileResult.data.scheduling_timezone || profileResult.data.timezone || 'Africa/Lagos';
+    // Listener ingestion is automatic. Urgency never bypasses the owner's
+    // chosen channel, Off, or quiet hours. Explicit bot replies are separate.
+    if (!notificationChannels(preferences?.default_reminder_channels).includes('telegram')
+      || !remindersAllowed(preferences, now, timezone)) return 0;
+    const { data: connection, error: connectionError } = await admin
       .from('telegram_connections')
       .select('chat_id')
       .eq('user_id', userId)
       .eq('is_active', true)
       .maybeSingle();
-    if (!connection?.chat_id) return 0;
+    if (connectionError || !/^[1-9]\d*$/.test(String(connection?.chat_id || ''))) return 0;
+    assertRealServicesAllowed();
     const response = await fetchImpl(`https://api.telegram.org/bot${token}/sendMessage`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: connection.chat_id, text }),
+      signal: AbortSignal.timeout(8000),
+      body: JSON.stringify({ chat_id: connection.chat_id, text, disable_notification: true, link_preview_options: { is_disabled: true } }),
     });
-    return response.ok ? 1 : 0;
+    const result = await response.json().catch(() => null);
+    return response.ok && result?.ok === true ? 1 : 0;
   } catch {
     return 0;
   }

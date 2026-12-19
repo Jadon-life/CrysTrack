@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { dayKeySchema } from './daily-records';
 import { limitSchema, budgetCategorySchema, exactAmountSchema } from './budgets';
+import { kobo } from './budget-money';
+import { sourceMoneySchema } from './wealth-source-money';
 export const billFieldsSchema = z
   .object({
     title: z.string().trim().min(1).max(120),
@@ -39,12 +41,13 @@ const envelope = {
   timezone: z.string().min(1).max(100),
 };
 export const billWriteSchema = z.discriminatedUnion('action', [
-  z.object({ ...envelope, action: z.literal('create'), fields: billFieldsSchema }).strict(),
-  z.object({ ...envelope, action: z.literal('edit'), fields: billFieldsSchema }).strict(),
+  z.object({ ...envelope, action: z.literal('create'), fields: billFieldsSchema, sourceMoney: sourceMoneySchema.nullish() }).strict(),
+  z.object({ ...envelope, action: z.literal('edit'), fields: billFieldsSchema, sourceMoney: sourceMoneySchema.nullish() }).strict(),
   z
     .object({
       ...envelope,
       action: z.literal('pay'),
+      sourceMoney: sourceMoneySchema.nullish(),
       fields: z
         .object({
           occurrenceId: z.string().uuid(),
@@ -72,6 +75,7 @@ export const billOccurrenceSchema = z
     paidAt: z.string().datetime({ offset: true }).nullable(),
     entryId: z.string().uuid().nullable(),
     status: z.enum(['due_soon', 'overdue', 'planned', 'paid', 'not_confirmed', 'canceled']),
+    sourceMoney: sourceMoneySchema.nullish(),
   })
   .superRefine((o, c) => {
     try {
@@ -81,6 +85,8 @@ export const billOccurrenceSchema = z
     }
     if (o.status === 'paid' && (!o.paidAt || !o.entryId || !o.actual))
       c.addIssue({ code: 'custom', message: 'Payment proof is not confirmed' });
+    if (o.sourceMoney && (!o.actual || kobo(o.sourceMoney.ngn) !== kobo(o.actual)))
+      c.addIssue({ code: 'custom', message: 'Payment source conversion is not confirmed' });
   });
 export const billItemSchema = z.object({
   id: z.string().uuid(),
@@ -88,6 +94,7 @@ export const billItemSchema = z.object({
   category: budgetCategorySchema,
   merchant: z.string().nullable(),
   amount: limitSchema,
+  sourceMoney: sourceMoneySchema.nullish(),
   frequency: z.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
   firstDue: dayKeySchema,
   endDate: dayKeySchema.nullable(),
@@ -116,7 +123,10 @@ export const billViewSchema = z
     try {
       new Intl.DateTimeFormat('en', { timeZone: v.timezone });
       if (new Set(v.items.map((b) => b.id)).size !== v.items.length) throw Error();
-      for (const b of v.items) if (b.next && b.next.billId !== b.id) throw Error();
+      for (const b of v.items) {
+        if (b.next && b.next.billId !== b.id) throw Error();
+        if (b.sourceMoney && kobo(b.sourceMoney.ngn) !== kobo(b.amount)) throw Error();
+      }
     } catch {
       c.addIssue({ code: 'custom', message: 'Bill evidence is not confirmed' });
     }

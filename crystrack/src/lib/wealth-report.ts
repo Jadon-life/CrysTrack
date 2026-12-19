@@ -1,6 +1,7 @@
 // Read-only reporting. Decimal strings / integer kobo are the only money authority.
 import { z } from 'zod';
 import { kobo, decimal } from './budget-money';
+import { sourceMoneySchema } from './wealth-source-money';
 const B = BigInt;
 export const money = z
   .string()
@@ -55,6 +56,7 @@ const entry = z
     date: instant,
     source: z.string().nullable(),
     category: z.string().nullable(),
+    source_money: sourceMoneySchema.nullish(),
   })
   .passthrough();
 const weekSchema = z.object({
@@ -70,6 +72,7 @@ const target = z
     target_amount: positive,
     current_amount: nonnegative,
     status: z.literal('active'),
+    source_money: sourceMoneySchema.nullish(),
   })
   .passthrough();
 const debt = z
@@ -80,6 +83,7 @@ const debt = z
     outstanding_amount: nonnegative,
     due_date: instant.nullable(),
     status: z.enum(['open', 'settled']),
+    source_money: sourceMoneySchema.nullish(),
   })
   .passthrough();
 const flow = z
@@ -93,6 +97,7 @@ const flow = z
     last_confirmed_at: instant.nullable(),
     last_actual_amount: positive.nullable(),
     status: z.enum(['active', 'paused', 'completed']),
+    source_money: sourceMoneySchema.nullish(),
   })
   .passthrough()
   .refine((v) => v.amount_max === null || kobo(v.amount_max) >= kobo(v.amount_min));
@@ -258,6 +263,16 @@ export function buildWealthReport(raw: unknown, owner: string): WealthReport {
       ids.add(row.id);
     }
   }
+  for (const row of [...s.entries, ...(s.week?.entries ?? [])])
+    if (row.source_money && kobo(row.source_money.ngn) !== kobo(row.amount)) throw Error('Source conversion mismatch');
+  for (const row of s.targets)
+    if (row.source_money && kobo(row.source_money.ngn) !== kobo(row.target_amount)) throw Error('Target source conversion mismatch');
+  for (const row of s.debts)
+    if (row.source_money && kobo(row.source_money.ngn) !== kobo(row.original_amount)) throw Error('Debt source conversion mismatch');
+  for (const row of s.expectedFlows)
+    if (row.source_money && (kobo(row.source_money.ngn) !== kobo(row.amount_min) ||
+      (row.amount_max === null ? Boolean(row.source_money.ngnMax) : !row.source_money.ngnMax || kobo(row.source_money.ngnMax) !== kobo(row.amount_max))))
+      throw Error('Expected source conversion mismatch');
   if (s.entries.length !== Math.min(s.count, 14)) throw Error('Incomplete recent coverage');
   if (s.week) {
     const start = Date.parse(s.today + 'T12:00:00Z') - 6 * 86400000;

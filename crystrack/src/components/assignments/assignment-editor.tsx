@@ -15,24 +15,26 @@ export function AssignmentEditor({
   onClose,
   onSaved,
   defaultChannels = ['push'],
+  defaultEnabled = false,
 }: {
   assignment: AssignmentRow | null;
   timezone: string;
   onClose: () => void;
   onSaved: () => Promise<void>;
   defaultChannels?: string[];
+  defaultEnabled?: boolean;
 }) {
   const [title, setTitle] = useState(assignment?.title || '');
   const [description, setDescription] = useState(assignment?.description || '');
   const [deadline, setDeadline] = useState(assignment ? localInput(assignment.deadline, timezone) : '');
   const [priority, setPriority] = useState(assignment?.priority || 'medium');
   const [category, setCategory] = useState(assignment?.category || '');
-  const [enabled, setEnabled] = useState(assignment?.reminder_config?.enabled !== false);
-  const [channels, setChannels] = useState<string[]>(
+  const [enabled, setEnabled] = useState(assignment ? assignment.reminder_config?.enabled !== false : defaultEnabled);
+  const [channels] = useState<string[]>(
     assignment?.reminder_config?.channels || defaultChannels,
   );
   const [offsets, setOffsets] = useState<number[]>(
-    assignment?.reminder_config?.offsetMinutes || [1440, 120, 0],
+    assignment?.reminder_config?.offsetMinutes?.length ? [Math.max(...assignment.reminder_config.offsetMinutes)] : [1440],
   );
   const [custom, setCustom] = useState('');
   const [busy, setBusy] = useState(false),
@@ -204,24 +206,8 @@ export function AssignmentEditor({
                     Assignment reminders
                   </label>
                   <p className="text-xs text-[#A9E4F7]">
-                    Delivery needs configured Push or connected Telegram. Your selection is saved even if a
-                    channel is unavailable.
+                    Delivery follows your channel and quiet-hour settings. One advance reminder per assignment.
                   </p>
-                  <fieldset className="flex flex-wrap gap-4">
-                    <legend className="mb-1 text-sm text-[#A9E4F7]">Channels</legend>
-                    {['push', 'telegram'].map((c) => (
-                      <label key={c} className="flex min-h-10 items-center gap-2 text-sm text-white">
-                        <input
-                          type="checkbox"
-                          checked={channels.includes(c)}
-                          onChange={() =>
-                            setChannels((old) => (old.includes(c) ? old.filter((x) => x !== c) : [...old, c]))
-                          }
-                        />
-                        {c === 'push' ? 'Web Push' : 'Telegram'}
-                      </label>
-                    ))}
-                  </fieldset>
                   <fieldset className="grid grid-cols-2 gap-2">
                     <legend className="mb-2 text-sm text-[#A9E4F7]">Remind me before the deadline</legend>
                     {choices.map((offset) => (
@@ -230,22 +216,17 @@ export function AssignmentEditor({
                         className="flex min-h-10 items-center gap-2 rounded-lg border border-white/10 p-2 text-xs text-white"
                       >
                         <input
-                          type="checkbox"
+                          type="radio"
+                          name="assignment-reminder-offset"
                           checked={offsets.includes(offset)}
-                          onChange={() =>
-                            setOffsets((old) =>
-                              old.includes(offset)
-                                ? old.filter((x) => x !== offset)
-                                : [...old, offset].sort((a, b) => b - a),
-                            )
-                          }
+                          onChange={() => setOffsets([offset])}
                         />
                         {offset === 0 ? 'At deadline' : `${offset} minutes before`}
                       </label>
                     ))}
                   </fieldset>
                   <label htmlFor="assignment-custom-offset" className="block text-xs text-[#A9E4F7]">
-                    Custom offset in minutes (0–43200, up to 12 selected)
+                    Custom reminder in minutes (0–43200)
                   </label>
                   <div className="flex gap-2">
                     <input
@@ -261,18 +242,18 @@ export function AssignmentEditor({
                     <Button
                       type="button"
                       variant="ghost"
-                      disabled={!/^\d+$/.test(custom) || Number(custom) > 43200 || offsets.length >= 12}
+                      disabled={!/^\d+$/.test(custom) || Number(custom) > 43200}
                       onClick={() => {
-                        setOffsets((old) => [...new Set([...old, Number(custom)])].sort((a, b) => b - a));
+                        setOffsets([Number(custom)]);
                         setCustom('');
                       }}
                     >
-                      Add
+                      Use
                     </Button>
                   </div>
                   {priority === 'urgent' && (
                     <p className="text-xs text-[#E6F8FF]">
-                      Urgent reminders may bypass Do Not Disturb, as before.
+                      Quiet hours also apply to urgent assignments.
                     </p>
                   )}
                 </div>

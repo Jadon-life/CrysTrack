@@ -24,7 +24,7 @@ export default function TasksPage() {
   const [archiving, setArchiving] = useState(false);
   const [newTask, setNewTask] = useState({
     title: '', description: '', preferredTime: '', category: '', schedules: [] as number[],
-    remindersEnabled: true, reminderChannel: 'push', beforeMinutes: 15, atPreferredTime: true, followUp: true, endOfDayReminder: true,
+    remindersEnabled: false, reminderChannel: 'push', beforeMinutes: 15, atPreferredTime: false, followUp: false, endOfDayReminder: false,
   });
   const [schedulingDay,setSchedulingDay] = useState('');
 
@@ -78,7 +78,7 @@ export default function TasksPage() {
     });
     await loadTasks();
     window.dispatchEvent(new Event('crystrack-activity-updated'));
-    setNewTask((current) => ({ title: '', description: '', preferredTime: '', category: '', schedules: [], remindersEnabled: true, reminderChannel: current.reminderChannel, beforeMinutes: 15, atPreferredTime: true, followUp: true, endOfDayReminder: true }));
+    setNewTask((current) => ({ title: '', description: '', preferredTime: '', category: '', schedules: [], remindersEnabled: false, reminderChannel: current.reminderChannel, beforeMinutes: 15, atPreferredTime: false, followUp: false, endOfDayReminder: false }));
   };
 
   const toggleDay = (day: number) => {
@@ -275,7 +275,7 @@ export default function TasksPage() {
             <div><label className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Preferred time</label><input type="time" value={newTask.preferredTime} onChange={(e) => setNewTask({ ...newTask, preferredTime: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white focus:outline-none focus:border-[#1E7EA0]/50" /></div>
             <div><label className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Category</label><input value={newTask.category} onChange={(e) => setNewTask({ ...newTask, category: e.target.value })} placeholder="e.g. Health" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white placeholder:text-[#104E6F] focus:outline-none focus:border-[#1E7EA0]/50" /></div>
           </div>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={newTask.remindersEnabled} onChange={e => setNewTask({...newTask, remindersEnabled:e.target.checked})} /> Remind me</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={newTask.remindersEnabled} onChange={e => setNewTask({...newTask, remindersEnabled:e.target.checked})} /> Remind me once before the preferred time</label><p className="sub">Uses your saved Push or Telegram choice. Set a preferred time to receive a reminder.</p>
         </div>
       </CreateModal>
     </div>

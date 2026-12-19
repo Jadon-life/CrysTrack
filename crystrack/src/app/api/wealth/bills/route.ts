@@ -46,11 +46,16 @@ export async function GET(request: Request) {
     return failed(e, true);
   }
   try {
-    const { data, error } = await client.rpc('wealth_bill_list', {
+    let { data, error } = await client.rpc('wealth_bill_currency_read', {
       p_id: query.id ?? null,
       p_page: query.page,
       p_revision: query.revision ?? null,
     });
+    if (error?.code === 'PGRST202' || error?.code === '42883') {
+      ({ data, error } = await client.rpc('wealth_bill_list', {
+        p_id: query.id ?? null, p_page: query.page, p_revision: query.revision ?? null,
+      }));
+    }
     if (error) throw error;
     return NextResponse.json(billViewSchema.parse(data), { headers });
   } catch (e) {
@@ -72,7 +77,11 @@ async function mutate(request: Request, creating: boolean) {
     return failed(e, true);
   }
   try {
-    const { data, error } = await client.rpc('wealth_bill_mutate', {
+    const { data, error } = 'sourceMoney' in body ? await client.rpc('wealth_currency_submit', {
+      p_operation: `bill_${body.action}`, p_request_id: body.requestId,
+      p_input: { id: body.id, revision: body.revision, timezone: body.timezone, fields: body.fields },
+      p_source_money: body.sourceMoney ?? null,
+    }) : await client.rpc('wealth_bill_mutate', {
       p_action: body.action,
       p_id: body.id,
       p_revision: body.revision,

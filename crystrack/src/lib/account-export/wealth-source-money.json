@@ -1,0 +1,49 @@
+{
+  "catalog": [
+    {
+      "category": "wealth",
+      "table": "wealth_source_money",
+      "columns": [
+        "user_id",
+        "entity_type",
+        "entity_id",
+        "source"
+      ],
+      "decimals": [],
+      "order": [
+        "entity_type",
+        "entity_id"
+      ],
+      "parent": null,
+      "links": {}
+    },
+    {
+      "category": "wealth",
+      "table": "wealth_source_receipts",
+      "columns": [
+        "user_id",
+        "request_id",
+        "operation"
+      ],
+      "decimals": [],
+      "order": [
+        "request_id"
+      ],
+      "parent": null,
+      "links": {}
+    }
+  ],
+  "columnTypes": {
+    "wealth_source_money": {
+      "user_id": "uuid",
+      "entity_type": "text",
+      "entity_id": "uuid",
+      "source": "jsonb"
+    },
+    "wealth_source_receipts": {
+      "user_id": "uuid",
+      "request_id": "uuid",
+      "operation": "text"
+    }
+  }
+}

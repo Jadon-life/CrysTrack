@@ -18,7 +18,8 @@ export function dumpProposalRow(p: DumpProposal) {
       direction: p.direction, wealthCategory: p.wealthCategory, venue: p.venue, durationHours: p.durationHours,
       question: p.question,
       ...(p.relation && { relation: p.relation }),
-      requiresLinkedDebt: p.relation?.event.endsWith('_repayment') || /\b(?:repa(?:id|y(?:ment|ing)?)|pa(?:id|y)\b[^.!?\n]{0,45}\bback)\b/i.test(p.raw),
+      requiresLinkedDebt: p.relation?.event.endsWith('_repayment') || /\b(?:repa(?:id|y(?:ment|ing)?)|pa(?:id|y)\b[^.!?\n]{0,45}\bback)\b/i.test(p.raw)
+        || (p.amount != null && /\b(?:gave|give)\b[^.!?\n]{0,45}\bback\b/i.test(p.raw)),
     },
     status: p.needsReview ? 'needs_review' : 'proposed',
   };

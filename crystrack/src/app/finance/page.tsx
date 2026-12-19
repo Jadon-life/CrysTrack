@@ -20,7 +20,7 @@ import {
 import { GlassCard } from '@/components/shared/glass-card';
 import { Button } from '@/components/ui/button';
 import { MoneyAmount } from '@/components/wealth/money-amount';
-import { manualMoneyHint, editableMoney, moneyPresentation } from '@/lib/money-presentation';
+import { editableMoney, moneyPresentation } from '@/lib/money-presentation';
 import { RecurringBills } from '@/components/wealth/recurring-bills';
 import { CreateModal } from '@/components/shared/create-modal';
 import { EXPERIENCE_CONFIG } from '@/config/experience';
@@ -33,7 +33,9 @@ import { dayInTimezone } from '@/lib/today-progress';
 import { CalmDisclosure } from '@/components/shared/calm-disclosure';
 import { nextDailyBoundary } from '@/lib/today-streak';
 import { useWealthCurrency } from '@/lib/wealth-currency';
-import { sourceAmountToNgn, type InputMoneyCurrency } from '@/lib/wealth-input-currency';
+import type { InputMoneyCurrency } from '@/lib/wealth-input-currency';
+import { authoredMoney, sourceMoneyLabel, type SourceMoney } from '@/lib/wealth-source-money';
+import { CurrencyAmountInput } from '@/components/wealth/currency-amount-input';
 import { isRestrictedPreview } from '@/lib/preview/mode';
 import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
@@ -64,6 +66,17 @@ export default function WealthPage() {
   const [commitmentsOpen,setCommitmentsOpen]=useState(false);
   const [showEntry, setShowEntry] = useState(false);
   const [entryCurrency, setEntryCurrency] = useState<InputMoneyCurrency>('NGN');
+  const [entrySource, setEntrySource] = useState<SourceMoney | null>(null);
+  const [targetCurrency, setTargetCurrency] = useState<InputMoneyCurrency>('NGN');
+  const [targetSource, setTargetSource] = useState<SourceMoney | null>(null);
+  const [debtCurrency, setDebtCurrency] = useState<InputMoneyCurrency>('NGN');
+  const [debtSource, setDebtSource] = useState<SourceMoney | null>(null);
+  const [repaymentCurrency, setRepaymentCurrency] = useState<InputMoneyCurrency>('NGN');
+  const [repaymentSource, setRepaymentSource] = useState<SourceMoney | null>(null);
+  const [expectedCurrency, setExpectedCurrency] = useState<InputMoneyCurrency>('NGN');
+  const [expectedSource, setExpectedSource] = useState<SourceMoney | null>(null);
+  const [actualCurrency, setActualCurrency] = useState<InputMoneyCurrency>('NGN');
+  const [actualSource, setActualSource] = useState<SourceMoney | null>(null);
   const expenseIntent = useRef<{key:string;id:string;date:string}|null>(null);
   const commitmentIntents = useRef<Record<string, { key: string; id: string }>>({});
   const [showTarget, setShowTarget] = useState(false);
@@ -137,19 +150,16 @@ export default function WealthPage() {
 
 
   const saveEntry = async () => {
-    const normalized = sourceAmountToNgn(entry.amount, entryCurrency, rate?.usdNgn, rate?.stale);
-    if (!normalized) throw new Error('Use a positive exact amount, or refresh the USD quote before saving.');
-    const amount = normalized.ngn;
-
-    const key = JSON.stringify(entry);
+    const normalized = authoredMoney(entry.amount, entryCurrency, entrySource);
+    const amount = normalized.amount;
+    const payload = { ...entry, amount, sourceMoney: normalized.sourceMoney };
+    const key = JSON.stringify(payload);
     if (!expenseIntent.current || expenseIntent.current.key !== key) expenseIntent.current = {key,id:crypto.randomUUID(),date:entry.date || new Date().toISOString()};
     // Every money entry carries a stable receipt ID + fixed date, so an
     // offline replay is the same entry, never a second one (no double
     // counting for income/savings either, not just expenses).
     const saved = await post('/api/finance/entries', {
-      ...entry,
-      amount,
-      note: entryCurrency === 'USD' ? [entry.note, `Source ${normalized.origin}, at $1 = ₦${normalized.quote} (reference quote at entry time)`].filter(Boolean).join(' · ') : entry.note,
+      ...payload,
       targetId: entry.targetId || null,
       date: expenseIntent.current.date,
       requestId: expenseIntent.current.id,
@@ -158,17 +168,21 @@ export default function WealthPage() {
     expenseIntent.current = null;
     setEntry({ flowKind: 'expense', amount: '', date: '', source: '', category: '', note: '', targetId: '' });
     setEntryCurrency('NGN');
+    setEntrySource(null);
     await load();
   };
 
   const saveTarget = async () => {
-    await post('/api/finance/targets', {
+    const normalized = authoredMoney(target.targetAmount, targetCurrency, targetSource);
+    await saveCommitment('target_create', post, '/api/finance/targets', {
       title: target.title,
-      targetAmount: Number(target.targetAmount),
+      targetAmount: normalized.amount,
+      sourceMoney: normalized.sourceMoney,
       deadline: target.deadline || null,
       description: target.description,
     });
     setTarget({ title: '', targetAmount: '', deadline: '', description: '' });
+    setTargetCurrency('NGN'); setTargetSource(null);
     await load();
   };
 
@@ -184,26 +198,35 @@ export default function WealthPage() {
   };
 
   const saveDebt = async () => {
-    await saveCommitment('debt_create', post, '/api/wealth/debts', { ...debt, dueDate: debt.dueDate || null });
+    const normalized = authoredMoney(debt.amount, debtCurrency, debtSource);
+    await saveCommitment('debt_create', post, '/api/wealth/debts', { ...debt, amount: normalized.amount,
+      sourceMoney: normalized.sourceMoney, dueDate: debt.dueDate || null });
     setDebt({ kind: 'receivable', movement: 'existing', counterparty: '', amount: '', dueDate: '', note: '' });
+    setDebtCurrency('NGN'); setDebtSource(null);
     await load();
   };
 
   const repayDebt = async () => {
     if (!repayingDebt) return;
+    const normalized = authoredMoney(repaymentAmount, repaymentCurrency, repaymentSource);
     await saveCommitment('debt_repay', patch, '/api/wealth/debts', {
       debtId: repayingDebt.id,
-      amount: repaymentAmount,
+      amount: normalized.amount,
+      sourceMoney: normalized.sourceMoney,
     });
     setRepayingDebt(null);
     setRepaymentAmount('');
+    setRepaymentCurrency('NGN'); setRepaymentSource(null);
     await load();
   };
 
   const saveExpected = async () => {
+    const normalized = authoredMoney(expected.amountMin, expectedCurrency, expectedSource, expected.amountMax);
     await saveCommitment('expected_create', post, '/api/wealth/expected', {
       ...expected,
-      amountMax: expected.amountMax || null,
+      amountMin: normalized.amount,
+      amountMax: normalized.amountMax,
+      sourceMoney: normalized.sourceMoney,
       expectedOn: expected.expectedOn || null,
     });
     setExpected({
@@ -217,18 +240,22 @@ export default function WealthPage() {
       timingHint: '',
       note: '',
     });
+    setExpectedCurrency('NGN'); setExpectedSource(null);
     await load();
   };
 
   const confirmFlow = async () => {
     if (!confirmingFlow) return;
+    const normalized = authoredMoney(actualAmount, actualCurrency, actualSource);
     await saveCommitment('expected_confirm', patch, '/api/wealth/expected', {
       flowId: confirmingFlow.id,
       action: 'confirm',
-      actualAmount,
+      actualAmount: normalized.amount,
+      sourceMoney: normalized.sourceMoney,
     });
     setConfirmingFlow(null);
     setActualAmount('');
+    setActualCurrency('NGN'); setActualSource(null);
     await load();
   };
 
@@ -291,7 +318,7 @@ export default function WealthPage() {
             </div>
           </div>
           <p className="wealth-balance"><MoneyAmount amount={summary.availableBalance || 0} currency={currency} rate={rate?.usdNgn} mode="summary" /></p>
-          <p className="balance-date sub">{new Date(`${anchorDay}T12:00:00Z`).toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'})} · {currency}</p>
+          <p className="balance-date sub">{new Date(`${anchorDay}T12:00:00Z`).toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'})} · {currency === 'USD' ? 'USD estimate' : 'NGN'}</p>
           <p className="mt-5 text-sm"><span style={{color:'var(--muted)'}}>Safe to spend</span>&nbsp; <strong className="tabular-nums">{money(summary.safeToSpend || 0)}</strong></p>
           <p className="sub wealth-commitment-note">After bills, expected spending &amp; due debt <button type="button" className="arctic-quiet-inline" onClick={()=>setCommitmentsOpen(true)}>Manage commitments</button></p>
           <div className="wealth-actions">
@@ -359,6 +386,7 @@ export default function WealthPage() {
                 <div className="flex-1 min-w-0">
                   <p className="ledger-title">{item.source || item.category || kind.replaceAll('_', ' ')}</p>
                   <p className="sub">{formatDate(item.date, data.reporting.timezone)} · {flowLabel}</p>
+                  {sourceMoneyLabel(item.source_money) && <p className="mt-1 text-xs text-white/55">{sourceMoneyLabel(item.source_money)}</p>}
                 </div>
                 <p className={cn('wealth-number ledger-amount', positive ? 'text-[#A9E4F7]' : neutral ? 'text-white/70' : 'text-[#A9E4F7]')}>
                   {positive ? '+' : neutral ? '' : '-'}{money(item.amount)}
@@ -393,6 +421,7 @@ export default function WealthPage() {
                 <div className="savings-heading"><h3>{item.title}</h3><span className="savings-amount">{money(item.current_amount||0)}</span></div>
                 <div className="progress" role="progressbar" aria-label={item.title+' saved'} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><i style={{width:percent+'%'}}/></div>
                 <div className="savings-context"><span className="sub">of {money(item.target_amount||0)}</span><span className="sub">{percent}%</span><span aria-hidden="true">+</span></div>
+                {sourceMoneyLabel(item.source_money) && <p className="mt-1 text-xs text-white/55">{sourceMoneyLabel(item.source_money)}</p>}
               </motion.button>
             );
           })}
@@ -443,8 +472,9 @@ export default function WealthPage() {
                     {item.kind === 'receivable' ? 'Owes you' : 'You owe'} {money(item.outstanding_amount)}
                     {item.due_date ? ` · ${formatDate(item.due_date, data.reporting.timezone)}` : ''}
                   </p>
+                  {sourceMoneyLabel(item.source_money) && <p className="mt-1 text-xs text-white/55">{sourceMoneyLabel(item.source_money)}</p>}
                 </div>
-                <button type="button" onClick={() => { setCommitmentsOpen(false); setRepayingDebt(item); setRepaymentAmount(editableMoney(String(item.outstanding_amount))); }} className="inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-[var(--theme-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]">Repay</button>
+                <button type="button" onClick={() => { setCommitmentsOpen(false); setRepaymentCurrency('NGN'); setRepaymentSource(null); setRepayingDebt(item); setRepaymentAmount(editableMoney(String(item.outstanding_amount))); }} className="inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-[var(--theme-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]">Repay</button>
               </div>
             ))}
             {!data.debts.some((item: any) => item.status === 'open') && <p className="text-xs text-[var(--theme-text-muted)] py-6 text-center">No debts. Nobody owes you, and you owe nobody.</p>}
@@ -473,8 +503,9 @@ export default function WealthPage() {
                     {flow.amount_max && Number(flow.amount_max) !== Number(flow.amount_min) ? ` – ${money(flow.amount_max)}` : ''}
                     {' · '}{flow.timing_hint || flow.frequency.replace('_', ' ')}
                   </p>
+                  {sourceMoneyLabel(flow.source_money) && <p className="mt-1 text-xs text-white/55">{sourceMoneyLabel(flow.source_money)}</p>}
                 </div>
-                <button type="button" onClick={() => { setCommitmentsOpen(false); setConfirmingFlow(flow); setActualAmount(editableMoney(String(flow.amount_min))); }} className="inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-[var(--theme-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]">
+                <button type="button" onClick={() => { setCommitmentsOpen(false); setActualCurrency('NGN'); setActualSource(null); setConfirmingFlow(flow); setActualAmount(editableMoney(String(flow.amount_min))); }} className="inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-[var(--theme-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]">
                   {flow.direction === 'income' ? 'Received' : 'Paid'}
                 </button>
               </div>
@@ -496,19 +527,9 @@ export default function WealthPage() {
               <option value="savings_release" className="bg-[#0B2A3D]">Release from savings</option>
             </select>
           </div>
-          <div>
-            <label htmlFor="wealth-entry-unit" className="block text-xs font-semibold text-white/85 mb-1.5">Enter amount in</label>
-            <select id="wealth-entry-unit" value={entryCurrency} onChange={(e) => {setEntryCurrency(e.target.value as InputMoneyCurrency); setEntry(v => ({...v,amount:''}));}} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white">
-              <option value="NGN">₦ Nigerian naira</option><option value="USD">$ US dollars</option>
-            </select>
-            <label htmlFor="wealth-entry-amount" className="block text-xs font-semibold text-white/85 mt-3 mb-1.5">Amount ({entryCurrency}) *</label>
-            <input id="wealth-entry-amount" aria-label={`Amount (${entryCurrency})`} aria-describedby="manual-money-hint" inputMode="decimal" type="text" value={entry.amount} onChange={(event) => setEntry((current) => ({ ...current, amount: event.target.value }))} placeholder={entryCurrency==='USD'?'e.g. 30.00':'e.g. 30000'} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
-            <p id="manual-money-hint" role="status" className="mt-2 text-xs text-[var(--theme-text-muted)]">
-              {entryCurrency==='NGN'? manualMoneyHint : rate && !rate.stale
-                ? `Saved as ${sourceAmountToNgn(entry.amount, 'USD', rate.usdNgn)?.ngn ?? '—'} NGN at $1 = ₦${rate.usdNgn.toLocaleString('en-NG')}; original USD and quote are noted on the transaction.`
-                : 'USD entries require a current exchange rate. Refresh when it becomes available.'}
-            </p>
-          </div>
+          <CurrencyAmountInput id="wealth-entry-amount" value={entry.amount} currency={entryCurrency}
+            onChange={amount => setEntry(current => ({ ...current, amount }))} onCurrencyChange={setEntryCurrency}
+            sourceMoney={entrySource} onSourceChange={setEntrySource} quote={rate} />
           <div>
             <label className="block text-xs font-semibold text-white/85 mb-1.5">Source / description</label>
             <input
@@ -547,9 +568,10 @@ export default function WealthPage() {
 
       <CreateModal isOpen={showTarget} onClose={() => setShowTarget(false)} title="Create savings goal" onSubmit={saveTarget}>
         <div className="space-y-4">
-          <p className="text-xs text-[var(--theme-text-muted)]">{manualMoneyHint}</p>
           <input value={target.title} onChange={(event) => setTarget((current) => ({ ...current, title: event.target.value }))} placeholder="Goal name" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
-          <input type="number" step="0.01" inputMode="decimal" value={target.targetAmount} onChange={(event) => setTarget((current) => ({ ...current, targetAmount: event.target.value }))} placeholder="Target amount in NGN" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
+          <CurrencyAmountInput id="wealth-target-amount" label="Target amount" value={target.targetAmount} currency={targetCurrency}
+            onChange={targetAmount => setTarget(current => ({ ...current, targetAmount }))} onCurrencyChange={setTargetCurrency}
+            sourceMoney={targetSource} onSourceChange={setTargetSource} quote={rate} />
           <input type="date" value={target.deadline} onChange={(event) => setTarget((current) => ({ ...current, deadline: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" />
           <textarea value={target.description} onChange={(event) => setTarget((current) => ({ ...current, description: event.target.value }))} placeholder="What is this savings goal for?" className="w-full h-20 resize-none bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" />
         </div>
@@ -557,7 +579,6 @@ export default function WealthPage() {
 
       <CreateModal isOpen={showDebt} onClose={() => setShowDebt(false)} title="Record money owed" onSubmit={saveDebt}>
         <div className="space-y-4">
-          <p className="text-xs text-[var(--theme-text-muted)]">{manualMoneyHint}</p>
           <select value={debt.kind} onChange={(event) => setDebt((current) => ({ ...current, kind: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white">
             <option value="receivable" className="bg-[#0B2A3D]">Someone owes me</option>
             <option value="liability" className="bg-[#0B2A3D]">I owe someone</option>
@@ -567,7 +588,9 @@ export default function WealthPage() {
             <option value="new" className="bg-[#0B2A3D]">{debt.kind === 'receivable' ? 'I just lent this money' : 'I just borrowed this money'}</option>
           </select>
           <input value={debt.counterparty} onChange={(event) => setDebt((current) => ({ ...current, counterparty: event.target.value }))} placeholder="Name" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
-          <input type="number" step="0.01" inputMode="decimal" value={debt.amount} onChange={(event) => setDebt((current) => ({ ...current, amount: event.target.value }))} placeholder="Amount in NGN" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
+          <CurrencyAmountInput id="wealth-debt-amount" value={debt.amount} currency={debtCurrency}
+            onChange={amount => setDebt(current => ({ ...current, amount }))} onCurrencyChange={setDebtCurrency}
+            sourceMoney={debtSource} onSourceChange={setDebtSource} quote={rate} />
           <input type="date" value={debt.dueDate} onChange={(event) => setDebt((current) => ({ ...current, dueDate: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" />
           <textarea value={debt.note} onChange={(event) => setDebt((current) => ({ ...current, note: event.target.value }))} placeholder="Optional note" className="w-full h-20 resize-none bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" />
         </div>
@@ -576,22 +599,27 @@ export default function WealthPage() {
       <CreateModal isOpen={Boolean(repayingDebt)} onClose={() => setRepayingDebt(null)} title={repayingDebt?.kind === 'receivable' ? 'Record repayment received' : 'Record debt repayment'} onSubmit={repayDebt}>
         <div className="space-y-3">
           <p className="text-xs text-[var(--theme-text-muted)]">Outstanding: {repayingDebt ? money(repayingDebt.outstanding_amount) : '—'}</p>
-          <input type="number" step="0.01" inputMode="decimal" value={repaymentAmount} onChange={(event) => setRepaymentAmount(event.target.value)} placeholder="Actual repayment amount" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
+          <CurrencyAmountInput id="wealth-repayment-amount" label="Actual repayment" value={repaymentAmount} currency={repaymentCurrency}
+            onChange={setRepaymentAmount} onCurrencyChange={setRepaymentCurrency}
+            sourceMoney={repaymentSource} onSourceChange={setRepaymentSource} quote={rate} />
         </div>
       </CreateModal>
 
       <CreateModal isOpen={showExpected} onClose={() => setShowExpected(false)} title="Add expected money" onSubmit={saveExpected}>
         <div className="space-y-4">
-          <p className="text-xs text-[var(--theme-text-muted)]">{manualMoneyHint}</p>
           <select value={expected.direction} onChange={(event) => setExpected((current) => ({ ...current, direction: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white">
             <option value="income" className="bg-[#0B2A3D]">Expected income</option>
             <option value="expense" className="bg-[#0B2A3D]">Expected expense</option>
           </select>
           <input value={expected.title} onChange={(event) => setExpected((current) => ({ ...current, title: event.target.value }))} placeholder="e.g. Salary, Rent, Freelance payment" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
-          <div className="grid grid-cols-2 gap-3">
-            <input type="number" step="0.01" inputMode="decimal" value={expected.amountMin} onChange={(event) => setExpected((current) => ({ ...current, amountMin: event.target.value }))} placeholder="Minimum NGN" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
-            <input type="number" step="0.01" inputMode="decimal" value={expected.amountMax} onChange={(event) => setExpected((current) => ({ ...current, amountMax: event.target.value }))} placeholder="Maximum NGN (optional)" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" />
-          </div>
+          <CurrencyAmountInput id="wealth-expected-amount" label="Expected amount" value={expected.amountMin} currency={expectedCurrency}
+            onChange={amountMin => setExpected(current => ({ ...current, amountMin }))}
+            onCurrencyChange={next => { setExpectedCurrency(next); setExpected(current => ({ ...current, amountMax: '' })); }}
+            sourceMoney={expectedSource} onSourceChange={setExpectedSource} quote={rate} maximum={expected.amountMax} />
+          <label className="block text-xs text-white/75">Maximum ({expectedCurrency}, optional)
+            <input type="text" inputMode="decimal" value={expected.amountMax} onChange={event => { setExpectedSource(null); setExpected(current => ({ ...current, amountMax: event.target.value })); }}
+              placeholder="Leave empty for an exact amount" className="mt-1 min-h-11 w-full rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-sm text-white" />
+          </label>
           <select value={expected.frequency} onChange={(event) => setExpected((current) => ({ ...current, frequency: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white">
             <option value="one_off" className="bg-[#0B2A3D]">One off</option>
             <option value="weekly" className="bg-[#0B2A3D]">Weekly</option>
@@ -616,7 +644,9 @@ export default function WealthPage() {
             {confirmingFlow?.amount_max && Number(confirmingFlow.amount_max) !== Number(confirmingFlow.amount_min) ? ` – ${money(confirmingFlow.amount_max)}` : ''}
           </p>
           <p className="text-xs text-white/70">The actual amount can be below or above the forecast range. CrysTrack records what really happened.</p>
-          <input type="number" step="0.01" inputMode="decimal" value={actualAmount} onChange={(event) => setActualAmount(event.target.value)} placeholder="Actual amount received / paid" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
+          <CurrencyAmountInput id="wealth-actual-amount" label="Actual amount" value={actualAmount} currency={actualCurrency}
+            onChange={setActualAmount} onCurrencyChange={setActualCurrency}
+            sourceMoney={actualSource} onSourceChange={setActualSource} quote={rate} />
         </div>
       </CreateModal>
       <AnimatePresence>

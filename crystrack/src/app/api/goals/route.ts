@@ -80,10 +80,10 @@ export async function POST(request: Request) {
 
   const deadlineReminder = body.deadlineReminderConfig || {};
   const deadlineReminderConfig = {
-    enabled: body.deadline ? deadlineReminder.enabled !== false : false,
+    enabled: Boolean(body.deadline && deadlineReminder.enabled === true),
     offsetMinutes: Array.isArray(deadlineReminder.offsetMinutes)
       ? Array.from(new Set<number>(deadlineReminder.offsetMinutes.map(Number).filter((minutes: number) => Number.isFinite(minutes) && minutes >= 0))).sort((a, b) => b - a)
-      : [10080, 4320, 1440],
+      : [1440],
     channels: normaliseChannels(deadlineReminder.channels || checkin.channels),
   };
 

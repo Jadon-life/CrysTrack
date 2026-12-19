@@ -62,7 +62,8 @@ test('reminders remain server-dispatched with delivery safeguards', () => {
   assert.match(dispatcher, /MAX_DELIVERY_ATTEMPTS/);
   const sw = read('public/sw.js');
   // Offline shell worker: network-first, no push handler, never /api/.
-  assert.doesNotMatch(sw, /addEventListener\('push'/);
+  assert.match(sw, /addEventListener\('push'/);
+  assert.match(sw, /renotify: false/);
   assert.match(sw, /NETWORK-FIRST/);
   assert.match(sw, /startsWith\('\/api\/'\)\) return/);
 });

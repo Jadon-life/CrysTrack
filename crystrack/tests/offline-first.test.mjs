@@ -207,7 +207,7 @@ test('worker is network-first for navigations and only falls back when fetch fai
       return new Response('live app', { status: 200 });
     },
   });
-  assert.deepEqual(Object.keys(events).sort(), ['activate', 'fetch', 'install', 'message', 'sync']);
+  assert.deepEqual(Object.keys(events).sort(), ['activate', 'fetch', 'install', 'message', 'notificationclick', 'push', 'sync']);
   let installWork;
   events.install({ waitUntil: (p) => { installWork = p; } });
   await installWork;
@@ -255,7 +255,8 @@ test('worker never intercepts API, non-GET, cross-origin, or caches auth pages',
     for (const key of entries.keys()) assert.doesNotMatch(String(key), /\/auth/);
   }
   const sw = fs.readFileSync('public/sw.js', 'utf8');
-  assert.doesNotMatch(sw, /addEventListener\('push'/);
+  assert.match(sw, /addEventListener\('push'/);
+  assert.match(sw, /renotify: false/);
   assert.doesNotMatch(sw, /registration\.unregister/);
 });
 

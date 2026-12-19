@@ -89,6 +89,18 @@ const flow = (direction, min, max = null, extras = {}) => ({
   status: 'active',
   ...extras,
 });
+test('source dollars survive reporting without changing book totals, and mismatched provenance is rejected', () => {
+  const { confirmSourceMoney } = load('src/lib/wealth-source-money.ts');
+  const source = confirmSourceMoney('1.25', { usdNgn: 1600, updatedAt: '2026-10-19T00:00:00Z' }, '', new Date('2026-10-19T01:00:00Z'));
+  const input = snap([b('income', '2000.00')]);
+  input.entries[0].amount = '2000.00';
+  input.entries[0].source_money = source;
+  const result = report(input, uid);
+  assert.equal(result.summary.availableBalance, '2000.00');
+  assert.deepEqual(result.entries[0].source_money, source);
+  input.entries[0].amount = '2001.00';
+  assert.throws(() => report(input, uid), /Source conversion mismatch/);
+});
 test('complete grouped cents and large exact totals never cross Number authority', () => {
   const s = report(
     snap([b('income', '20.05', '2026-09', 'Other', 2005), b('expense', '0.30')]),
@@ -374,7 +386,7 @@ test('AI wealth context shares exact authority and saved-zone metadata without p
       };
     },
     async rpc(name) {
-      assert.equal(name, 'wealth_overview_read');
+      assert.equal(name, 'wealth_overview_currency_read');
       return { data: raw, error: null };
     },
   };

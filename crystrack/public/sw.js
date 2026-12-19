@@ -15,13 +15,14 @@
  * - Updates replace only this worker's versioned caches, then claim
  *   clients. A broken update can at worst lose the offline shell; the
  *   network path above keeps working regardless.
- * - No push/notification handlers: push stays paused.
+ * - Push handlers only display notifications; they never alter navigation caching.
  */
-const VERSION = 'v3';
+const VERSION = 'v4';
 const SHELL_CACHE = `crystrack-shell-${VERSION}`;
 const STATIC_CACHE = `crystrack-static-${VERSION}`;
 const KNOWN_CACHES = [SHELL_CACHE, STATIC_CACHE];
 let shellGeneration = 0;
+const blockedPushOwners = new Set();
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
@@ -132,8 +133,73 @@ self.addEventListener('sync', event => {
 });
 
 self.addEventListener('message', event => {
+  if (event.data?.type === 'crystrack-push-disabled') blockedPushOwners.add(event.data.ownerId || '*');
+  if (event.data?.type === 'crystrack-push-enabled') { blockedPushOwners.delete(event.data.ownerId); blockedPushOwners.delete('*'); }
   if (event.data && event.data.type === 'crystrack-clear-shell') {
     shellGeneration += 1;
     event.waitUntil(caches.delete(SHELL_CACHE));
   }
+});
+
+// No private content is displayed without this device's explicit owner consent.
+function pushOwnerMatches(ownerId) {
+  if (typeof ownerId !== 'string' || !ownerId || blockedPushOwners.has('*') || blockedPushOwners.has(ownerId)) return Promise.resolve(false);
+  return new Promise(resolve => {
+    try {
+      const request = indexedDB.open('crystrack-push-consent', 1);
+      request.onupgradeneeded = () => request.result.createObjectStore('owner');
+      request.onerror = () => resolve(false);
+      request.onsuccess = () => {
+        const database = request.result;
+        try {
+          const transaction = database.transaction('owner', 'readonly');
+          const current = transaction.objectStore('owner').get('current');
+          current.onsuccess = () => resolve(current.result?.enabled === true && current.result.ownerId === ownerId && !blockedPushOwners.has('*') && !blockedPushOwners.has(ownerId));
+          current.onerror = () => resolve(false);
+          transaction.oncomplete = transaction.onabort = () => database.close();
+        } catch { database.close(); resolve(false); }
+      };
+    } catch { resolve(false); }
+  });
+}
+
+async function pushDisplayAllowed(ownerId) {
+  if (!await pushOwnerMatches(ownerId)) return false;
+  try {
+    const response = await fetch('/api/push/authorize', { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(8000) });
+    if (!response.ok) return false;
+    const current = await response.json();
+    return current.enabled === true && current.ownerId === ownerId && await pushOwnerMatches(ownerId);
+  } catch { return false; }
+}
+
+// Push delivery shares this worker without touching the network-first fetch path.
+self.addEventListener('push', event => {
+  let payload;
+  try { payload = event.data?.json(); } catch { return; }
+  if (!payload || typeof payload.title !== 'string' || typeof payload.body !== 'string') return;
+  const allowed = new Set(['/', '/tasks', '/assignments', '/calendar', '/finance', '/goals']);
+  const url = allowed.has(payload.url) ? payload.url : '/';
+  event.waitUntil((async () => {
+    if (!await pushDisplayAllowed(payload.ownerId)) return;
+    await self.registration.showNotification(payload.title.slice(0, 120), {
+      body: payload.body.slice(0, 1600), icon: '/icons/icon-192.png',
+      tag: typeof payload.tag === 'string' ? payload.tag.slice(0, 200) : 'crystrack-reminder',
+      renotify: false, silent: true, data: { url, ownerId: payload.ownerId },
+    });
+  })());
+});
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  const allowed = new Set(['/', '/tasks', '/assignments', '/calendar', '/finance', '/goals']);
+  const path = allowed.has(event.notification.data?.url) ? event.notification.data.url : '/';
+  const target = new URL(path, self.location.origin).href;
+  event.waitUntil((async () => {
+    if (!await pushDisplayAllowed(event.notification.data?.ownerId)) return;
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const existing = windows.find(client => client.url === target);
+    if (existing) return existing.focus();
+    return self.clients.openWindow(target);
+  })());
 });

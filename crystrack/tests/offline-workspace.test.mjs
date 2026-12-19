@@ -12,10 +12,11 @@ const html=readFileSync('public/offline.html','utf8');
 
 test('offline workspace JS is valid and no private responses enter the service-worker cache',()=>{
   execFileSync(process.execPath,['--check','public/offline-workspace.js']);
-  // Shell worker: network-first, never intercepts /api/, no push handler.
+  // Shell worker: network-first, never intercepts /api/; push never changes that fetch path.
   assert.match(sw,/NETWORK-FIRST/);
   assert.match(sw,/startsWith\('\/api\/'\)\) return/);
-  assert.doesNotMatch(sw,/addEventListener\('push'/);
+  assert.match(sw,/addEventListener\('push'/);
+  assert.match(sw,/renotify: false/);
   assert.match(settings,/encrypt pending captures and saved reads/);
   assert.match(settings,/unlockOfflineProtection\(passphrase\)/);
   assert.doesNotMatch(settings,/registerCrysTrackServiceWorker/);
