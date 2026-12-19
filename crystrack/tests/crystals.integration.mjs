@@ -20,7 +20,7 @@ function fixture(routines=1) {
 const tick=(u,id,status,rev=1,key=randomUUID())=>json(u,`daily_set_outcome('2026-09-21','${id}','${status}',${rev},'${key}')`);
 const configure=(u,enabled)=>{const state=json(u,'sep28_crystal_state()');return json(u,`sep28_crystal_configure(${enabled},${state.revision})`);};
 function expense(u,{kind='expense',id=randomUUID(),extra=''}={}) {
- owner(u,`INSERT INTO money_entries(id,user_id,type,flow_kind,amount${extra?',debt_id':''}) VALUES('${id}','${u}','${kind}','${kind}',2500.25${extra?','+quote(extra):''})`);return id;
+ const sql = `INSERT INTO money_entries(id,user_id,type,flow_kind,amount${extra?',debt_id':''}) VALUES('${id}','${u}','${kind}','${kind}',2500.25${extra?','+quote(extra):''})`; if (extra) localSql(`BEGIN;SET LOCAL request.jwt.claims='{"sub":"${u}","role":"authenticated"}';${sql};COMMIT;`); else owner(u,sql); return id;
 }
 function concurrent(sql) {
  assertTarget();return new Promise(resolve=>{
@@ -88,12 +88,14 @@ test('spending grants fixed 5 independent of amount; edits/deletes reconcile and
  owner(u,`UPDATE money_entries SET type='income',flow_kind='income' WHERE id='${id}'`);assert.equal(total(u),'0');
  owner(u,`UPDATE money_entries SET type='expense',flow_kind='expense' WHERE id='${id}'`);assert.equal(total(u),'5');
  owner(u,`DELETE FROM money_entries WHERE id='${id}'`);assert.equal(total(u),'0');
- for(const kind of ['income','saving','transfer'])expense(u,{kind});assert.equal(total(u),'0');
+ for(const kind of ['income','transfer'])expense(u,{kind});
+ owner(u,`SELECT finance_entry_submit('${randomUUID()}','saving',2500.25,NULL,NULL,NULL,NULL,NULL)`);
+ assert.equal(total(u),'0');
 });
 test('automatic and service-role rows stay ineligible even after origin FK clearing or edits',()=>{
- const {u}=fixture(0);const debt=randomUUID();owner(u,`INSERT INTO wealth_debts(id,user_id,kind,counterparty,original_amount,outstanding_amount) VALUES('${debt}','${u}','liability','Synthetic',100,100)`);
+ const {u}=fixture(0);const debt=randomUUID();localSql(`INSERT INTO wealth_debts(id,user_id,kind,counterparty,original_amount,outstanding_amount) VALUES('${debt}','${u}','liability','Synthetic',100,100)`);
  const automatic=expense(u,{extra:debt});assert.equal(total(u),'0');
- owner(u,`DELETE FROM wealth_debts WHERE id='${debt}'`);owner(u,`UPDATE money_entries SET type='income',flow_kind='income' WHERE id='${automatic}'`);owner(u,`UPDATE money_entries SET type='expense',flow_kind='expense' WHERE id='${automatic}'`);assert.equal(total(u),'0');
+ localSql(`DELETE FROM wealth_debts WHERE id='${debt}'`);owner(u,`UPDATE money_entries SET type='income',flow_kind='income' WHERE id='${automatic}'`);owner(u,`UPDATE money_entries SET type='expense',flow_kind='expense' WHERE id='${automatic}'`);assert.equal(total(u),'0');
  const server=randomUUID();localSql(`INSERT INTO money_entries(id,user_id,type,flow_kind,amount) VALUES('${server}','${u}','expense','expense',10)`);
  owner(u,`UPDATE money_entries SET type='income',flow_kind='income' WHERE id='${server}'`);owner(u,`UPDATE money_entries SET type='expense',flow_kind='expense' WHERE id='${server}'`);assert.equal(total(u),'0');
 });

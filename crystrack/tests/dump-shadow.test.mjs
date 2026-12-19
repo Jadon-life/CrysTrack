@@ -32,7 +32,7 @@ function run(pairs, now = T0, userId = 'user-1') {
   let state = initialShadowState(userId, T0);
   let decision = null;
   for (const [live, sh] of pairs) {
-    ({ state, decision } = applyScoredDump(state, { userId, live, shadow: sh }, now));
+    ({ state, decision } = applyScoredDump(state, { userId, live, shadow: sh }, now, CANDIDATE_VERSION));
     if (decision.action !== 'continue') break;
   }
   return { state, decision };
@@ -40,6 +40,29 @@ function run(pairs, now = T0, userId = 'user-1') {
 const both = (n) => Array.from({ length: n }, () => [win, win]);
 const shadowOnly = (n) => Array.from({ length: n }, () => [lose, win]);
 const liveOnly = (n) => Array.from({ length: n }, () => [win, lose]);
+
+test('live scoring cannot promote a candidate awaiting independent validation', () => {
+  let state = initialShadowState('user-1', T0);
+  for (let i = 0; i < SHADOW_RULES.hardScored; i += 1) {
+    const result = applyScoredDump(state, { userId: 'user-1', live: lose, shadow: win }, day(45));
+    state = result.state;
+    assert.equal(result.decision.action, 'continue');
+  }
+  assert.equal(state.liveVersion, LIVE_BASELINE_VERSION);
+  assert.equal(state.shadowFullyCorrect, SHADOW_RULES.hardScored);
+  assert.equal(modelWeights('constructor'), null);
+});
+
+test('persisted candidate versions cannot become live through reads or rollback history', () => {
+  const state = shadow.stateFromRow({
+    live_version: CANDIDATE_VERSION, shadow_version: CANDIDATE_VERSION, status: 'shadowing',
+    history: [LIVE_BASELINE_VERSION, CANDIDATE_VERSION],
+  }, 'user-1');
+  assert.equal(state.liveVersion, LIVE_BASELINE_VERSION);
+  assert.equal(state.shadowVersion, CANDIDATE_VERSION);
+  assert.deepEqual(state.history, [LIVE_BASELINE_VERSION]);
+  assert.equal(rollbackShadow(state).liveVersion, LIVE_BASELINE_VERSION);
+});
 
 test('rules are exactly Emmanuel\u2019s thresholds', () => {
   assert.deepEqual({ ...SHADOW_RULES }, {
@@ -113,10 +136,10 @@ test('hard decision at 30 days after minimum 30: strictly ahead promotes', () =>
   let state = initialShadowState('user-1', T0);
   let decision;
   for (const [live, sh] of [...both(29), ...shadowOnly(1)]) {
-    ({ state, decision } = applyScoredDump(state, { userId: 'user-1', live, shadow: sh }, day(29)));
+    ({ state, decision } = applyScoredDump(state, { userId: 'user-1', live, shadow: sh }, day(29), CANDIDATE_VERSION));
   }
   assert.equal(decision.action, 'continue'); // day 29, lead only +1
-  ({ state, decision } = applyScoredDump(state, { userId: 'user-1', live: win, shadow: win }, day(30)));
+  ({ state, decision } = applyScoredDump(state, { userId: 'user-1', live: win, shadow: win }, day(30), CANDIDATE_VERSION));
   assert.equal(decision.action, 'promote');
   assert.match(decision.reason, /hard decision \(30 days\)/);
 });
@@ -125,14 +148,14 @@ test('fewer than 30 by day 30 extends: no tiny-sample decision', () => {
   let state = initialShadowState('user-1', T0);
   let decision;
   for (const [live, sh] of shadowOnly(10)) {
-    ({ state, decision } = applyScoredDump(state, { userId: 'user-1', live, shadow: sh }, day(45)));
+    ({ state, decision } = applyScoredDump(state, { userId: 'user-1', live, shadow: sh }, day(45), CANDIDATE_VERSION));
   }
   assert.equal(decision.action, 'continue');
   assert.match(decision.reason, /insufficient data/);
   assert.equal(state.status, 'shadowing');
   // Once 30 is reached (even long after day 30) hard rule applies at once.
   for (const [live, sh] of both(20)) {
-    ({ state, decision } = applyScoredDump(state, { userId: 'user-1', live, shadow: sh }, day(46)));
+  ({ state, decision } = applyScoredDump(state, { userId: 'user-1', live, shadow: sh }, day(46), CANDIDATE_VERSION));
     if (decision.action !== 'continue') break;
   }
   assert.equal(decision.action, 'promote'); // shadow 30/30 vs live 20/30, strictly ahead

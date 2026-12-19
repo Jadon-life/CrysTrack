@@ -32,6 +32,7 @@ const filterClass =
 const deadlineDay = (value: string, timeZone: string) => new Intl.DateTimeFormat('en-GB', {
   timeZone, weekday: 'short', day: 'numeric', month: 'short',
 }).format(new Date(value));
+type WatchlistItem = { id: string; title: string; course_code?: string; legacy_review_version?: string | null };
 
 export default function AssignmentsPage() {
   const searchParams = useSearchParams();
@@ -44,9 +45,9 @@ export default function AssignmentsPage() {
   const [channels, setChannels] = useState<string[]>(['push']);
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [watchlistOpen, setWatchlistOpen] = useState(false);
-  const [watchlist, setWatchlist] = useState<{ id: string; title: string; course_code?: string }[] | null>(null);
+  const [watchlist, setWatchlist] = useState<WatchlistItem[] | null>(null);
   const [watchlistError, setWatchlistError] = useState(false);
-  const [firmDate, setFirmDate] = useState<{ id: string; date: string } | null>(null);
+  const [firmDate, setFirmDate] = useState<{ item: WatchlistItem; date: string } | null>(null);
   const [nextAssignment, setNextAssignment] = useState<AssignmentRow | null>(null);
   const [filters, setFilters] = useState({
     search: '',
@@ -146,11 +147,13 @@ export default function AssignmentsPage() {
   const saveFirmDate = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!firmDate?.date || busy) return;
-    setBusy(firmDate.id);
+    const { item, date } = firmDate;
+    setBusy(item.id);
     setError('');
     try {
-      const result = await post(`/api/dumps/items/${firmDate.id}/confirm`, {
-        action: 'confirm', eventDate: firmDate.date, dateCertainty: 'confirmed',
+      const result = await post(`/api/dumps/items/${item.id}/confirm`, {
+        action: 'confirm', eventDate: date, dateCertainty: 'confirmed',
+        ...(item.legacy_review_version ? { reviewVersion: item.legacy_review_version } : {}),
       });
       if (result.item?.created_record_type !== 'assignment') throw new Error('The date was not confirmed. Refresh and try again.');
       setFirmDate(null);
@@ -295,13 +298,13 @@ export default function AssignmentsPage() {
             {item.course_code && <p className="proto-eyebrow">{item.course_code}</p>}
             <h3 className="text-base">{item.title}</h3>
             <p className="sub mb-2">Waiting for an exact day. Nothing has been added to your calendar.</p>
-            {firmDate?.id === item.id ? <form className="flex flex-wrap items-end gap-2" onSubmit={saveFirmDate}>
+            {firmDate?.item.id === item.id ? <form className="flex flex-wrap items-end gap-2" onSubmit={saveFirmDate}>
               <label className="text-xs">Firm date<input className={`${filterClass} block`} type="date" required value={firmDate.date}
-                onChange={event => setFirmDate({ id: item.id, date: event.target.value })} /></label>
+                onChange={event => setFirmDate({ item: firmDate.item, date: event.target.value })} /></label>
               <button className="arctic-btn" type="submit" disabled={Boolean(busy)}>Save date</button>
               <button className="arctic-btn" type="button" onClick={() => setFirmDate(null)} disabled={Boolean(busy)}>Cancel</button>
             </form> : <button className="arctic-btn" type="button" disabled={isRestrictedPreview()}
-              aria-label={`Set a firm date for ${item.title}`} onClick={() => setFirmDate({ id: item.id, date: '' })}>Set a firm date</button>}
+              aria-label={`Set a firm date for ${item.title}`} onClick={() => setFirmDate({ item, date: '' })}>Set a firm date</button>}
           </li>)}</ul>
           : <p className="mt-3">Nothing on the Watchlist.</p>}
       </GlassCard>}

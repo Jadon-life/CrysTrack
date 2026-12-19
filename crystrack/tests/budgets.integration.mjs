@@ -89,10 +89,11 @@ function entry(
   extra = '',
 ) {
   const id = randomUUID();
-  owner(
-    u,
-    `INSERT INTO money_entries(id,user_id,type,flow_kind,category,amount,date${extra ? ',expected_flow_id' : ''}) VALUES('${id}','${u}',${q(type)},${kind === null ? 'NULL' : q(kind)},${category === null ? 'NULL' : q(category)},${q(amount)},${q(date)}${extra ? ',' + q(extra) : ''})`,
-  );
+  const sql = `INSERT INTO money_entries(id,user_id,type,flow_kind,category,amount,date${extra ? ',expected_flow_id' : ''}) VALUES('${id}','${u}',${q(type)},${kind === null ? 'NULL' : q(kind)},${category === null ? 'NULL' : q(category)},${q(amount)},${q(date)}${extra ? ',' + q(extra) : ''})`;
+  // Preserve the legacy shape (e.g. expense type with savings flow) as
+  // historical synthetic data rather than giving the browser DML rights.
+  if (extra || ['saving', 'savings_release', 'borrow', 'lend', 'liability_repayment', 'receivable_repayment'].includes(kind)) localSql(sql);
+  else owner(u, sql);
   return id;
 }
 function snapshot(u) {
@@ -193,9 +194,10 @@ test('source edits, reclassification and hard deletes refresh exact spending wit
   owner(u, `UPDATE money_entries SET category='Transport',amount=12.34 WHERE id='${id}'`);
   assert.equal(item(u).spent, '0.00');
   assert.equal(item(u, 'Transport').spent, '12.34');
-  owner(u, `UPDATE money_entries SET flow_kind='saving' WHERE id='${id}'`);
+  fails(() => owner(u, `UPDATE money_entries SET flow_kind='saving' WHERE id='${id}'`));
+  localSql(`UPDATE money_entries SET flow_kind='saving' WHERE id='${id}'`);
   assert.equal(item(u, 'Transport').spent, '0.00');
-  owner(u, `UPDATE money_entries SET flow_kind='expense' WHERE id='${id}'`);
+  localSql(`UPDATE money_entries SET flow_kind='expense' WHERE id='${id}'`);
   assert.equal(item(u, 'Transport').spent, '12.34');
   owner(u, `DELETE FROM money_entries WHERE id='${id}'`);
   assert.equal(item(u, 'Transport').spent, '0.00');

@@ -1,0 +1,253 @@
+-- Candidate only. Historical filing conflicts are surfaced for review, never repaired here.
+BEGIN;
+
+CREATE SCHEMA crystrack_dump_filing;
+REVOKE ALL ON SCHEMA crystrack_dump_filing FROM PUBLIC, anon, authenticated, service_role;
+CREATE TABLE crystrack_dump_filing.receipts (
+  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  item_id uuid NOT NULL REFERENCES public.dump_items(id) ON DELETE CASCADE,
+  transition text NOT NULL CHECK (transition IN ('file', 'firm_date', 'dismiss')),
+  submission jsonb NOT NULL,
+  result jsonb NOT NULL,
+  PRIMARY KEY (user_id, item_id, transition)
+);
+ALTER TABLE crystrack_dump_filing.receipts ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON crystrack_dump_filing.receipts FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE FUNCTION crystrack_dump_filing.snapshot(p_item public.dump_items, p_kind text)
+RETURNS jsonb LANGUAGE sql IMMUTABLE SET search_path = '' AS $$
+  SELECT jsonb_build_object('type', p_kind, 'title', p_item.title, 'amount', p_item.amount,
+    'courseCode', p_item.course_code, 'eventDate', p_item.event_date, 'dateCertainty', p_item.date_certainty)
+    || (SELECT jsonb_object_agg(k, coalesce(p_item.extracted->k, 'null'::jsonb))
+        FROM unnest(ARRAY['category','frequency','weekday','counterparty','debtKind','direction','wealthCategory','venue']) k);
+$$;
+
+CREATE FUNCTION public.dump_item_file(p_id uuid, p_input jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  owner_id uuid := auth.uid();
+  original public.dump_items;
+  item public.dump_items;
+  receipt crystrack_dump_filing.receipts;
+  action text := p_input->>'action';
+  transition_name text := 'file';
+  kind text;
+  frequency text;
+  weekday integer;
+  schedule_days integer[];
+  checkin jsonb;
+  wealth_category text;
+  amount numeric;
+  event_time timestamptz;
+  saved_zone text;
+  budget public.wealth_monthly_budgets;
+  budget_month date;
+  target_id uuid;
+  destination text;
+  destination_id uuid := p_id;
+  filed jsonb;
+  proposed jsonb;
+  corrected jsonb;
+  changed jsonb;
+  message text;
+  result jsonb;
+BEGIN
+  IF owner_id IS NULL THEN RAISE EXCEPTION 'Unauthorized' USING ERRCODE = '42501'; END IF;
+  IF jsonb_typeof(p_input) IS DISTINCT FROM 'object' OR action IS NULL OR action NOT IN ('confirm', 'dismiss')
+    OR EXISTS (SELECT 1 FROM jsonb_object_keys(p_input) k WHERE k NOT IN
+      ('action','correctedType','counterparty','title','amount','courseCode','eventDate','dateCertainty',
+       'category','frequency','weekday','debtKind','direction','wealthCategory','venue'))
+    OR octet_length(p_input::text) > 4096 THEN
+    RAISE EXCEPTION 'Invalid confirmation request' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT * INTO original FROM public.dump_items WHERE id = p_id AND user_id = owner_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Item not found' USING ERRCODE = 'PT404'; END IF;
+  -- The row lock is shared with both cancellation endpoints' UPDATE statements.
+  SELECT * INTO receipt FROM crystrack_dump_filing.receipts
+    WHERE user_id = owner_id AND item_id = p_id AND submission = p_input LIMIT 1;
+  IF FOUND THEN RETURN receipt.result || jsonb_build_object('replayed', true); END IF;
+
+  IF action = 'dismiss' THEN
+    IF original.status = 'confirmed' THEN RAISE EXCEPTION 'This item has already been filed' USING ERRCODE = 'PT409'; END IF;
+    IF original.status = 'dismissed' THEN RETURN jsonb_build_object('item', to_jsonb(original), 'replayed', true); END IF;
+    UPDATE public.dump_items SET status = 'dismissed', reviewed_at = now() WHERE id = p_id RETURNING * INTO item;
+    result := jsonb_build_object('item', to_jsonb(item));
+    INSERT INTO crystrack_dump_filing.receipts VALUES (owner_id, p_id, 'dismiss', p_input, result);
+    RETURN result;
+  END IF;
+  IF original.status = 'dismissed' THEN
+    RAISE EXCEPTION 'This item was cancelled and cannot be filed.' USING ERRCODE = 'PT409';
+  END IF;
+  IF original.status = 'confirmed' THEN
+    IF original.created_record_type = 'dump_item_watchlist' AND original.final_type = 'assignment'
+      AND p_input->>'dateCertainty' = 'confirmed' AND p_input->>'eventDate' IS NOT NULL
+      AND coalesce(p_input->>'correctedType', 'assignment') = 'assignment' THEN
+      transition_name := 'firm_date';
+    ELSIF NOT EXISTS (SELECT 1 FROM crystrack_dump_filing.receipts WHERE user_id = owner_id AND item_id = p_id)
+      AND p_input = '{"action":"confirm"}'::jsonb THEN
+      RETURN jsonb_build_object('item', to_jsonb(original), 'replayed', true);
+    ELSE
+      RAISE EXCEPTION 'This item has already been filed with different details' USING ERRCODE = 'PT409';
+    END IF;
+  END IF;
+  IF transition_name = 'file' AND original.extracted->>'question' IS NOT NULL AND p_input->>'correctedType' IS NULL THEN
+    RAISE EXCEPTION '%', original.extracted->>'question' USING ERRCODE = 'PT400';
+  END IF;
+
+  kind := CASE WHEN transition_name = 'firm_date' THEN 'assignment' ELSE coalesce(p_input->>'correctedType', original.proposed_type) END;
+  item := original;
+  item.title := btrim(coalesce(p_input->>'title', original.title));
+  amount := CASE WHEN p_input ? 'amount' THEN (p_input->>'amount')::numeric ELSE original.amount END;
+  item.course_code := coalesce(p_input->>'courseCode', original.course_code);
+  item.event_date := CASE WHEN p_input ? 'eventDate' THEN (p_input->>'eventDate')::date ELSE original.event_date END;
+  item.date_certainty := CASE WHEN item.event_date IS NULL THEN 'unknown' ELSE coalesce(p_input->>'dateCertainty', original.date_certainty) END;
+  item.extracted := original.extracted || coalesce((SELECT jsonb_object_agg(key, value)
+    FROM jsonb_each(p_input) WHERE key IN ('category','frequency','weekday','counterparty','debtKind','direction','wealthCategory','venue')
+      AND value <> 'null'::jsonb), '{}'::jsonb);
+  IF kind NOT IN ('task','assignment','expense','income','goal','note','bill','budget','expected','debt')
+    OR length(item.title) NOT BETWEEN 1 AND 255 OR length(item.course_code) > 20
+    OR item.date_certainty NOT IN ('confirmed','tentative','unknown')
+    OR (item.event_date IS NOT NULL AND NOT isfinite(item.event_date))
+    OR (amount IS NOT NULL AND NOT (amount > 0 AND amount <= 100000000 AND amount = trunc(amount, 2))) THEN
+    RAISE EXCEPTION 'Invalid filing details or amount precision' USING ERRCODE = '22023';
+  END IF;
+  -- Assign the exact amount only after validating it, before the column typmod can round.
+  item.amount := amount;
+  frequency := item.extracted->>'frequency';
+  IF item.extracted->>'weekday' ~ '^[0-6]$' THEN weekday := (item.extracted->>'weekday')::integer; END IF;
+  wealth_category := coalesce(item.extracted->>'wealthCategory', 'Other');
+  event_time := (item.event_date + time '12:00') AT TIME ZONE 'UTC';
+
+  IF kind IN ('expense','income','bill','budget','expected','debt') OR (kind = 'goal' AND item.extracted->>'category' = 'savings') THEN
+    IF coalesce(item.currency, 'NGN') <> 'NGN' THEN
+      RAISE EXCEPTION 'This amount is in a foreign currency. Use the currency-aware Wealth entry flow.' USING ERRCODE = '22023';
+    END IF;
+    IF amount IS NULL THEN RAISE EXCEPTION 'Add a valid positive amount before confirming money.' USING ERRCODE = '22023'; END IF;
+  END IF;
+
+  IF kind IN ('expense','income') OR (kind = 'goal' AND item.extracted->>'category' = 'savings') THEN
+    -- Same owner lock as migration 0033, always before taking a target row lock.
+    PERFORM pg_advisory_xact_lock(hashtextextended('crystrack-finance-entry:' || owner_id::text, 0));
+    IF EXISTS (SELECT 1 FROM public.money_entries WHERE id = p_id) THEN
+      RAISE EXCEPTION 'An earlier filing needs reconciliation before retry' USING ERRCODE = 'PT409';
+    END IF;
+    IF kind = 'goal' THEN
+      SELECT id INTO target_id FROM public.finance_targets WHERE user_id = owner_id AND status = 'active' ORDER BY created_at, id LIMIT 1 FOR UPDATE;
+      IF NOT FOUND THEN
+        INSERT INTO public.finance_targets(user_id, title, target_amount, current_amount, description)
+          VALUES (owner_id, 'Savings', amount, 0, 'Default savings target created from a dump.') RETURNING id INTO target_id;
+      END IF;
+      PERFORM public.finance_entry_submit(p_id, 'saving', amount, event_time, 'dump', 'Savings', item.title, target_id);
+      destination := 'savings_contribution'; message := 'Filed as savings into your Wealth target.';
+    ELSE
+      PERFORM public.finance_entry_submit(p_id, kind, amount, event_time, 'dump', item.extracted->>'category',
+        item.title || CASE WHEN item.course_code IS NULL THEN '' ELSE ' (' || item.course_code || ')' END, NULL);
+      destination := 'money_entry';
+    END IF;
+  ELSIF kind = 'goal' THEN
+    IF frequency = 'daily' OR (frequency = 'weekly' AND weekday IS NOT NULL) THEN
+      checkin := jsonb_build_object('frequency', frequency, 'days', CASE WHEN frequency = 'daily' THEN '[]'::jsonb ELSE jsonb_build_array(weekday) END,
+        'time', '20:00', 'channels', jsonb_build_array('push'));
+    END IF;
+    INSERT INTO public.goals(id,user_id,title,description,deadline,category,status,checkin_config)
+      VALUES (p_id,owner_id,item.title,CASE WHEN frequency IS NOT NULL AND checkin IS NULL THEN 'Repeats ' || frequency || ' — from a dump.' END,
+        event_time,coalesce(item.extracted->>'category', item.course_code),'active',
+        coalesce(checkin,'{"frequency":"weekly","days":[],"time":"20:00","channels":["push"]}'::jsonb));
+    destination := 'goal';
+  ELSIF kind = 'assignment' THEN
+    IF item.date_certainty = 'confirmed' AND item.event_date IS NOT NULL THEN
+      saved_zone := crystrack_assignments.zone(owner_id);
+      event_time := (item.event_date + time '12:00') AT TIME ZONE saved_zone;
+      IF (event_time AT TIME ZONE saved_zone)::date IS DISTINCT FROM item.event_date THEN
+        RAISE EXCEPTION 'Choose a valid day in your scheduling timezone.' USING ERRCODE = '22023';
+      END IF;
+      PERFORM public.assignment_mutate('create', p_id, NULL, jsonb_build_object('title', item.title, 'description', NULL,
+        'deadline', event_time, 'priority', 'medium', 'category', item.course_code,
+        'reminder_config', '{"enabled":true,"channels":["push"],"offsetMinutes":[1440,120]}'::jsonb, 'timezone', saved_zone));
+      destination := 'assignment';
+    ELSE
+      destination := 'dump_item_watchlist'; message := 'No date announced yet — on your watchlist, no deadline invented.';
+    END IF;
+  ELSIF kind = 'task' THEN
+    schedule_days := CASE WHEN frequency = 'daily' THEN ARRAY[0,1,2,3,4,5,6]
+                        WHEN frequency = 'weekly' AND weekday IS NOT NULL THEN ARRAY[weekday] END;
+    INSERT INTO public.recurring_tasks(id,user_id,title,description,category,active)
+      VALUES (p_id,owner_id,item.title,CASE WHEN frequency IS NOT NULL AND schedule_days IS NULL THEN 'Repeats ' || frequency || ' — from a dump.' END,
+        item.extracted->>'category',true);
+    IF schedule_days IS NOT NULL THEN
+      INSERT INTO public.task_schedules(task_id,weekday) SELECT p_id,d FROM unnest(schedule_days) d;
+    ELSIF event_time IS NOT NULL AND item.date_certainty = 'confirmed' THEN
+      INSERT INTO public.task_schedules(id,task_id,weekday,start_date,end_date)
+        VALUES (p_id,p_id,extract(dow FROM item.event_date)::integer,event_time,event_time);
+      INSERT INTO public.task_occurrences(id,task_id,date,status) VALUES (p_id,p_id,event_time,'pending');
+    END IF;
+    destination := 'task';
+  ELSIF kind = 'note' THEN
+    INSERT INTO public.notes(id,user_id,title,body,course_code,source)
+      VALUES (p_id,owner_id,item.title,item.raw_segment,item.course_code,'dump');
+    destination := 'note'; message := 'Filed in Notes — searchable.';
+  ELSIF kind = 'bill' THEN
+    saved_zone := crystrack_budgets.zone(owner_id);
+    IF frequency IS NULL OR frequency NOT IN ('weekly','monthly','quarterly','yearly') THEN frequency := 'monthly'; END IF;
+    PERFORM public.wealth_bill_mutate('create', p_id, 0, p_id, saved_zone, jsonb_build_object(
+      'title', left(item.title,120), 'category',wealth_category,'merchant',NULL,'amount',amount::text,'frequency',frequency,
+      'firstDue',coalesce(item.event_date,(crystrack_bills.clock() AT TIME ZONE saved_zone)::date), 'endDate',NULL,'reminderEnabled',false));
+    destination := 'wealth_recurring_bill';
+  ELSIF kind = 'budget' THEN
+    saved_zone := crystrack_budgets.zone(owner_id);
+    budget_month := date_trunc('month', crystrack_budgets.clock() AT TIME ZONE saved_zone)::date;
+    -- Same lock order as the budget RPC: owner lock before looking up a revision.
+    PERFORM pg_advisory_xact_lock(hashtextextended(owner_id::text,36));
+    SELECT * INTO budget FROM public.wealth_monthly_budgets WHERE user_id=owner_id AND month=budget_month AND category=wealth_category;
+    IF budget.active AND budget.limit_amount = amount THEN destination_id := budget.id;
+    ELSE
+      filed := public.wealth_budget_mutate('set',budget_month,wealth_category,amount::text,coalesce(budget.revision,0),p_id,saved_zone);
+      destination_id := (filed->>'id')::uuid;
+    END IF;
+    destination := 'wealth_monthly_budget';
+  ELSIF kind = 'expected' THEN
+    IF frequency IS NULL OR frequency NOT IN ('one_off','weekly','monthly','quarterly','yearly','irregular') THEN frequency := 'one_off'; END IF;
+    INSERT INTO public.wealth_expected_flows(id,user_id,direction,title,category,amount_min,frequency,expected_on,timing_hint,note)
+      VALUES (p_id,owner_id,coalesce(item.extracted->>'direction','income'),item.title,wealth_category,amount,frequency,event_time,
+        CASE WHEN item.date_certainty <> 'confirmed' THEN 'Date tentative — from a dump.' END,'From a dump.');
+    destination := 'wealth_expected_flow';
+  ELSIF kind = 'debt' THEN
+    IF EXISTS (SELECT 1 FROM public.wealth_debts WHERE user_id=owner_id AND note LIKE 'From dump ' || p_id || '%') THEN
+      RAISE EXCEPTION 'An earlier debt needs reconciliation before retry' USING ERRCODE = 'PT409';
+    END IF;
+    IF length(btrim(coalesce(item.extracted->>'counterparty',''))) NOT BETWEEN 1 AND 255 THEN
+      RAISE EXCEPTION 'Add who this debt is with before confirming.' USING ERRCODE = '22023';
+    END IF;
+    SELECT d.id INTO destination_id FROM public.create_wealth_debt(
+      CASE WHEN item.extracted->>'debtKind'='receivable' THEN 'receivable' ELSE 'liability' END,
+      item.extracted->>'counterparty',amount,event_time,'From dump ' || p_id || ': ' || item.title) d;
+    destination := 'wealth_debt';
+  END IF;
+  IF destination IS NULL OR destination_id IS NULL THEN RAISE EXCEPTION 'Filing destination unavailable' USING ERRCODE = '22023'; END IF;
+
+  proposed := crystrack_dump_filing.snapshot(original, original.proposed_type) || jsonb_build_object(
+    'rawSegment', original.raw_segment, 'currency', original.currency, 'confidence', original.confidence,
+    'durationHours', original.extracted->'durationHours','question',original.extracted->'question','reasons',original.reasons);
+  corrected := crystrack_dump_filing.snapshot(item, kind);
+  SELECT coalesce(jsonb_agg(k ORDER BY k), '[]'::jsonb) INTO changed FROM jsonb_object_keys(corrected) k
+    WHERE proposed->k IS DISTINCT FROM corrected->k;
+  IF jsonb_array_length(changed) > 0 OR original.extracted->>'question' IS NOT NULL THEN
+    INSERT INTO public.dump_corrections(dump_item_id,user_id,proposed_type,corrected_type,proposed,corrected)
+      VALUES (p_id,owner_id,original.proposed_type,kind,proposed,corrected || jsonb_build_object('changedFields',changed));
+  END IF;
+  UPDATE public.dump_items SET status='confirmed', final_type=kind, title=item.title, amount=item.amount,
+    course_code=item.course_code, event_date=item.event_date, date_certainty=item.date_certainty, extracted=item.extracted,
+    created_record_type=destination, created_record_id=destination_id, reviewed_at=now()
+    WHERE id=p_id AND user_id=owner_id RETURNING * INTO item;
+  result := jsonb_build_object('item',to_jsonb(item),'note',message,'changedFields',changed,'proposedSnapshot',proposed,
+    'recordingFirmDate',transition_name='firm_date');
+  INSERT INTO crystrack_dump_filing.receipts VALUES (owner_id,p_id,transition_name,p_input,result - 'proposedSnapshot');
+  RETURN result;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.dump_item_file(uuid,jsonb) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.dump_item_file(uuid,jsonb) TO authenticated;
+NOTIFY pgrst, 'reload schema';
+COMMIT;

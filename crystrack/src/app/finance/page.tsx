@@ -65,6 +65,7 @@ export default function WealthPage() {
   const [showEntry, setShowEntry] = useState(false);
   const [entryCurrency, setEntryCurrency] = useState<InputMoneyCurrency>('NGN');
   const expenseIntent = useRef<{key:string;id:string;date:string}|null>(null);
+  const commitmentIntents = useRef<Record<string, { key: string; id: string }>>({});
   const [showTarget, setShowTarget] = useState(false);
   const [showDebt, setShowDebt] = useState(false);
   const [showExpected, setShowExpected] = useState(false);
@@ -82,7 +83,7 @@ export default function WealthPage() {
     targetId: '',
   });
   const [target, setTarget] = useState({ title: '', targetAmount: '', deadline: '', description: '' });
-  const [debt, setDebt] = useState({ kind: 'receivable', counterparty: '', amount: '', dueDate: '', note: '' });
+  const [debt, setDebt] = useState({ kind: 'receivable', movement: 'existing', counterparty: '', amount: '', dueDate: '', note: '' });
   const [expected, setExpected] = useState({
     direction: 'income',
     title: '',
@@ -138,7 +139,7 @@ export default function WealthPage() {
   const saveEntry = async () => {
     const normalized = sourceAmountToNgn(entry.amount, entryCurrency, rate?.usdNgn, rate?.stale);
     if (!normalized) throw new Error('Use a positive exact amount, or refresh the USD quote before saving.');
-    const amount = Number(normalized.ngn);
+    const amount = normalized.ngn;
 
     const key = JSON.stringify(entry);
     if (!expenseIntent.current || expenseIntent.current.key !== key) expenseIntent.current = {key,id:crypto.randomUUID(),date:entry.date || new Date().toISOString()};
@@ -171,21 +172,28 @@ export default function WealthPage() {
     await load();
   };
 
+  const saveCommitment = async (operation: string, send: typeof post, path: string, body: Record<string, unknown>) => {
+    const key = JSON.stringify(body);
+    let intent = commitmentIntents.current[operation];
+    if (intent?.key !== key) {
+      intent = { key, id: crypto.randomUUID() };
+      commitmentIntents.current[operation] = intent;
+    }
+    await send(path, { ...body, requestId: intent.id });
+    if (commitmentIntents.current[operation] === intent) delete commitmentIntents.current[operation];
+  };
+
   const saveDebt = async () => {
-    await post('/api/wealth/debts', {
-      ...debt,
-      amount: Number(debt.amount),
-      dueDate: debt.dueDate || null,
-    });
-    setDebt({ kind: 'receivable', counterparty: '', amount: '', dueDate: '', note: '' });
+    await saveCommitment('debt_create', post, '/api/wealth/debts', { ...debt, dueDate: debt.dueDate || null });
+    setDebt({ kind: 'receivable', movement: 'existing', counterparty: '', amount: '', dueDate: '', note: '' });
     await load();
   };
 
   const repayDebt = async () => {
     if (!repayingDebt) return;
-    await patch('/api/wealth/debts', {
+    await saveCommitment('debt_repay', patch, '/api/wealth/debts', {
       debtId: repayingDebt.id,
-      amount: Number(repaymentAmount),
+      amount: repaymentAmount,
     });
     setRepayingDebt(null);
     setRepaymentAmount('');
@@ -193,10 +201,9 @@ export default function WealthPage() {
   };
 
   const saveExpected = async () => {
-    await post('/api/wealth/expected', {
+    await saveCommitment('expected_create', post, '/api/wealth/expected', {
       ...expected,
-      amountMin: Number(expected.amountMin),
-      amountMax: expected.amountMax ? Number(expected.amountMax) : null,
+      amountMax: expected.amountMax || null,
       expectedOn: expected.expectedOn || null,
     });
     setExpected({
@@ -215,10 +222,10 @@ export default function WealthPage() {
 
   const confirmFlow = async () => {
     if (!confirmingFlow) return;
-    await patch('/api/wealth/expected', {
+    await saveCommitment('expected_confirm', patch, '/api/wealth/expected', {
       flowId: confirmingFlow.id,
       action: 'confirm',
-      actualAmount: Number(actualAmount),
+      actualAmount,
     });
     setConfirmingFlow(null);
     setActualAmount('');
@@ -554,6 +561,10 @@ export default function WealthPage() {
           <select value={debt.kind} onChange={(event) => setDebt((current) => ({ ...current, kind: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white">
             <option value="receivable" className="bg-[#0B2A3D]">Someone owes me</option>
             <option value="liability" className="bg-[#0B2A3D]">I owe someone</option>
+          </select>
+          <select aria-label="Debt cash movement" value={debt.movement} onChange={(event) => setDebt(current => ({ ...current, movement: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white">
+            <option value="existing" className="bg-[#0B2A3D]">Existing debt · no new cash movement</option>
+            <option value="new" className="bg-[#0B2A3D]">{debt.kind === 'receivable' ? 'I just lent this money' : 'I just borrowed this money'}</option>
           </select>
           <input value={debt.counterparty} onChange={(event) => setDebt((current) => ({ ...current, counterparty: event.target.value }))} placeholder="Name" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
           <input type="number" step="0.01" inputMode="decimal" value={debt.amount} onChange={(event) => setDebt((current) => ({ ...current, amount: event.target.value }))} placeholder="Amount in NGN" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />

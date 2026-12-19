@@ -5,7 +5,7 @@ import {useAuth} from '@/components/layout/auth-provider';
 import {isRestrictedPreview} from '@/lib/preview/mode';
 import {aiPrivacySchema} from '@/lib/ai/privacy';
 import {categoryLabels,validateSnapshot,categoryRows,type ExportCategory,readArchive,verifyArchive} from '@/lib/account-export/format';
-const initial:ExportCategory[]=['tasks','assignments','goals','wealth','settings','history'];
+const initial:ExportCategory[]=['tasks','assignments','goals','wealth','settings','history','dump'];
 type Review=ReturnType<typeof validateSnapshot>;
 export function AccountExport(){
  const {user}=useAuth();const client=useMemo(()=>isRestrictedPreview()?null:createClient(),[]);const [open,setOpen]=useState(false),[selected,setSelected]=useState(initial),[aiAllowed,setAiAllowed]=useState(false),[review,setReview]=useState<Review|null>(null),[confirm,setConfirm]=useState(false),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');

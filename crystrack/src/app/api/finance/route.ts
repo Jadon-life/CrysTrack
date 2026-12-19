@@ -1,5 +1,6 @@
 import { createClient } from '@/lib/supabase/server';
 import { NextResponse } from 'next/server';
+import { POST as submitEntry } from './entries/route';
 
 export async function GET() {
   const supabase = await createClient();
@@ -14,27 +15,7 @@ export async function GET() {
   return NextResponse.json({ targets: targets || [], entries: entries || [] });
 }
 
+// Keep older clients on the same validated, idempotent writer.
 export async function POST(request: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-
-  const body = await request.json();
-  const { data: entry, error } = await supabase
-    .from('money_entries')
-    .insert({ ...body, user_id: user.id })
-    .select()
-    .single();
-
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-
-  // Update target if applicable
-  if (body.target_id && body.type === 'saving') {
-    await supabase.rpc('increment_target', {
-      target_uuid: body.target_id,
-      amount_num: body.amount,
-    });
-  }
-
-  return NextResponse.json(entry);
+  return submitEntry(request);
 }

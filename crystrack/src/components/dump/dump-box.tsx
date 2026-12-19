@@ -30,6 +30,8 @@ import { fetcher, isQueued, post } from '@/lib/api';
 // untouched everywhere else in the app. Simple front, heavy backend.
 type Item = {
   id: string;
+  needsReclassification?: boolean;
+  legacy_review_version?: string | null;
   raw_segment: string;
   proposed_type: string;
   title: string;
@@ -187,7 +189,10 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
   const [message, setMessage] = useState<string | null>(null);
   const [watchlist, setWatchlist] = useState<Item[]>([]);
   const [counterparties, setCounterparties] = useState<Record<string, string>>({});
-  const [fieldEdits, setFieldEdits] = useState<Record<string, { title?: string; amount?: string; eventDate?: string }>>({});
+  const [fieldEdits, setFieldEdits] = useState<Record<string, {
+    title?: string; amount?: string; eventDate?: string; frequency?: string;
+    debtKind?: string; debtMovement?: string; direction?: string; budgetMonth?: string;
+  }>>({});
   const [history, setHistory] = useState<Array<{ id: string; raw_text: string; created_at: string; items: Item[] }> | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -226,6 +231,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
       const data = await post('/api/dumps', {
         text: text.trim(),
         idempotencyKey: crypto.randomUUID(),
+        capturedAt: new Date().toISOString(),
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Africa/Lagos',
       });
       if (isQueued(data)) {
@@ -309,6 +315,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
       }
       const data = await post(`/api/dumps/items/${item.id}/confirm`, {
         action,
+        ...(item.legacy_review_version ? { reviewVersion: item.legacy_review_version } : {}),
         ...(correctedType
           && (correctedType !== item.proposed_type || item.extracted?.question)
           ? { correctedType }
@@ -320,6 +327,11 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
           ? { amount: amountEdit } : {}),
         ...(fe.eventDate !== undefined
           ? { eventDate: fe.eventDate || null, dateCertainty: fe.eventDate ? 'confirmed' : 'unknown' } : {}),
+        ...(fe.frequency ? { frequency: fe.frequency } : {}),
+        ...(fe.debtKind ? { debtKind: fe.debtKind } : {}),
+        ...(fe.debtMovement ? { debtMovement: fe.debtMovement } : {}),
+        ...(fe.direction ? { direction: fe.direction } : {}),
+        ...(fe.budgetMonth ? { budgetMonth: fe.budgetMonth } : {}),
       });
       removedIds.current.add(item.id);
       setItems(prev => prev.filter(i => i.id !== item.id));
@@ -339,6 +351,28 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
     } catch (error) {
       setReviewMessage(error instanceof Error ? error.message : 'That did not save. Try again.');
       return 'failed';
+    }
+  }
+
+  async function reclassify(item: Item) {
+    if (actionLock.current) return;
+    actionLock.current = true;
+    setActingId(item.id);
+    setReviewMessage(null);
+    try {
+      const data = await post(`/api/dumps/items/${item.id}/reclassify`, {});
+      if (!data?.item) throw new Error('The original card was kept. Try checking it again.');
+      setItems(previous => previous.map(existing => existing.id === item.id ? data.item : existing));
+      setEdits(previous => Object.fromEntries(Object.entries(previous).filter(([id]) => id !== item.id)));
+      setFieldEdits(previous => Object.fromEntries(Object.entries(previous).filter(([id]) => id !== item.id)));
+      setCounterparties(previous => Object.fromEntries(Object.entries(previous).filter(([id]) => id !== item.id)));
+      setHistory(null);
+      setReviewMessage('Reading refreshed. Review this card and confirm it individually.');
+    } catch (error) {
+      setReviewMessage(error instanceof Error ? error.message : 'Could not refresh the original reading.');
+    } finally {
+      actionLock.current = false;
+      setActingId(null);
     }
   }
 
@@ -363,6 +397,10 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
 
   async function confirmAll() {
     if (actionLock.current || reviewItems.length === 0) return;
+    if (reviewItems.some(item => item.needsReclassification || item.legacy_review_version)) {
+      setReviewMessage('Confirm older captures individually after checking each new reading.');
+      return;
+    }
     const unanswered = reviewItems.find((item) => item.extracted?.question && !edits[item.id]);
     if (unanswered) {
       setReviewMessage(unanswered.extracted?.question ?? 'Choose a type for the highlighted card first.');
@@ -531,7 +569,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
         </div>
       )}
 
-      <Dialog.Root open={sheetOpen && reviewItems.length > 0} onOpenChange={open => { if (!open) void cancelReview(); }}>
+      <Dialog.Root open={sheetOpen && reviewItems.length > 0} onOpenChange={open => { if (!open && !actionLock.current) setSheetOpen(false); }}>
         <Dialog.Portal>
           <Dialog.Overlay className="dump-review-overlay" />
           <Dialog.Content className="dump-review-dialog"
@@ -635,15 +673,37 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                           placeholder="Amount"
                           className="min-h-10 w-24 rounded-lg border border-white/10 bg-black/30 px-2 text-xs text-white placeholder:text-white/40"
                         />
-                        <label className="sr-only" htmlFor={`dump-date-${item.id}`}>Correct date for {item.title}</label>
+                        <label className="sr-only" htmlFor={`dump-date-${item.id}`}>{effectiveType === 'bill' ? 'First due date for' : 'Correct date for'} {item.title}</label>
                         <input
                           id={`dump-date-${item.id}`}
                           type="date"
-                          value={fieldEdits[item.id]?.eventDate ?? item.event_date ?? ''}
+                          value={fieldEdits[item.id]?.eventDate ?? (effectiveType === 'bill' && item.date_certainty !== 'confirmed' ? '' : item.event_date ?? '')}
                           onChange={(e) => setFieldEdits((prev) => ({ ...prev, [item.id]: { ...prev[item.id], eventDate: e.target.value } }))}
                           className="min-h-10 rounded-lg border border-white/10 bg-black/30 px-2 text-xs text-white"
                         />
+                        {(effectiveType === 'bill' || effectiveType === 'expected') && (
+                          <>
+                            <label className="sr-only" htmlFor={`dump-frequency-${item.id}`}>Repeat schedule for {item.title}</label>
+                            <select
+                              id={`dump-frequency-${item.id}`}
+                              value={fieldEdits[item.id]?.frequency ?? item.extracted?.frequency ?? ''}
+                              onChange={(e) => setFieldEdits(prev => ({ ...prev, [item.id]: { ...prev[item.id], frequency: e.target.value } }))}
+                              className="min-h-10 rounded-lg border border-white/10 bg-black/30 px-2 text-xs text-white"
+                            >
+                              <option value="" disabled>Choose repeat schedule</option>
+                              {effectiveType === 'expected' && <option value="one_off">One off</option>}
+                              <option value="weekly">Weekly</option>
+                              <option value="monthly">Monthly</option>
+                              <option value="quarterly">Quarterly</option>
+                              <option value="yearly">Yearly</option>
+                              {effectiveType === 'expected' && <option value="irregular">Irregular</option>}
+                            </select>
+                          </>
+                        )}
                       </div>
+                      {(effectiveType === 'expense' || effectiveType === 'income') && !item.event_date && !fieldEdits[item.id]?.eventDate && (
+                        <p className="text-xs text-white/70">Uses the original capture time unless you choose a date.</p>
+                      )}
                       <p className="mt-1 text-[11px] text-white/45">Fix anything wrong — CrysTrack learns from your correction.</p>
                       {notSure && (
                         <span className="dump-review-uncertainty mt-1 inline-block rounded-full px-2 py-0.5 text-xs font-semibold">
@@ -665,7 +725,39 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                           placeholder="Who with?"
                           className="min-h-10 w-28 rounded-lg border border-white/10 bg-black/30 px-2 text-xs text-white placeholder:text-white/40"
                         />
+                        <select aria-label={`Who owes the money for ${item.title}`}
+                          value={fieldEdits[item.id]?.debtKind ?? ''}
+                          onChange={e => setFieldEdits(prev => ({ ...prev, [item.id]: { ...prev[item.id], debtKind: e.target.value } }))}
+                          className="min-h-10 rounded-lg border border-white/10 bg-black/30 px-2 text-xs text-white">
+                          <option value="" disabled>Choose who owes</option>
+                          <option value="liability">I owe someone</option>
+                          <option value="receivable">Someone owes me</option>
+                        </select>
+                        <select aria-label={`Cash movement for ${item.title}`}
+                          value={fieldEdits[item.id]?.debtMovement ?? ''}
+                          onChange={e => setFieldEdits(prev => ({ ...prev, [item.id]: { ...prev[item.id], debtMovement: e.target.value } }))}
+                          className="min-h-10 rounded-lg border border-white/10 bg-black/30 px-2 text-xs text-white">
+                          <option value="" disabled>Choose whether cash moved</option>
+                          <option value="existing">Existing debt · no new movement</option>
+                          <option value="new">New borrowing or lending</option>
+                        </select>
                       </>
+                    )}
+                    {effectiveType === 'expected' && (
+                      <select aria-label={`Expected direction for ${item.title}`}
+                        value={fieldEdits[item.id]?.direction ?? item.extracted?.direction ?? ''}
+                        onChange={e => setFieldEdits(prev => ({ ...prev, [item.id]: { ...prev[item.id], direction: e.target.value } }))}
+                        className="min-h-10 rounded-lg border border-white/10 bg-black/30 px-2 text-xs text-white">
+                        <option value="" disabled>Choose direction</option>
+                        <option value="income">Expected income</option>
+                        <option value="expense">Expected expense</option>
+                      </select>
+                    )}
+                    {effectiveType === 'budget' && (
+                      <input type="month" aria-label={`Budget month for ${item.title}`}
+                        value={fieldEdits[item.id]?.budgetMonth ?? ''}
+                        onChange={e => setFieldEdits(prev => ({ ...prev, [item.id]: { ...prev[item.id], budgetMonth: e.target.value } }))}
+                        className="min-h-10 rounded-lg border border-white/10 bg-black/30 px-2 text-xs text-white" />
                     )}
                     <label className="sr-only" htmlFor={`dump-type-${item.id}`}>
                       Correct type for {item.title}
@@ -687,7 +779,12 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                         </option>
                       ))}
                     </select>
-                    <button
+                    {item.needsReclassification ? <button type="button"
+                      onClick={() => void reclassify(item)} disabled={confirmingAll || actingId !== null}
+                      aria-label={`Check original reading for ${item.title}`}
+                      className="inline-flex min-h-10 items-center rounded-lg bg-white/5 px-3 text-xs font-semibold text-white">
+                      Check original reading
+                    </button> : <button
                       type="button"
                       onClick={() => void actOne(item, 'confirm')}
                       disabled={Boolean(item.extracted?.question && !edits[item.id]) || confirmingAll || actingId !== null}
@@ -695,7 +792,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                       className="inline-flex min-h-10 items-center gap-1 rounded-lg bg-[#1E7EA0]/20 px-3 text-xs font-semibold text-[#E6F8FF] disabled:opacity-40"
                     >
                       <Check className="h-3.5 w-3.5" aria-hidden="true" /> Confirm
-                    </button>
+                    </button>}
                     <button
                       type="button"
                       onClick={() => void actOne(item, 'dismiss')}

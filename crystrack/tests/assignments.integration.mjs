@@ -326,18 +326,14 @@ test('service reminder claims deduplicate, reject stale schedule, and failed int
   assert.equal(scalar(`SELECT count(*) FROM activity_events WHERE entity_id='${a.id}'`), '0');
 });
 test('assignment mutations leave finance totals and other owners unchanged', () => {
-  const before = scalar(
-    "SELECT coalesce(jsonb_agg(to_jsonb(m) ORDER BY id)::text,'[]') FROM money_entries m",
-  );
+  const fingerprint = "SELECT encode(sha256(convert_to(coalesce(jsonb_agg(to_jsonb(m) ORDER BY id)::text,'[]'),'UTF8')),'hex') FROM money_entries m";
+  const before = scalar(fingerprint);
   const u = fixture(),
     a = create(u);
   call(u, 'edit', a.id, 1, fields({ title: 'Revised' }));
   call(u, 'complete', a.id, 2);
   call(u, 'delete', a.id, 3);
-  assert.equal(
-    scalar("SELECT coalesce(jsonb_agg(to_jsonb(m) ORDER BY id)::text,'[]') FROM money_entries m"),
-    before,
-  );
+  assert.equal(scalar(fingerprint), before);
 });
 
 test('activity failure rolls back completion, reminder removal and reward together', () => {

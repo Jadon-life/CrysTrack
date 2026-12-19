@@ -110,6 +110,12 @@
   ]
  },
  {
+  "file": "src/app/api/dumps/items/[id]/reclassify/route.ts",
+  "methods": [
+   "POST"
+  ]
+ },
+ {
   "file": "src/app/api/dumps/model/rollback/route.ts",
   "methods": [
    "POST"

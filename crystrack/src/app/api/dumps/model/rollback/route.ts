@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { NextResponse } from 'next/server';
 import { rollbackShadow, stateFromRow, stateToRow } from '@/lib/dump-shadow';
 
@@ -14,13 +15,13 @@ export async function POST() {
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const { data: row, error } = await supabase
     .from('dump_model_state').select('*').eq('user_id', user.id).maybeSingle();
-  if (error || !row) {
+  if (error || !row?.verified_scores) {
     return NextResponse.json({ error: 'No model state recorded yet.' }, { status: 404, ...noStore });
   }
   try {
     const rolled = rollbackShadow(stateFromRow(row, user.id));
-    const { error: upsertError } = await supabase
-      .from('dump_model_state').upsert(stateToRow(rolled), { onConflict: 'user_id' });
+    const { error: upsertError } = await createAdminClient()
+      .from('dump_model_state').upsert({ ...stateToRow(rolled), verified_scores: true }, { onConflict: 'user_id' });
     if (upsertError) throw upsertError;
     return NextResponse.json(
       { live: rolled.liveVersion, reason: rolled.decisionReason },

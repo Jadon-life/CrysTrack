@@ -2,148 +2,57 @@ import { createClient } from '@/lib/supabase/server';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 
-const VALID_FLOW_KINDS = new Set([
-  'income',
-  'expense',
-  'saving',
-  'savings_release',
-  'transfer',
-]);
+const flow = z.enum(['income', 'expense', 'saving', 'savings_release', 'transfer']);
+const submission = z.object({
+  flowKind: flow.optional(),
+  type: flow.optional(),
+  amount: z.union([z.string(), z.number()]).transform(String)
+    .pipe(z.string().regex(/^\d{1,10}(?:\.\d{1,2})?$/)).refine(value => /[1-9]/.test(value)),
+  requestId: z.string().uuid().nullish(),
+  id: z.string().uuid().nullish(), // Legacy /api/finance submission ID.
+  targetId: z.union([z.string().uuid(), z.literal('')]).nullish(),
+  target_id: z.union([z.string().uuid(), z.literal('')]).nullish(),
+  date: z.union([z.string().datetime({ offset: true }), z.string().date(), z.literal('')]).nullish(),
+  source: z.string().max(255).nullish(),
+  category: z.string().max(100).nullish(),
+  note: z.string().max(10000).nullish(),
+});
 
-function storageTypeFor(flowKind: string) {
-  if (flowKind === 'savings_release') return 'transfer';
-  return flowKind;
-}
+const noStore = { 'Cache-Control': 'private, no-store' };
+const fail = (error: string, status: number) => NextResponse.json({ error }, { status, headers: noStore });
 
 export async function POST(request: Request) {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const { data: { user }, error: authError } = await supabase.auth.getUser();
+  if (authError || !user) return fail('Unauthorized', 401);
+  const replayOwner = request.headers.get('X-CrysTrack-Offline-Owner');
+  if (replayOwner !== null && replayOwner !== user.id) return fail('Offline workspace account changed', 403);
 
-  const body = await request.json();
-  const amount = Number(body.amount);
-  const requested = String(body.flowKind || body.type || '');
-  const flowKind = requested === 'transfer' ? 'transfer' : requested;
+  const parsed = submission.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return fail('Invalid money entry. Check the amount and entry details.', 400);
+  const body = parsed.data;
+  const kind = body.flowKind ?? body.type;
+  if (!kind) return fail('Invalid money entry type', 400);
+  if ((body.id && body.requestId && body.id !== body.requestId) ||
+      (body.target_id && body.targetId && body.target_id !== body.targetId)) return fail('Conflicting entry identifiers', 400);
 
-  if (!VALID_FLOW_KINDS.has(flowKind)) {
-    return NextResponse.json({ error: 'Invalid money entry type' }, { status: 400 });
-  }
-  if (!Number.isFinite(amount) || amount <= 0) {
-    return NextResponse.json({ error: 'Amount must be greater than zero' }, { status: 400 });
-  }
-
-  if (flowKind === 'savings_release') {
-    const { data: savingsEntries, error: savingsError } = await supabase
-      .from('money_entries')
-      .select('amount, type, flow_kind')
-      .eq('user_id', user.id);
-
-    if (savingsError) return NextResponse.json({ error: savingsError.message }, { status: 500 });
-
-    const savedBalance = (savingsEntries || []).reduce((sum: number, item: any) => {
-      const kind = String(item.flow_kind || item.type || '');
-      const value = Number(item.amount || 0);
-      if (kind === 'saving') return sum + value;
-      if (kind === 'savings_release') return sum - value;
-      return sum;
-    }, 0);
-
-    if (amount > savedBalance) {
-      return NextResponse.json({ error: 'Release amount exceeds your recorded savings balance' }, { status: 400 });
-    }
-  }
-
-  // Optional receipt ID for every flow kind. Replays return the real
-  // persisted entry; clients cannot pass shard values or create a second
-  // entry (or a second target adjustment) for the same submission. This
-  // is what makes offline outbox replay safe for money.
-  const parsedRequest = body.requestId == null ? null : z.string().uuid().safeParse(body.requestId);
-  if (parsedRequest && !parsedRequest.success) return NextResponse.json({ error: 'Invalid entry submission ID' }, { status: 400 });
-  const expenseId = parsedRequest?.success ? parsedRequest.data : null;
-  const targetId: string | null = body.targetId || null;
-  const replay = async () => {
-    const { data: existing, error: readError } = await supabase.from('money_entries').select('*').eq('id', expenseId!).eq('user_id', user.id).maybeSingle();
-    if (readError) return NextResponse.json({ error: 'Could not verify this entry submission' }, { status: 503 });
-    if (!existing) return null;
-    // Decimal text comparison only: no rounding or financial arithmetic is added.
-    const decimalKey = (value: unknown) => String(value).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
-    const same = existing.type === storageTypeFor(flowKind) && (existing.flow_kind || existing.type) === flowKind &&
-      decimalKey(existing.amount) === decimalKey(amount) && existing.source === (body.source || null) &&
-      existing.category === (body.category || null) && existing.note === (body.note || null) && existing.target_id === targetId &&
-      (!body.date || new Date(existing.date).getTime() === new Date(body.date).getTime());
-    return same ? NextResponse.json(existing) : NextResponse.json({ error: 'This entry submission changed. Start a new entry.' }, { status: 409 });
-  };
-  if (expenseId) { const existing = await replay(); if (existing) return existing; }
-
-  if (targetId) {
-    const { data: target } = await supabase
-      .from('finance_targets')
-      .select('id, current_amount')
-      .eq('id', targetId)
-      .eq('user_id', user.id)
-      .eq('status', 'active')
-      .maybeSingle();
-
-    if (!target) return NextResponse.json({ error: 'Savings target not found' }, { status: 404 });
-    if (flowKind === 'savings_release' && Number(target.current_amount || 0) < amount) {
-      return NextResponse.json({ error: 'Release amount exceeds this target balance' }, { status: 400 });
-    }
-  }
-
-  const { data: entry, error } = await supabase
-    .from('money_entries')
-    .insert({
-      ...(expenseId ? { id: expenseId } : {}),
-      user_id: user.id,
-      type: storageTypeFor(flowKind),
-      flow_kind: flowKind,
-      amount,
-      date: body.date || new Date().toISOString(),
-      source: body.source || null,
-      category: body.category || (flowKind === 'saving' || flowKind === 'savings_release' ? 'Savings' : null),
-      note: body.note || null,
-      target_id: targetId,
-    })
-    .select()
-    .single();
-
-  if (error?.code === '23505' && expenseId) {
-    const existing = await replay();
-    return existing || NextResponse.json({ error: 'Entry submission is unavailable' }, { status: 409 });
-  }
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-
-  if (targetId && (flowKind === 'saving' || flowKind === 'savings_release')) {
-    const delta = flowKind === 'saving' ? amount : -amount;
-    const { error: targetError } = await supabase.rpc('adjust_target', {
-      target_uuid: targetId,
-      amount_delta: delta,
-    });
-
-    if (targetError) {
-      await supabase.from('money_entries').delete().eq('id', entry.id).eq('user_id', user.id);
-      return NextResponse.json({ error: 'Could not update the linked savings target' }, { status: 500 });
-    }
-  }
-
-  const availableImpact =
-    flowKind === 'income' || flowKind === 'savings_release'
-      ? amount
-      : flowKind === 'expense' || flowKind === 'saving'
-        ? -amount
-        : 0;
-
-  await supabase.from('activity_events').insert({
-    user_id: user.id,
-    type: 'finance_entry',
-    entity_type: 'finance',
-    entity_id: entry.id,
-    metadata_json: {
-      title: entry.source || entry.category || `${flowKind} entry`,
-      amount: availableImpact,
-      type: flowKind,
-    },
+  const { data, error } = await supabase.rpc('finance_entry_submit', {
+    p_request_id: body.requestId ?? body.id ?? null,
+    p_flow: kind,
+    p_amount: body.amount,
+    p_date: body.date || null,
+    p_source: body.source || null,
+    p_category: body.category || null,
+    p_note: body.note || null,
+    p_target_id: body.targetId || body.target_id || null,
   });
-
-  return NextResponse.json(entry, { status: 201 });
+  if (error) {
+    if (error.code === 'PT409' || error.code === '23505') return fail('This entry submission changed or is unavailable.', 409);
+    if (error.code === 'PT404') return fail('Savings target not found', 404);
+    if (error.code === 'PT422') return fail('Release amount exceeds the recorded savings or target balance', 422);
+    if (['22023', '22003', '22007', '22008', '22P02'].includes(error.code)) return fail('Invalid money entry', 400);
+    return fail('Could not save the money entry', 503);
+  }
+  if (!data?.entry) return fail('Could not verify the money entry', 503);
+  return NextResponse.json(data.entry, { status: data.replayed ? 200 : 201, headers: noStore });
 }

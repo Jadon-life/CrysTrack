@@ -16,8 +16,8 @@
  *   Anything else fails exactly as it did before, so a replay can never
  *   double-count money, tasks, or rewards.
  * - Owner isolation: every cache/outbox record is keyed by owner id.
- *   Changing account or signing out purges the previous owner's device
- *   data; records for another owner are never read or replayed.
+ *   Changing account or signing out locks the previous owner's key.
+ *   Pending records for another owner are never read or replayed.
  * - An entry that may already have reached the server ("attempted") is
  *   immutable: its idempotency key and body never change, so a retry is
  *   the same request, not a second one. Unsent routine changes coalesce
@@ -29,6 +29,10 @@
  */
 
 import { isRestrictedPreview } from './preview/mode';
+import {
+  deriveOfflineKey, offlineProtectionKey, sameStoredOfflineValue, sealOffline, unsealOffline,
+  type OfflineEnvelope, type OfflineProtection,
+} from './offline-seal';
 
 export type OutboxKind = 'routine-outcome' | 'finance-entry' | 'dump' | 'class-attendance';
 
@@ -47,6 +51,7 @@ export interface OutboxEntry {
   /** True once a send may have reached the server. Immutable after this. */
   attempted: boolean;
   nextAttemptAt: number;
+  failure?: 'rejected' | 'conflict';
 }
 
 export interface ReadCacheRecord {
@@ -63,6 +68,7 @@ export const READ_CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const DB_NAME = 'crystrack-offline-first-v1';
 const SYNC_LOCK = 'crystrack-offline-first-sync';
 const LAST_SYNC_KEY = 'crystrack-offline-last-sync';
+export const OUTBOX_SIGNAL_KEY = 'crystrack-outbox-change';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const OUTCOME_RE = /^\/api\/tasks\/([0-9a-f-]{36})\/occurrences\/(\d{4}-\d{2}-\d{2})\/(toggle|skip)$/i;
@@ -206,13 +212,17 @@ export function validEntry(value: unknown, owner: string): value is OutboxEntry 
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 1);
+    // Older app tabs cannot reopen the version used for sealed records.
+    const request = indexedDB.open(DB_NAME, 2);
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains('outbox')) db.createObjectStore('outbox', { keyPath: 'id' });
       if (!db.objectStoreNames.contains('reads')) db.createObjectStore('reads', { keyPath: 'key' });
     };
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      request.result.onversionchange = () => { request.result.close(); dbPromise = null; };
+      resolve(request.result);
+    };
     request.onerror = () => reject(request.error ?? new Error('Device storage unavailable'));
     request.onblocked = () => reject(new Error('Device storage blocked'));
   });
@@ -255,6 +265,154 @@ let currentOwner: string | null = null;
 let started = false;
 let syncing: Promise<void> | null = null;
 let retryTimer: number | null = null;
+let offlineKey: { owner: string; key: CryptoKey } | null = null;
+
+type OfflineStore = 'outbox' | 'reads';
+type DeviceRecord = OutboxEntry | ReadCacheRecord;
+type SealedRecord = { owner: string; key?: string; id?: string; savedAt?: number; envelope: OfflineEnvelope };
+type StoredRecord = DeviceRecord | SealedRecord;
+
+function recordKey(record: StoredRecord, store: OfflineStore) {
+  return store === 'outbox' ? ('id' in record ? record.id! : '') : ('key' in record ? record.key! : '');
+}
+
+function ownerKey(owner: string) {
+  return offlineKey?.owner === owner && currentOwner === owner ? offlineKey.key : null;
+}
+
+function protectionRecord(owner: string) {
+  return tx<OfflineProtection | undefined>('reads', false,
+    store => store.get(offlineProtectionKey(owner)) as IDBRequest<OfflineProtection | undefined>);
+}
+
+export async function offlineProtectionStatus() {
+  const owner = currentOwner;
+  if (!owner || !storageAvailable() || !await protectionRecord(owner) || currentOwner !== owner) return 'off';
+  return ownerKey(owner) ? 'unlocked' : 'locked';
+}
+
+function isProtection(record: StoredRecord | OfflineProtection): record is OfflineProtection {
+  return 'verifier' in record;
+}
+
+async function decodeRecord<T extends DeviceRecord>(owner: string, store: OfflineStore, record: StoredRecord | undefined) {
+  if (!record || record.owner !== owner || currentOwner !== owner) return undefined;
+  if (!('envelope' in record)) return record as T;
+  const key = ownerKey(owner);
+  if (!key) return undefined;
+  const data = await unsealOffline<T>(key, owner, store, recordKey(record, store), record.envelope);
+  return ownerKey(owner) === key ? data : undefined;
+}
+
+async function encodeRecord(key: CryptoKey, store: OfflineStore, record: DeviceRecord): Promise<SealedRecord> {
+  const id = recordKey(record, store);
+  return {
+    owner: record.owner,
+    ...(store === 'outbox' ? { id } : { key: id, savedAt: (record as ReadCacheRecord).savedAt }),
+    envelope: await sealOffline(key, record.owner, store, id, record),
+  };
+}
+
+/** Compare both protection metadata and the optional prior record in the write transaction. */
+async function writeDeviceRecord(storeName: OfflineStore, owner: string, id: string, record: DeviceRecord | null,
+  compare?: StoredRecord) {
+  const protection = await protectionRecord(owner);
+  const key = ownerKey(owner);
+  if (protection && !key) throw new Error('Unlock offline protection before saving.');
+  if (!protection && key) throw new Error('Device protection changed in another tab.');
+  const encoded = record && protection && key ? await encodeRecord(key, storeName, record) : record;
+  const database = await db();
+  await new Promise<void>((resolve, reject) => {
+    const transaction = database.transaction(storeName === 'reads' ? ['reads'] : ['reads', 'outbox'], 'readwrite',
+      { durability: storeName === 'outbox' ? 'strict' : 'default' });
+    const store = transaction.objectStore(storeName);
+    const check = transaction.objectStore('reads').get(offlineProtectionKey(owner));
+    let written = false;
+    transaction.oncomplete = () => written ? resolve() : reject(new Error('Your offline workspace changed. Retry the operation.'));
+    transaction.onabort = transaction.onerror = () => reject(new Error('Could not update device storage.'));
+    check.onsuccess = () => {
+      const write = () => {
+        if (currentOwner !== owner || ownerKey(owner) !== key || !sameStoredOfflineValue(protection, check.result)) return;
+        if (encoded) store.put(encoded);
+        else store.delete(id);
+        written = true;
+      };
+      if (!compare) write();
+      else {
+        const prior = store.get(id);
+        prior.onsuccess = () => { if (sameStoredOfflineValue(prior.result, compare)) write(); };
+      }
+    };
+  });
+}
+
+export async function unlockOfflineProtection(passphrase: string) {
+  const owner = currentOwner;
+  if (!owner || !storageAvailable() || !crypto.subtle) throw new Error('Device protection is unavailable.');
+  const existing = await protectionRecord(owner);
+  if (!existing && passphrase.length < 12) throw new Error('Use at least 12 characters for your device passphrase.');
+  const salt = existing ? new Uint8Array(existing.salt) : crypto.getRandomValues(new Uint8Array(16));
+  const key = await deriveOfflineKey(passphrase, salt);
+  if (existing) {
+    try {
+      if (await unsealOffline(key, owner, 'protection', existing.key, existing.verifier) !== owner) throw new Error();
+    } catch {
+      throw new Error('That passphrase could not unlock this account’s device copy.');
+    }
+  } else {
+    const [outbox, reads] = await Promise.all([
+      tx<StoredRecord[]>('outbox', false, store => store.getAll()),
+      tx<(StoredRecord | OfflineProtection)[]>('reads', false, store => store.getAll()),
+    ]);
+    const originals = {
+      outbox: outbox.filter(record => record.owner === owner),
+      reads: reads.filter((record): record is StoredRecord => record.owner === owner && !isProtection(record)),
+    };
+    const marker = offlineProtectionKey(owner);
+    const protection: OfflineProtection = {
+      key: marker, owner, salt: Array.from(salt),
+      verifier: await sealOffline(key, owner, 'protection', marker, owner),
+    };
+    const encoded = await Promise.all((['outbox','reads'] as const).map(async storeName =>
+      Promise.all(originals[storeName].map(record => {
+        if ('envelope' in record) throw new Error('A protected record already exists. Its original copy was preserved.');
+        return encodeRecord(key, storeName, record);
+      }))));
+    const database = await db();
+    // The verifier and every encrypted replacement commit together. If
+    // another tab changed the snapshot, the original records stay intact.
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(['outbox','reads'], 'readwrite', { durability: 'strict' });
+      const outboxStore = transaction.objectStore('outbox');
+      const readsStore = transaction.objectStore('reads');
+      const observedOutbox = outboxStore.getAll();
+      const observedReads = readsStore.getAll();
+      let committed = false;
+      transaction.oncomplete = () => committed ? resolve() : reject(new Error('The device copy changed. Try again.'));
+      transaction.onabort = transaction.onerror = () => reject(new Error('Device protection could not be saved.'));
+      observedReads.onsuccess = () => {
+        const currentReads = observedReads.result.filter(record => record.owner === owner);
+        const currentOutbox = observedOutbox.result.filter(record => record.owner === owner);
+        if (currentOwner !== owner || !sameStoredOfflineValue(currentReads, originals.reads)
+          || !sameStoredOfflineValue(currentOutbox, originals.outbox)) return;
+        for (const record of encoded[0]) outboxStore.put(record);
+        for (const record of encoded[1]) readsStore.put(record);
+        readsStore.put(protection);
+        committed = true;
+      };
+    });
+  }
+  if (currentOwner !== owner) throw new Error('Your offline workspace changed.');
+  offlineKey = { owner, key };
+  await migrateLegacyQueue(owner);
+  await publishPending();
+  void syncOutbox();
+}
+
+export function lockOfflineProtection() {
+  offlineKey = null;
+  void publishPending();
+}
 
 export function offlineOwner(): string | null {
   return currentOwner;
@@ -267,9 +425,9 @@ function emit(name: string, detail?: Record<string, unknown>) {
 }
 
 async function pendingEntries(owner: string): Promise<OutboxEntry[]> {
-  const all = await tx<OutboxEntry[]>('outbox', false, (s) => s.getAll() as IDBRequest<OutboxEntry[]>);
-  return (all ?? [])
-    .filter((entry) => validEntry(entry, owner))
+  const all = await tx<StoredRecord[]>('outbox', false, (s) => s.getAll() as IDBRequest<StoredRecord[]>);
+  return (await Promise.all((all ?? []).map(record => decodeRecord<OutboxEntry>(owner, 'outbox', record))))
+    .filter((entry): entry is OutboxEntry => validEntry(entry, owner))
     .sort((a, b) => a.createdAt - b.createdAt);
 }
 
@@ -282,33 +440,104 @@ export async function pendingClassAttendance(day: string) {
 }
 
 export async function pendingCount(): Promise<number> {
-  if (!storageAvailable() || !currentOwner) return 0;
+  const { pending, failed } = await outboxStatus();
+  return pending + failed;
+}
+
+export async function outboxStatus() {
+  const owner = currentOwner;
+  if (!storageAvailable() || !owner) return { pending: 0, failed: 0 };
   try {
-    return (await pendingEntries(currentOwner)).length;
+    if (!ownerKey(owner) && await protectionRecord(owner)) {
+      const stored = await tx<StoredRecord[]>('outbox', false, store => store.getAll());
+      return { pending: currentOwner === owner ? stored.filter(record => record.owner === owner).length : 0, failed: 0 };
+    }
+    const entries = await pendingEntries(owner);
+    if (currentOwner !== owner) return { pending: 0, failed: 0 };
+    const failed = entries.filter(entry => entry.failure).length;
+    return { pending: entries.length - failed, failed };
   } catch {
-    return 0;
+    return { pending: 0, failed: 0 };
+  }
+}
+
+export async function failedCaptures() {
+  const owner = currentOwner;
+  if (!owner || !storageAvailable()) return [];
+  const entries = await pendingEntries(owner);
+  return currentOwner === owner ? entries.filter(isFailedCapture) : [];
+}
+
+function isFailedCapture(entry: OutboxEntry) {
+  return Boolean(entry.failure) && (entry.kind === 'finance-entry' || entry.kind === 'dump');
+}
+
+/** Compare the displayed version and update it in one IndexedDB transaction. */
+export async function resolveFailedCapture(displayed: OutboxEntry, action: 'retry' | 'dismiss', correction?: string) {
+  const owner = currentOwner;
+  if (!owner || !storageAvailable() || owner !== displayed.owner) throw new Error('Your offline workspace changed.');
+  const stored = await tx<StoredRecord | undefined>('outbox', false, store => store.get(displayed.id));
+  const entry = await decodeRecord<OutboxEntry>(owner, 'outbox', stored);
+  if (!stored || !entry || !validEntry(entry, owner) || !isFailedCapture(entry)
+      || entry.attempts !== displayed.attempts || entry.failure !== displayed.failure
+      || JSON.stringify(entry.body) !== JSON.stringify(displayed.body)) {
+    throw new Error('This capture changed. Refresh the review and try again.');
+  }
+  const body = { ...entry.body };
+  if (action === 'retry' && correction !== undefined) {
+    if (entry.failure !== 'rejected') throw new Error('Only rejected captures can be corrected.');
+    if (entry.kind === 'dump') {
+      const text = correction.trim();
+      if (!text || text.length > 10000) throw new Error('Enter valid capture text.');
+      body.text = text;
+    } else {
+      if (!/^\d{1,10}(?:\.\d{1,2})?$/.test(correction) || !/[1-9]/.test(correction)) {
+        throw new Error('Enter a positive amount with at most two decimal places.');
+      }
+      body.amount = correction;
+    }
+  }
+  // Retain the request ID and capture metadata on retry.
+  await writeDeviceRecord('outbox', owner, entry.id,
+    action === 'dismiss' ? null : { ...entry, body, nextAttemptAt: 0, failure: undefined }, stored);
+  await publishPending();
+  if (action === 'retry') {
+    scheduleRetry(3_000);
+    void syncOutbox();
   }
 }
 
 async function publishPending() {
-  emit('crystrack-outbox-changed', { pending: await pendingCount() });
+  emit('crystrack-outbox-changed', await outboxStatus());
+  try { localStorage.setItem(OUTBOX_SIGNAL_KEY, crypto.randomUUID()); } catch { /* storage events are optional */ }
 }
 
-/** Delete every device record that does not belong to `owner`. */
+/** Keep sealed captures sealed across logout and owner changes. */
 async function purgeOtherOwners(owner: string | null) {
   if (!storageAvailable()) return;
   try {
-    const entries = await tx<OutboxEntry[]>('outbox', false, (s) => s.getAll() as IDBRequest<OutboxEntry[]>);
-    for (const entry of entries ?? []) {
-      if (!owner || entry.owner !== owner) await tx('outbox', true, (s) => s.delete(entry.id));
+    const reads = await tx<(StoredRecord | OfflineProtection)[]>('reads', false, store => store.getAll());
+    for (const record of reads) {
+      if (!isProtection(record) && !('envelope' in record) && record.owner !== owner) {
+        await deleteUnsealedRead(record);
+      }
     }
-    const reads = await tx<ReadCacheRecord[]>('reads', false, (s) => s.getAll() as IDBRequest<ReadCacheRecord[]>);
-    for (const record of reads ?? []) {
-      if (!owner || record.owner !== owner) await tx('reads', true, (s) => s.delete(record.key));
-    }
-  } catch {
-    /* storage trouble must never block sign-in */
-  }
+  } catch { /* storage trouble must never block sign-in */ }
+}
+
+async function deleteUnsealedRead(record: StoredRecord) {
+  const database = await db();
+  await new Promise<void>((resolve, reject) => {
+    const transaction = database.transaction('reads', 'readwrite');
+    const store = transaction.objectStore('reads');
+    const id = recordKey(record, 'reads');
+    const prior = store.get(id);
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = transaction.onerror = () => reject(transaction.error);
+    prior.onsuccess = () => {
+      if (currentOwner !== record.owner && sameStoredOfflineValue(prior.result, record)) store.delete(id);
+    };
+  });
 }
 
 async function clearShellCaches(): Promise<void> {
@@ -322,8 +551,26 @@ async function clearShellCaches(): Promise<void> {
 }
 
 export async function clearDeviceData(): Promise<void> {
-  if (!storageAvailable()) return;
-  await purgeOtherOwners(null);
+  const owner = currentOwner;
+  if (!storageAvailable() || !owner) return;
+  if (await protectionRecord(owner) && !ownerKey(owner)) throw new Error('Unlock offline protection before removing this device copy.');
+  const database = await db();
+  await new Promise<void>((resolve, reject) => {
+    const transaction = database.transaction(['outbox','reads'], 'readwrite');
+    for (const storeName of ['outbox','reads'] as const) {
+      const store = transaction.objectStore(storeName);
+      const records = store.getAll();
+      records.onsuccess = () => {
+        if (currentOwner !== owner) { transaction.abort(); return; }
+        for (const record of records.result) {
+          if (record.owner === owner) store.delete(recordKey(record, storeName));
+        }
+      };
+    }
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = transaction.onerror = () => reject(new Error('Could not remove the device copy.'));
+  });
+  offlineKey = null;
   try { localStorage.removeItem(LAST_SYNC_KEY); } catch { /* ignore */ }
   // Also drop the app-shell cache: cached authenticated navigations must
   // not survive a device-data clear.
@@ -344,7 +591,7 @@ export function lastSyncAt(): number | null {
  * One-time migration of the old opt-in routine queue. Unsent/attempted
  * actions become outbox entries under their original requestId, so
  * nothing the user did on this device is silently dropped. A queue for a
- * different owner is deleted unread.
+ * different owner remains untouched.
  */
 async function migrateLegacyQueue(owner: string) {
   try {
@@ -366,6 +613,7 @@ async function migrateLegacyQueue(owner: string) {
       request.onerror = () => resolve(null);
     });
     const queue = legacy as { owner?: string; items?: Array<{ intent?: Record<string, unknown> }> } | null;
+    if (queue && (queue.owner !== owner || !Array.isArray(queue.items))) return;
     if (queue && queue.owner === owner && Array.isArray(queue.items)) {
       for (const item of queue.items.slice(0, OUTBOX_LIMIT)) {
         const intent = item.intent ?? {};
@@ -396,8 +644,10 @@ async function migrateLegacyQueue(owner: string) {
         }
       }
     }
-    localStorage.removeItem('crystrack-offline-enabled-v1');
-    indexedDB.deleteDatabase('crystrack-offline-today-v1');
+    if (currentOwner === owner) {
+      localStorage.removeItem('crystrack-offline-enabled-v1');
+      indexedDB.deleteDatabase('crystrack-offline-today-v1');
+    }
   } catch {
     /* migration trouble must never block the app */
   }
@@ -405,14 +655,18 @@ async function migrateLegacyQueue(owner: string) {
 
 /**
  * Called by AuthProvider whenever the signed-in owner is known/changes.
- * Starts the always-on engine for that owner, purges other owners' data,
- * and kicks a background sync. Signing out (owner null) purges everything.
+ * Starts the engine for that owner and clears other owners' unprotected
+ * read caches. Pending captures stay on the device.
  */
 export function setOfflineOwner(owner: string | null) {
   if (!storageAvailable()) return;
   const previous = currentOwner;
+  // At cold start a null owner may mean the session is still resolving.
+  // Only a transition away from an initialized owner can clear its data.
+  if (previous === owner && (owner === null || started)) return;
   currentOwner = owner;
-  if (previous === owner && started) return;
+  if (previous !== owner) offlineKey = null;
+  if (previous !== owner) emit('crystrack-outbox-changed', { pending: 0, failed: 0 });
   void (async () => {
     if (!owner) {
       await purgeOtherOwners(null);
@@ -492,12 +746,12 @@ export async function cacheRead(url: string, data: unknown): Promise<void> {
     const record: ReadCacheRecord = {
       key: readKey(owner, url), owner, url, data, savedAt: Date.now(),
     };
-    await tx('reads', true, (s) => s.put(record));
-    const all = await tx<ReadCacheRecord[]>('reads', false, (s) => s.getAll() as IDBRequest<ReadCacheRecord[]>);
-    const mine = (all ?? []).filter((r) => r.owner === owner)
-      .sort((a, b) => b.savedAt - a.savedAt);
+    await writeDeviceRecord('reads', owner, record.key, record);
+    const all = await tx<(ReadCacheRecord | SealedRecord | OfflineProtection)[]>('reads', false, store => store.getAll());
+    const mine = all.filter((r): r is ReadCacheRecord | SealedRecord => r.owner === owner && !isProtection(r))
+      .sort((a, b) => (b.savedAt ?? 0) - (a.savedAt ?? 0));
     for (const stale of mine.slice(READ_CACHE_LIMIT)) {
-      await tx('reads', true, (s) => s.delete(stale.key));
+      await tx('reads', true, (s) => s.delete(recordKey(stale, 'reads')));
     }
   } catch {
     /* cache writes are best-effort */
@@ -508,16 +762,16 @@ export async function cachedRead(url: string): Promise<unknown | undefined> {
   if (!storageAvailable() || !currentOwner || !isCacheableRead(url)) return undefined;
   const owner = currentOwner;
   try {
-    const record = await tx<ReadCacheRecord | undefined>(
-      'reads', false, (s) => s.get(readKey(owner, url)) as IDBRequest<ReadCacheRecord | undefined>,
-    );
+    const stored = await tx<StoredRecord | undefined>('reads', false, store => store.get(readKey(owner, url)));
+    const record = await decodeRecord<ReadCacheRecord>(owner, 'reads', stored);
     if (!record || record.owner !== owner) return undefined;
     if (Date.now() - record.savedAt > READ_CACHE_MAX_AGE_MS) return undefined;
     if (url.split('?')[0] === '/api/tasks') {
       const day = new URL(url, 'http://device.invalid').searchParams.get('date');
-      return overlayPendingOutcomes(record.data, await pendingEntries(owner), day);
+      const entries = await pendingEntries(owner);
+      return currentOwner === owner ? overlayPendingOutcomes(record.data, entries, day) : undefined;
     }
-    return record.data;
+    return currentOwner === owner ? record.data : undefined;
   } catch {
     return undefined;
   }
@@ -530,7 +784,7 @@ async function invalidateReads() {
   try {
     const all = await tx<ReadCacheRecord[]>('reads', false, (s) => s.getAll() as IDBRequest<ReadCacheRecord[]>);
     for (const record of all ?? []) {
-      if (record.owner === owner) await tx('reads', true, (s) => s.delete(record.key));
+      if (record.owner === owner && !isProtection(record)) await tx('reads', true, (s) => s.delete(record.key));
     }
   } catch {
     /* ignore */
@@ -547,14 +801,14 @@ async function enqueue(entry: OutboxEntry): Promise<OutboxEntry> {
     const match = existing.find((e) => e.coalesceKey === entry.coalesceKey && !e.attempted);
     if (match) {
       const merged = coalesceEntry(match, entry);
-      await tx('outbox', true, (s) => s.put(merged));
+      await writeDeviceRecord('outbox', entry.owner, merged.id, merged);
       return merged;
     }
   }
   if (existing.length >= OUTBOX_LIMIT) {
     throw new Error('Too many changes are waiting to sync on this device.');
   }
-  await tx('outbox', true, (s) => s.put(entry));
+  await writeDeviceRecord('outbox', entry.owner, entry.id, entry);
   return entry;
 }
 
@@ -610,7 +864,7 @@ async function removeEntry(id: string) {
 }
 
 async function saveEntry(entry: OutboxEntry) {
-  await tx('outbox', true, (s) => s.put(entry));
+  await writeDeviceRecord('outbox', entry.owner, entry.id, entry);
 }
 
 type SendResult =
@@ -621,12 +875,17 @@ type SendResult =
   | { outcome: 'paused' };
 
 async function sendEntry(entry: OutboxEntry): Promise<SendResult> {
+  if (await protectionRecord(entry.owner) && !ownerKey(entry.owner)) return { outcome: 'paused' };
+  if (currentOwner !== entry.owner) return { outcome: 'paused' };
   let response: Response;
   try {
+    const body = { ...entry.body };
+    if (entry.kind === 'dump' && !body.capturedAt) body.capturedAt = new Date(entry.createdAt).toISOString();
+    if (entry.kind === 'finance-entry' && !body.date) body.date = new Date(entry.createdAt).toISOString();
     response = await fetch(entry.url, {
       method: entry.method,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(entry.body),
+      headers: { 'Content-Type': 'application/json', 'X-CrysTrack-Offline-Owner': entry.owner },
+      body: JSON.stringify(body),
       cache: 'no-store',
       signal: AbortSignal.timeout(15_000),
     });
@@ -666,10 +925,11 @@ async function reconcileOutcome(entry: OutboxEntry): Promise<boolean> {
     if (task.today_status === entry.body.desiredStatus) return true;
     const revision = task.daily_revision;
     if (typeof revision !== 'number' || revision <= 0) return false;
+    if (currentOwner !== entry.owner) return false;
     const action = entry.body.desiredStatus === 'skipped' ? 'skip' : 'toggle';
     const retry = await fetch(`/api/tasks/${routineId}/occurrences/${day}/${action}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-CrysTrack-Offline-Owner': entry.owner },
       body: JSON.stringify({
         desiredStatus: entry.body.desiredStatus,
         expectedRevision: revision,
@@ -689,6 +949,7 @@ async function syncPass(owner: string): Promise<void> {
   let confirmedAny = false;
   for (const entry of entries) {
     if (currentOwner !== owner) return; // account changed mid-sync
+    if (entry.failure) continue;
     if (entry.nextAttemptAt > Date.now()) break; // strict FIFO ordering
     // Persist "attempted" BEFORE sending: if the app dies mid-request the
     // retry is byte-identical under the same idempotency key.
@@ -706,6 +967,12 @@ async function syncPass(owner: string): Promise<void> {
       // to sync after signing back in. Never replay under another owner.
       await saveEntry({ ...attempted, nextAttemptAt: Date.now() + 60_000 });
       break;
+    }
+    if ((entry.kind === 'finance-entry' || entry.kind === 'dump') &&
+        (result.outcome === 'conflict' || result.outcome === 'drop')) {
+      // Neither a rejection nor a conflict proves that the intended record exists.
+      await saveEntry({ ...attempted, failure: result.outcome === 'conflict' ? 'conflict' : 'rejected' });
+      continue;
     }
     if (result.outcome === 'conflict') {
       if (entry.kind === 'class-attendance') {
@@ -740,7 +1007,7 @@ async function syncPass(owner: string): Promise<void> {
     emit('crystrack-crystal-updated');
   }
   await publishPending();
-  const remaining = await pendingEntries(owner).catch(() => []);
+  const remaining = (await pendingEntries(owner).catch(() => [])).filter(entry => !entry.failure);
   if (remaining.length) {
     const nextAt = Math.min(...remaining.map((e) => e.nextAttemptAt));
     scheduleRetry(Math.min(5 * 60_000, Math.max(5_000, nextAt - Date.now())));

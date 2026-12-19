@@ -14,11 +14,9 @@ export async function POST(request: Request) {
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: 'Invalid dump cancellation.' }, { status: 400, headers });
   const itemIds = [...new Set(parsed.data.itemIds)];
-  const { error } = await supabase.from('dump_items')
-    .update({ status: 'dismissed', reviewed_at: new Date().toISOString() })
-    .eq('user_id', user.id)
-    .in('id', itemIds)
-    .in('status', ['proposed', 'needs_review']);
+  const { error } = await supabase.rpc('dump_items_cancel', { p_ids: itemIds });
+  if (error?.code === 'PT404') return NextResponse.json({ error: 'Review item not found.' }, { status: 404, headers });
+  if (error?.code === 'PT409') return NextResponse.json({ error: 'An item has already been filed. Refresh the review before cancelling.' }, { status: 409, headers });
   if (error) return NextResponse.json({ error: 'Could not cancel the dump. Please retry.' }, { status: 503, headers });
   return NextResponse.json({ cancelled: true }, { headers });
 }

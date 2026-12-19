@@ -1,0 +1,224 @@
+{
+  "catalog": [
+    {
+      "category": "dump",
+      "table": "dumps",
+      "columns": [
+        "id",
+        "user_id",
+        "raw_text",
+        "source",
+        "idempotency_key",
+        "status",
+        "created_at",
+        "captured_at",
+        "capture_timezone",
+        "verified_proposals"
+      ],
+      "decimals": [],
+      "order": [
+        "id"
+      ],
+      "parent": null,
+      "links": {}
+    },
+    {
+      "category": "dump",
+      "table": "dump_items",
+      "columns": [
+        "id",
+        "user_id",
+        "dump_id",
+        "position",
+        "raw_segment",
+        "title",
+        "proposed_type",
+        "final_type",
+        "status",
+        "amount",
+        "currency",
+        "course_code",
+        "event_date",
+        "date_certainty",
+        "confidence",
+        "created_at",
+        "reviewed_at",
+        "created_record_type"
+      ],
+      "decimals": [
+        "amount",
+        "confidence"
+      ],
+      "order": [
+        "id"
+      ],
+      "parent": null,
+      "links": {}
+    },
+    {
+      "category": "dump",
+      "table": "dump_corrections",
+      "columns": [
+        "id",
+        "user_id",
+        "dump_item_id",
+        "proposed_type",
+        "corrected_type",
+        "created_at",
+        "proposed_title",
+        "proposed_amount",
+        "proposed_date",
+        "corrected_title",
+        "corrected_amount",
+        "corrected_date"
+      ],
+      "decimals": [],
+      "order": [
+        "id"
+      ],
+      "parent": null,
+      "links": {}
+    },
+    {
+      "category": "dump",
+      "table": "dump_legacy_reviews",
+      "columns": [
+        "user_id",
+        "item_id",
+        "reviewed_at",
+        "title",
+        "proposed_type",
+        "amount",
+        "event_date",
+        "date_certainty"
+      ],
+      "decimals": [],
+      "order": [
+        "item_id"
+      ],
+      "parent": null,
+      "links": {}
+    },
+    {
+      "category": "dump",
+      "table": "dump_filing_receipts",
+      "columns": [
+        "user_id",
+        "item_id",
+        "transition"
+      ],
+      "decimals": [],
+      "order": [
+        "item_id",
+        "transition"
+      ],
+      "parent": null,
+      "links": {}
+    },
+    {
+      "category": "wealth",
+      "table": "finance_entry_receipts",
+      "columns": [
+        "user_id",
+        "request_id",
+        "record_id"
+      ],
+      "decimals": [],
+      "order": [
+        "request_id"
+      ],
+      "parent": null,
+      "links": {}
+    },
+    {
+      "category": "wealth",
+      "table": "wealth_commitment_receipts",
+      "columns": [
+        "user_id",
+        "request_id",
+        "operation",
+        "record_id"
+      ],
+      "decimals": [],
+      "order": [
+        "request_id"
+      ],
+      "parent": null,
+      "links": {}
+    }
+  ],
+  "columnTypes": {
+    "dumps": {
+      "id": "uuid",
+      "user_id": "uuid",
+      "raw_text": "text",
+      "source": "text",
+      "idempotency_key": "uuid",
+      "status": "text",
+      "created_at": "timestamp with time zone",
+      "captured_at": "timestamp with time zone",
+      "capture_timezone": "text",
+      "verified_proposals": "boolean"
+    },
+    "dump_items": {
+      "id": "uuid",
+      "user_id": "uuid",
+      "dump_id": "uuid",
+      "position": "integer",
+      "raw_segment": "text",
+      "title": "text",
+      "proposed_type": "text",
+      "final_type": "text",
+      "status": "text",
+      "amount": "text",
+      "currency": "text",
+      "course_code": "text",
+      "event_date": "date",
+      "date_certainty": "text",
+      "confidence": "text",
+      "created_at": "timestamp with time zone",
+      "reviewed_at": "timestamp with time zone",
+      "created_record_type": "text"
+    },
+    "dump_corrections": {
+      "id": "uuid",
+      "user_id": "uuid",
+      "dump_item_id": "uuid",
+      "proposed_type": "text",
+      "corrected_type": "text",
+      "created_at": "timestamp with time zone",
+      "proposed_title": "text",
+      "proposed_amount": "text",
+      "proposed_date": "text",
+      "corrected_title": "text",
+      "corrected_amount": "text",
+      "corrected_date": "text"
+    },
+    "dump_legacy_reviews": {
+      "user_id": "uuid",
+      "item_id": "uuid",
+      "reviewed_at": "timestamp with time zone",
+      "title": "text",
+      "proposed_type": "text",
+      "amount": "text",
+      "event_date": "text",
+      "date_certainty": "text"
+    },
+    "dump_filing_receipts": {
+      "user_id": "uuid",
+      "item_id": "uuid",
+      "transition": "text"
+    },
+    "finance_entry_receipts": {
+      "user_id": "uuid",
+      "request_id": "uuid",
+      "record_id": "uuid"
+    },
+    "wealth_commitment_receipts": {
+      "user_id": "uuid",
+      "request_id": "uuid",
+      "operation": "text",
+      "record_id": "uuid"
+    }
+  }
+}

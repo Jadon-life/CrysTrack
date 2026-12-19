@@ -322,9 +322,15 @@ test('CSV import never mutates savings, debt, expected flow, paid bills or exist
     u,
     `wealth_bill_mutate('pay','${bill}',1,'${randomUUID()}','Africa/Lagos',${q(JSON.stringify({ occurrenceId: o.id, occurrenceRevision: o.revision, actualAmount: '2500.25' }))}::jsonb)`,
   );
-  owner(
-    u,
-    `INSERT INTO finance_targets(user_id,title,target_amount,current_amount) VALUES('${u}','Synthetic target',1000,10);INSERT INTO wealth_expected_flows(user_id,direction,title,amount_min) VALUES('${u}','income','Synthetic expected',100);INSERT INTO wealth_debts(user_id,kind,counterparty,original_amount,outstanding_amount) VALUES('${u}','liability','Synthetic',100,80)`,
+  const target = randomUUID();
+  owner(u,
+    `INSERT INTO finance_targets(id,user_id,title,target_amount) VALUES('${target}','${u}','Synthetic target',1000);
+     SELECT finance_entry_submit('${randomUUID()}','saving',10,NULL,NULL,NULL,NULL,'${target}');`,
+  );
+  // Restore historical fixture state without reopening client write privileges.
+  localSql(
+    `INSERT INTO wealth_expected_flows(user_id,direction,title,amount_min) VALUES('${u}','income','Synthetic expected',100);
+     INSERT INTO wealth_debts(user_id,kind,counterparty,original_amount,outstanding_amount) VALUES('${u}','liability','Synthetic',100,80)`,
   );
   const snapshot = () =>
     scalar(
@@ -358,8 +364,7 @@ test('complete owner export exceeds 2,000 rows, preserves exact strings/all flow
   assert.ok(rows.every((r) => r.amount === '0.01' && !('note' in r)));
   assert.equal(new Set(rows.map((r) => r.id)).size, 2001);
   assert.deepEqual(json(b, "wealth_csv_export('2026-10-01','2026-10-31',true)"), []);
-  owner(
-    u,
+  localSql(
     `INSERT INTO money_entries(user_id,type,flow_kind,amount,date,note) VALUES('${u}','saving','saving',10,'2026-10-02','=Synthetic formula'),('${u}','transfer','savings_release',1,'2026-10-02','Synthetic release')`,
   );
   const all = json(u, "wealth_csv_export('2026-10-01','2026-10-31',true)");

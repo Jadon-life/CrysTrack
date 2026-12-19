@@ -99,11 +99,12 @@ test('migration 0026 keeps raw text, certainty, RLS and idempotency', () => {
 
 test('confirm route reuses item UUID for money (no double-count) and logs corrections', () => {
   const route = fs.readFileSync('src/app/api/dumps/items/[id]/confirm/route.ts', 'utf8');
-  assert.ok(route.includes("from('money_entries').upsert"));
-  assert.ok(route.includes('id: item.id'));
-  assert.ok(route.includes('ignoreDuplicates: true'));
-  assert.ok(route.includes("from('dump_corrections').insert"));
-  assert.ok(route.includes('no deadline invented'));
+  assert.match(route, /rpc\('dump_item_file', \{ p_id: id/);
+  const filing = fs.readFileSync('src/db/migrations/0041_dump_confirmation_semantics.sql', 'utf8');
+  assert.match(filing, /finance_entry_submit\(p_id, kind/);
+  assert.match(filing, /INSERT INTO public\.dump_corrections/);
+  assert.match(filing, /INSERT INTO crystrack_dump_filing\.receipts/);
+  assert.match(filing, /no deadline invented/);
 });
 
 test('user correction 2026-12-12: cab about 4 hundred = ₦400 transport, approximate', () => {
@@ -277,6 +278,9 @@ test('plans to save or buy are not completed money movements', () => {
   const [plan] = sortDump('I want to save 50k next month', now);
   assert.equal(plan.type, 'goal');
   assert.notEqual(plan.category, 'savings');
+  const [imperative] = sortDump('Save 5k for rent', now);
+  assert.equal(imperative.type, 'goal');
+  assert.notEqual(imperative.category, 'savings');
   assert.equal(sortDump('saved 5k today', now)[0].category, 'savings');
   assert.equal(sortDump('I need to buy food for 2k tomorrow', now)[0].type, 'task');
   assert.equal(sortDump('bought food for 2k today', now)[0].type, 'expense');

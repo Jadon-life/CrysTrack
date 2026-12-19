@@ -123,21 +123,22 @@ test('every-weekday is schedule metadata, never an invented one-off date', () =>
 });
 
 test('confirm filing preserves frequency where the schema supports it', () => {
-  const confirm = fs.readFileSync('src/app/api/dumps/items/[id]/confirm/route.ts', 'utf8');
+  const confirm = fs.readFileSync('src/db/migrations/0041_dump_confirmation_semantics.sql', 'utf8');
   // Goals: checkin_config daily / weekly-on-named-day (migration 0002 column).
-  assert.match(confirm, /checkin_config: checkinConfig/);
-  assert.match(confirm, /frequency: 'daily', days: \[\]/);
-  assert.match(confirm, /frequency: 'weekly', days: \[weekday\]/);
+  assert.match(confirm, /INSERT INTO public\.goals\([^\n]*checkin_config/);
+  assert.match(confirm, /frequency = 'daily' THEN '\[\]'::jsonb ELSE jsonb_build_array\(weekday\)/);
+  assert.match(confirm, /frequency = 'weekly' AND weekday IS NOT NULL/);
   // Tasks: task_schedules all seven days / named weekday, idempotent upsert.
-  assert.match(confirm, /frequency === 'daily'\s*\n?\s*\? \[0, 1, 2, 3, 4, 5, 6\]/);
-  assert.match(confirm, /onConflict: 'task_id,weekday', ignoreDuplicates: true/);
+  assert.match(confirm, /frequency = 'daily' THEN ARRAY\[0,1,2,3,4,5,6\]/);
+  assert.match(confirm, /INSERT INTO public\.task_schedules\(task_id,weekday\) SELECT p_id,d FROM unnest\(schedule_days\)/);
   // Unsupported frequencies are kept as metadata, not dropped or invented.
-  assert.match(confirm, /Repeats \$\{frequency\} — from a dump\./);
+  assert.match(confirm, /'Repeats ' \|\| frequency \|\| ' — from a dump\.'/);
   // Weekday travels from sorter to stored extracted metadata.
   const dumps = fs.readFileSync('src/app/api/dumps/route.ts', 'utf8');
-  assert.match(dumps, /frequency: p\.frequency, weekday: p\.weekday/);
+  assert.match(fs.readFileSync('src/lib/dump-proposal-row.ts', 'utf8'), /frequency: p\.frequency, weekday: p\.weekday/);
+  assert.match(dumps, /dumpProposalRow/);
   // Ownership scoping untouched (no security weakening).
-  assert.match(confirm, /\.eq\('user_id', user\.id\)/);
+  assert.match(confirm, /FROM public\.dump_items WHERE id = p_id AND user_id = owner_id FOR UPDATE/);
 });
 
 test('dump box placeholder is simple, no dummy example text', () => {

@@ -23,7 +23,7 @@ const { sortDump } = load('src/lib/dump-sorter.ts');
 const { buildWealthReport } = load('src/lib/wealth-report.ts');
 const { summarizeWealth } = load('src/lib/wealth.ts');
 const now = new Date('2026-12-12T08:00:00Z'); // Saturday
-const confirm = fs.readFileSync('src/app/api/dumps/items/[id]/confirm/route.ts', 'utf8');
+const confirm = fs.readFileSync('src/db/migrations/0041_dump_confirmation_semantics.sql', 'utf8');
 
 test('bill dumps: recurring obligation, paid bill stays expense', () => {
   const netflix = sortDump('netflix subscription 5k monthly', now)[0];
@@ -77,15 +77,16 @@ test('debt dumps: owe/owed with counterparty, repaid stays expense', () => {
 
 test('confirm maps new types to existing wealth tables/RPCs idempotently', () => {
   assert.match(confirm, /wealth_bill_mutate/);
-  assert.match(confirm, /p_id: item\.id/);
+  assert.match(confirm, /wealth_bill_mutate\('create', p_id/);
   assert.match(confirm, /wealth_budget_mutate/);
-  assert.match(confirm, /from\('wealth_expected_flows'\)\.upsert/);
-  assert.match(confirm, /create_wealth_debt/);
-  assert.match(confirm, /From dump \$\{item\.id\}/);
-  assert.match(confirm, /Add who this debt is with/);
-  assert.match(confirm, /already filed|Already filed/i);
+  assert.match(confirm, /wealth_commitment_submit\(p_id,'expected_create'/);
+  assert.match(confirm, /wealth_commitment_submit\(p_id,'debt_create'/);
+  assert.match(confirm, /'From dump ' \|\| p_id/);
+  assert.match(confirm, /Confirm who owes the money/);
+  assert.match(confirm, /submission = p_input/);
+  assert.match(confirm, /receipt\.result \|\| jsonb_build_object\('replayed', true\)/);
   const dumps = fs.readFileSync('src/app/api/dumps/route.ts', 'utf8');
-  assert.match(dumps, /frequency: p\.frequency/);
+  assert.match(fs.readFileSync('src/lib/dump-proposal-row.ts', 'utf8'), /frequency: p\.frequency/);
   assert.match(dumps, /view.*history|history/);
 });
 

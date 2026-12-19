@@ -99,20 +99,26 @@ function actorSql(uid) {
  'aiPrivacy',(SELECT count(*) FROM public.ai_privacy_preferences))::text;
  ROLLBACK;`;
 }
-export function rehearseSyntheticRestore(confirmation) {
+export function rehearseSyntheticRestore(confirmation, avatar) {
   if (confirmation !== CONFIRM_RESTORE) throw new Error('Explicit local-only synthetic restore confirmation required');
+  return restoreSyntheticBackup(avatar);
+}
+
+async function restoreSyntheticBackup(avatar) {
   identity();
   assert.equal(sql('SELECT active FROM crystrack_release_gate.state'), 't', 'Task rehearsal barrier must remain active');
   assert.equal(sql("SELECT to_regprocedure('public.account_export_snapshot_v1(text[],boolean,integer)') IS NOT NULL"), 't', 'Candidate 0024 required');
   assert.equal(sql("SELECT count(*) FROM auth.users WHERE email IS NULL OR email NOT LIKE '%example.invalid'"), '0', 'Source contains non-synthetic identities');
   const user = sql("SELECT id::text FROM auth.users WHERE email='synthetic@example.invalid'");
   assert.match(user, /^[a-f0-9-]{36}$/);
+  if (avatar) assert.equal(avatar.key, `${user}/synthetic-recovery.png`);
   const foreign = randomUUID();
   const moneyId = randomUUID();
   const key = 'issue18:restore:' + randomUUID();
   const backupDir = fs.mkdtempSync(path.join(os.tmpdir(), 'crystrack-issue18-synthetic-'));
   fs.chmodSync(backupDir, 0o700);
   const archivePath = path.join(backupDir, 'synthetic.pgcustom');
+  const objectPath = path.join(backupDir, 'synthetic-recovery.png');
   let sampleCreated = false, goodCreated = false, badCreated = false;
   try {
     // A bounded and genuinely nonempty source, fabricated in the isolated rehearsal DB.
@@ -128,6 +134,15 @@ export function rehearseSyntheticRestore(confirmation) {
       INSERT INTO public.money_entries(id,user_id,type,flow_kind,amount,date,source)
       VALUES('${moneyId}','${user}','expense','expense',9.87,'2026-09-21T10:00:00Z','SYNTHETIC restoration fixture'); COMMIT;`);
     sampleCreated = true;
+    if (avatar) {
+      const bytes = await avatar.capture();
+      assert.ok(Buffer.isBuffer(bytes) && bytes.length > 0 && bytes.length < 1024);
+      fs.writeFileSync(objectPath, bytes, { mode: 0o600, flag: 'wx' });
+      sql(`BEGIN;
+        UPDATE public.profiles SET avatar_url='${avatar.key}' WHERE user_id='${user}';
+        INSERT INTO storage.objects(bucket_id,name) VALUES('profile-avatars','${avatar.key}');
+        COMMIT;`);
+    }
     const before = JSON.parse(dbSql(DATABASE, summarySql));
     assert.ok(before.routineRows > 0 && before.occurrenceRows > 0 && before.moneyRows > 0);
     assert.ok(before.crystalPreferences > 0 && before.crystalAwards > 0 && before.crystalEvents > 0);
@@ -152,6 +167,16 @@ export function rehearseSyntheticRestore(confirmation) {
     assert.deepEqual(JSON.parse(dbSql(RESTORED, actorSql(user))), ownerBefore);
     assert.deepEqual(JSON.parse(dbSql(RESTORED, actorSql(foreign))), foreignBefore);
     assert.equal(dbSql(RESTORED,"SELECT value FROM crystrack_sandbox_identity.marker"),'ISSUE19-SYNTHETIC-ONLY');
+    if (avatar) {
+      const reference = dbSql(RESTORED, `SELECT p.avatar_url FROM public.profiles p
+        JOIN storage.objects o ON o.name=p.avatar_url AND o.bucket_id='profile-avatars'
+        JOIN storage.buckets b ON b.id=o.bucket_id AND NOT b.public
+        WHERE p.user_id='${user}' AND split_part(o.name,'/',1)=p.user_id::text`);
+      assert.equal(reference, avatar.key);
+      assert.equal(dbSql(RESTORED, `SELECT count(*) FROM pg_policies WHERE schemaname='storage'
+        AND tablename='objects' AND policyname LIKE 'crystrack_avatar_%'`), '4');
+      await avatar.restore(reference, fs.readFileSync(objectPath));
+    }
     const restoredMs = Math.round(performance.now()-started);
     // Actual damaged archive restore, not just a bad-checksum comparison.
     createMarkedDatabase(BROKEN); badCreated = true;
@@ -163,11 +188,13 @@ export function rehearseSyntheticRestore(confirmation) {
       verifiedTables:['recurring_tasks','task_occurrences','money_entries','sep28_crystal_preferences',
         'sep28_crystal_awards','sep28_crystal_events','ai_privacy_preferences'],
       ownerRlsChecked:true,foreignOwnerDenied:true,rlsGrantTriggerRpcCompared:true,
-      missingBackupRejected:true,corruptRestoreRejected:true,hostedRecoveryVerified:false};
+      missingBackupRejected:true,corruptRestoreRejected:true,storageObjectVerified:Boolean(avatar),hostedRecoveryVerified:false};
   } finally {
     if (badCreated) dropMarkedDatabase(BROKEN);
     if (goodCreated) dropMarkedDatabase(RESTORED);
     if (sampleCreated) sql(`BEGIN; DELETE FROM public.money_entries WHERE id='${moneyId}';
+      ${avatar ? `UPDATE public.profiles SET avatar_url=NULL WHERE user_id='${user}' AND avatar_url='${avatar.key}';
+        DELETE FROM storage.objects WHERE bucket_id='profile-avatars' AND name='${avatar.key}';` : ''}
       DELETE FROM public.sep28_crystal_awards WHERE user_id='${user}' AND kind='goal' AND source_key='${key}';
       DELETE FROM public.sep28_crystal_preferences WHERE user_id='${user}';
       DELETE FROM public.ai_privacy_preferences WHERE user_id='${user}'; COMMIT;`);

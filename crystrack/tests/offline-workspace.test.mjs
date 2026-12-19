@@ -16,7 +16,8 @@ test('offline workspace JS is valid and no private responses enter the service-w
   assert.match(sw,/NETWORK-FIRST/);
   assert.match(sw,/startsWith\('\/api\/'\)\) return/);
   assert.doesNotMatch(sw,/addEventListener\('push'/);
-  assert.match(settings,/works offline automatically/);
+  assert.match(settings,/encrypt pending captures and saved reads/);
+  assert.match(settings,/unlockOfflineProtection\(passphrase\)/);
   assert.doesNotMatch(settings,/registerCrysTrackServiceWorker/);
 });
 

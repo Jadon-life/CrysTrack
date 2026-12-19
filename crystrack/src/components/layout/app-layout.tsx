@@ -94,8 +94,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       if (anchor && new URL(anchor.href, window.location.origin).origin !== window.location.origin) event.preventDefault();
     }}>
       <ArcticShell>
-        {children}
         <SyncIndicator />
+        {children}
       </ArcticShell>
       <ScrollFx />
     </div>

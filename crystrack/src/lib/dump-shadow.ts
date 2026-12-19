@@ -1,4 +1,5 @@
-// Automatic shadow comparison + auto-promotion (Emmanuel, 2026-12-16).
+// Owner-scoped shadow comparison. A candidate needs an independently
+// validated version before the historical promotion thresholds can apply.
 //
 // Every dump is sorted by the LIVE model (shown to the user) and the SHADOW
 // candidate (never shown). When the user confirms/corrects the card, that
@@ -51,10 +52,10 @@ const MODELS: Record<string, DumpModelWeights> = {
 };
 
 export function modelWeights(version: string): DumpModelWeights | null {
-  return MODELS[version] ?? null;
+  return knownModelVersion(version) ? MODELS[version] : null;
 }
 export function knownModelVersion(version: unknown): version is string {
-  return typeof version === 'string' && version in MODELS;
+  return typeof version === 'string' && Object.hasOwn(MODELS, version);
 }
 
 export type ShadowStatus = 'shadowing' | 'promoted' | 'discarded' | 'idle';
@@ -202,13 +203,14 @@ export function decideShadow(state: ShadowState, now: Date = new Date()): Shadow
 
 /**
  * Apply one scored dump (user confirm/correction = truth) and run the
- * automatic decision. Returns the next state; promotion/discard are applied
- * immediately. Throws on cross-user contamination.
+ * decision. Promotion requires the exact validated candidate version supplied
+ * by trusted release code. Live traffic supplies no approval. Throws on cross-user contamination.
  */
 export function applyScoredDump(
   state: ShadowState,
   score: { userId: string; live: ProposalScore; shadow: ProposalScore },
   now: Date = new Date(),
+  validatedCandidate: string | null = null,
 ): { state: ShadowState; decision: ShadowDecision } {
   if (score.userId !== state.userId) {
     throw new Error('shadow score user mismatch — corrections/scores are strictly personal, never pooled');
@@ -225,6 +227,9 @@ export function applyScoredDump(
     shadowTypeCorrect: state.shadowTypeCorrect + (score.shadow.typeCorrect ? 1 : 0),
   };
   const decision = decideShadow(next, now);
+  if (decision.action === 'promote' && next.shadowVersion !== validatedCandidate) {
+    return { state: next, decision: { action: 'continue', reason: 'candidate awaits independent validation' } };
+  }
   if (decision.action === 'promote' && next.shadowVersion) {
     next.history = [...next.history, next.liveVersion];
     next.liveVersion = next.shadowVersion;
@@ -279,11 +284,17 @@ export function startShadow(
   };
 }
 
-/** DB row (dump_model_state) <-> ShadowState. Unknown versions fall back safe. */
+// A registered candidate is available for shadow evaluation. A release must
+// explicitly add it to the live approval policy and database constraint.
+function approvedLiveVersion(version: unknown): version is string {
+  return version === LIVE_BASELINE_VERSION;
+}
+
+/** DB row (dump_model_state) <-> ShadowState. */
 export function stateFromRow(row: Record<string, unknown> | null, userId: string): ShadowState {
   if (!row) return initialShadowState(userId);
   const base = initialShadowState(userId);
-  const live = knownModelVersion(row.live_version) ? (row.live_version as string) : base.liveVersion;
+  const live = approvedLiveVersion(row.live_version) ? row.live_version : base.liveVersion;
   const shadow = knownModelVersion(row.shadow_version) ? (row.shadow_version as string) : null;
   const status = (['shadowing', 'promoted', 'discarded', 'idle'] as const)
     .includes(row.status as ShadowStatus) ? (row.status as ShadowStatus) : 'idle';
@@ -298,7 +309,7 @@ export function stateFromRow(row: Record<string, unknown> | null, userId: string
     shadowFullyCorrect: Number(row.shadow_fully_correct ?? 0),
     liveTypeCorrect: Number(row.live_type_correct ?? 0),
     shadowTypeCorrect: Number(row.shadow_type_correct ?? 0),
-    history: Array.isArray(row.history) ? row.history.filter(knownModelVersion) : [],
+    history: Array.isArray(row.history) ? row.history.filter(approvedLiveVersion) : [],
     decidedAt: typeof row.decided_at === 'string' ? row.decided_at : null,
     decisionReason: typeof row.decision_reason === 'string' ? row.decision_reason : null,
   };
