@@ -62,6 +62,8 @@ try {
   assert.equal(lostRepayment.status(), 200);
   await lostRepayment.dispose();
   await accept(await post(candidate, '/api/wealth/debts', repayment, 'PATCH'), 200);
+  await accept(await post(recovery, '/api/wealth/debts', { ...createDebt, amount: '23.46' }), 409);
+  await accept(await post(candidate, '/api/wealth/debts', { ...repayment, amount: '3.22' }, 'PATCH'), 409);
 
   const capture = { idempotencyKey: randomUUID(), text: 'I paid NGN 12.34 for printing', source: 'manual_dump',
     capturedAt: '2026-01-10T23:30:00Z', timezone: 'Africa/Lagos' };
@@ -76,11 +78,15 @@ try {
   assert.equal(filed.replayed, true);
   assert.equal((await accept(await post(candidate, '/api/dumps', capture), 200)).dump.id, created.dump.id);
 
-  const legacyDump = randomUUID(), legacyItem = randomUUID(), requestId = randomUUID();
-  localSql(`INSERT INTO public.dumps(id,user_id,raw_text,source,idempotency_key,captured_at,capture_timezone)
-    VALUES ('${legacyDump}','${owner}','${capture.text}','manual_dump','${requestId}','${capture.capturedAt}','Africa/Lagos');
-    INSERT INTO public.dump_items(id,dump_id,user_id,position,raw_segment,proposed_type,title,amount,confidence)
-    VALUES ('${legacyItem}','${legacyDump}','${owner}',0,'${capture.text}','income','Legacy guess',999,0.9);`);
+  function seedLegacy(text) {
+    const dump = randomUUID(), item = randomUUID(), requestId = randomUUID();
+    localSql(`INSERT INTO public.dumps(id,user_id,raw_text,source,idempotency_key,captured_at,capture_timezone)
+      VALUES ('${dump}','${owner}','${text}','manual_dump','${requestId}','${capture.capturedAt}','Africa/Lagos');
+      INSERT INTO public.dump_items(id,dump_id,user_id,position,raw_segment,proposed_type,title,amount,confidence)
+      VALUES ('${item}','${dump}','${owner}',0,'${text}','income','Legacy guess',999,0.9);`);
+    return { dump, item, requestId };
+  }
+  const { dump: legacyDump, item: legacyItem, requestId } = seedLegacy(capture.text);
   const inbox = await accept(await candidate.request.get(new URL('/api/dumps', candidate.url()).href), 200);
   assert.equal(inbox.items.find(item => item.id === legacyItem)?.needsReclassification, true);
   const legacyReplay = await accept(await post(candidate, '/api/dumps', { ...capture, idempotencyKey: requestId }), 200);
@@ -111,7 +117,40 @@ try {
     id: randomUUID(), user_id: owner, type: 'saving', flow_kind: 'saving', amount: 1, date: capture.capturedAt,
   });
   assert.equal(directWrite.error?.code, '42501');
-  console.log('PASS: signed-in candidate → recovery → candidate; exact totals, replay-safe debt/repayment/Dump, legacy review and revoked direct writes');
+
+  const other = createClient(local.origin, keys.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    { auth: { persistSession: false, autoRefreshToken: false } });
+  const foreign = await other.auth.signUp({ email: `recovery-other-${randomUUID()}@example.invalid`, password: randomUUID() + 'aA1!' });
+  assert.equal(foreign.error, null);
+  const foreignDebt = await other.from('wealth_debts').select('id').eq('id', debt.id);
+  assert.equal(foreignDebt.error, null);
+  assert.deepEqual(foreignDebt.data, []);
+  const foreignFiling = await other.rpc('dump_item_file', { p_id: legacyItem,
+    p_input: { action: 'confirm', reviewVersion: recheck.item.legacy_review_version } });
+  assert.equal(foreignFiling.error?.code, 'PT404');
+  const foreignExport = await other.rpc('account_export_snapshot_v2', { p_categories: ['wealth', 'dump'] });
+  assert.equal(foreignExport.error, null);
+  assert.equal(foreignExport.data.owner, foreign.data.user.id);
+  assert.ok(Object.values(foreignExport.data.data).every(rows => rows.length === 0));
+
+  const assignment = seedLegacy('MTH 102 quiz next week');
+  const assignmentReview = await accept(await post(candidate, `/api/dumps/items/${assignment.item}/reclassify`, {}), 200);
+  assert.equal(assignmentReview.item.proposed_type, 'assignment');
+  const assignmentRoute = `/api/dumps/items/${assignment.item}/confirm`;
+  const awaitingDate = await accept(await post(candidate, assignmentRoute, {
+    action: 'confirm', reviewVersion: assignmentReview.item.legacy_review_version,
+  }), 200);
+  assert.equal(awaitingDate.item.created_record_type, 'dump_item_watchlist');
+  await candidate.goto(new URL('/assignments?view=watchlist', origins[0]).href);
+  await candidate.getByRole('button', { name: `Set a firm date for ${assignmentReview.item.title}`, exact: true }).click();
+  await candidate.getByLabel('Firm date', { exact: true }).fill('2027-01-21');
+  const promoted = candidate.waitForResponse(response => new URL(response.url()).pathname === assignmentRoute
+    && response.request().method() === 'POST');
+  await candidate.getByRole('button', { name: 'Save date', exact: true }).click();
+  const promotion = await accept(await promoted, 200);
+  assert.equal(promotion.item.created_record_type, 'assignment');
+  assert.equal(localSql(`SELECT count(*) FROM public.assignments WHERE id='${assignment.item}' AND user_id='${owner}'`), '1');
+  console.log('PASS: signed-in candidate → recovery → candidate; exact totals, replay-safe debt/repayment/Dump, legacy Watchlist promotion, owner isolation, cross-version export and revoked direct savings writes');
 } finally {
   await browser.close();
 }
