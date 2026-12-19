@@ -122,6 +122,26 @@ const STUDY_VERB = /\b(read|study|revise|practice)\b/i;
 const RECURRING_TASK_VERB = /\b(read|study|revise|practice|attend|call|train|exercise|work ?out|run|jog|pray|meditate|write|prepare|check|learn|go to)\b/i;
 const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const NOTE_PREFIX = /^\s*(?:please\s+)?(?:note\b|remember that\b)/i;
+
+const SPENDING_PLAN = /^(?:i(?: am|['’]m)? )?(?:(?:plan|intend|planning|going) to|will|must) spend\b/i;
+// Scope qualifiers to the financial verb. A later "not transport" or
+// "so I could study" does not negate a payment already made.
+function financialContext(segment: string, hasAmount: boolean, futureDate: boolean) {
+  if (NOTE_PREFIX.test(segment) || BUDGET.test(segment)) return null;
+  const text = segment.toLowerCase().replace(/’/g, "'").replace(/\s+/g, ' ');
+  const verb = /\b(?:pay|paid|spend|spent|buy|bought|received?|credit(?:ed)?|land(?:ed)?|send|sent|saved?|borrow(?:ed)?|lend|lent|repay|repaid|withdraw|withdrew|get)\b/.exec(text);
+  if (!verb || (!hasAmount && !/^(?:pay|paid|spend|spent|buy|bought)$/.test(verb[0]))) return null;
+  const before = text.slice(0, verb.index);
+  if (/^(?:what )?if\b/.test(before)
+    || (/^(?:pay|spend|buy|get|receive)$/.test(verb[0]) && /\b(?:if|unless)\b/.test(text))
+    || (verb[0] === 'spend' && /\b(?:(?:want|hope|aim|need|have) to|should) $/.test(before))
+    || /\b(?:not|never|no|\w+n't|might|may|would|could|should have) (?:have |been |yet |actually )*$/.test(before)) return 'review';
+  if (!hasAmount) return null;
+  if (SPENDING_PLAN.test(text)) return 'plan';
+  if (futureDate && /^(?:please )?pay\b/.test(text)) return 'prompt';
+  return null;
+}
+
 // Money context gates shorthand. The h suffix is ALWAYS duration
 // ("4h" = 4 hours, never money); only the hundred word means money.
 const MONEY_CONTEXT = /\b(spent|spend|paid|pay|bought|cost|fare|cab|taxi|keke|okada|bus|uber|bolt|transport|printed|printing|photocopy|recharge|airtime|data|food|lunch|sent|received|allowance|salary|saved|borrowed|lent|repaid|refunded|withdrew|ajo|esusu|about|around|roughly|for|bill|budget|owe|owes|expecting|expected|limit|cap|rent|subscription|fees|handout|manual|money)\b/i;
@@ -184,6 +204,7 @@ export function splitDump(text: string): string[] {
   const merged: string[] = [];
   for (const part of parts) {
     const completesPrevious =
+      (SPENDING_PLAN.test(merged.at(-1) ?? '') && /^(?:i )?(?:haven['’]t|have not) (?:bought|paid for) it(?: yet)?$/i.test(part)) ||
       /^(?:\d+(?:\.\d+)?\s*(?:k|hundred|naira|dollars?|pounds?|euros?)?|about\s+\d[\d,]*|for\s+\d+(?:\.\d+)?h)$/i.test(part)
       || /^(?:i\s+)?(?:will\s+)?(?:pay\s+(?:him|her|them)\s+back|repay|return\s+it)\b/i.test(part)
       || /^(?:date\s+)?(?:not sure|unknown|impromptu|tentative)\b/i.test(part);
@@ -689,7 +710,8 @@ export function classifySegment(segment: string, now: Date = new Date(), correct
   const money = extractMoney(segment);
   const amount = money?.amount ?? null;
   const courseCode = extractCourseCode(segment);
-  const extracted = extractDate(segment, options.timezone ? dumpCalendarAnchor(now, resolveDumpTimezone(options.timezone)) : now);
+  const anchor = options.timezone ? dumpCalendarAnchor(now, resolveDumpTimezone(options.timezone)) : now;
+  const extracted = extractDate(segment, anchor);
   const frequency = extractFrequency(segment);
   const weekday = extractWeekday(segment);
   // "every Monday" is a recurring weekday, not a one-off date/deadline.
@@ -726,6 +748,7 @@ export function classifySegment(segment: string, now: Date = new Date(), correct
   const plannedErrand = !PAST_SPEND.test(segment) && !INCOME.test(segment)
     && /\b(?:remind me to|i (?:need|want|have|plan) to|i must|i should|i will|going to)\s+(?:buy|pay|recharge|print|get|pick up)\b/i.test(segment)
     && !BILL_WORD.test(segment) && !BUDGET.test(segment) && !EXPECTED.test(segment) && !ASSIGNMENT.test(segment);
+  const context = financialContext(segment, amount != null, !frequency && date != null && date > isoDay(anchor));
   let category = CATEGORIES.find(([re]) => re.test(segment))?.[1] ?? null;
   if (category === 'savings' && (!SAVINGS.test(segment) || plannedSaving)) category = null;
   if (money) reasons.push(money.reason);
@@ -742,7 +765,13 @@ export function classifySegment(segment: string, now: Date = new Date(), correct
   if (frequency) reasons.push(`repeats: ${frequency}`);
   let type: DumpItemType = 'note';
   let confidence = 0.4;
-  if (NOTE_PREFIX.test(segment)) {
+  if (context === 'review') {
+    type = 'note';
+    reasons.push('negated or hypothetical transaction — no confirmed movement');
+  } else if (context) {
+    type = 'expected'; confidence = 0.85;
+    reasons.push('planned outflow — no payment recorded');
+  } else if (NOTE_PREFIX.test(segment)) {
     type = 'note'; confidence = 0.85;
     reasons.push('you marked it as a note');
   } else if (NOTE_SLANG.test(segment) && amount == null) {
@@ -812,7 +841,8 @@ export function classifySegment(segment: string, now: Date = new Date(), correct
   // Hybrid: strong rule signals win; trained ML decides the rest.
   const low = segment.toLowerCase();
   const strong: DumpItemType | null =
-    NOTE_PREFIX.test(segment) ? 'note'
+    context ? type
+    : NOTE_PREFIX.test(segment) ? 'note'
     : plannedSaving ? 'goal'
     : plannedErrand ? 'task'
     : SAVINGS.test(low) && !WITHDREW_SAVINGS.test(low) ? 'goal'
@@ -936,6 +966,21 @@ export function classifySegment(segment: string, now: Date = new Date(), correct
     finalType = 'task';
     confidence = Math.min(confidence, 0.65);
     question = 'Is this a future errand or money already spent? Choose the type before confirming.';
+  }
+  // Similar wording in correction memory cannot establish that money moved.
+  if (context === 'review') {
+    finalType = 'note';
+    finalCategory = finalWealthCategory = null;
+    confidence = Math.min(confidence, 0.5);
+    question ??= 'Did money actually move? Keep as a note or choose a type before confirming.';
+  } else if (context && (['expense', 'income', 'expected', 'debt', 'bill'].includes(finalType)
+    || (finalType === 'goal' && finalCategory === 'savings'))) {
+    finalType = 'expected';
+    finalDirection = 'expense';
+    if (context === 'prompt') {
+      confidence = Math.min(confidence, 0.65);
+      question ??= 'Is this an expected payment or a reminder? Choose the type before confirming.';
+    }
   }
   type = finalType;
 

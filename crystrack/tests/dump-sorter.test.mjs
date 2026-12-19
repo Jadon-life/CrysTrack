@@ -313,3 +313,41 @@ test('invalid capture zone falls back to the valid saved timezone', () => {
   assert.equal(resolveDumpTimezone(undefined, 'America/New_York'), 'America/New_York');
   assert.equal(resolveDumpTimezone(null), 'Africa/Lagos');
 });
+
+for (const [text, type, amount, review] of [
+  ["I didn't pay the ₦8000 school fee after all", 'note', 8000, true],
+  ['Salary of ₦45,000 hasn’t landed yet', 'note', 45000, true],
+  ['I no pay 2k for transport', 'note', 2000, true],
+  ['I never received $12.50', 'note', 12.5, true],
+  ['I did not save ₦750 today', 'note', 750, true],
+  ['If I paid ₦900 for lunch', 'note', 900, true],
+  ['I might buy data for 1.5k', 'note', 1500, true],
+  ['I would have spent ₦500 on food', 'note', 500, true],
+  ["I plan to spend ₦3000 on data tomorrow, haven't bought it", 'expected', 3000, false],
+  ['Pay ₦1500 departmental dues tomorrow', 'expected', 1500, true],
+  ['I intend to spend ₦2,500.75 on transport', 'expected', 2500.75, false],
+  ['I paid ₦800 for food but not transport', 'expense', 800, false],
+  ['Salary of ₦45,000 was credited today', 'income', 45000, false],
+  ['I spent ₦750 on data so I could study', 'expense', 750, false],
+]) {
+  test(`financial context: ${text}`, () => {
+    const [card, ...extra] = sortDump(text, now);
+    assert.equal(extra.length, 0);
+    assert.equal(card.type, type);
+    assert.equal(card.amount, amount);
+    assert.equal(card.needsReview, review);
+    if (review) assert.ok(card.question);
+    if (type === 'expected') assert.equal(card.direction, 'expense');
+    if (text.includes('tomorrow')) assert.equal(card.date, '2026-12-13');
+    if (type === 'note') assert.notEqual(card.category, 'savings');
+  });
+}
+
+test('financial context: past corrections cannot turn a denied payment into spending', () => {
+  const [card] = sortDump('I did not pay 3k for printing', now, [{
+    rawSegment: 'I did not pay 2k for printing', proposedType: 'note', correctedType: 'expense',
+  }]);
+  assert.equal(card.type, 'note');
+  assert.equal(card.amount, 3000);
+  assert.ok(card.question);
+});
