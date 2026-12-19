@@ -12,14 +12,14 @@ const { sortDump } = load('src/lib/dump-sorter.ts');
 const now = new Date('2026-12-12T08:00:00Z'); // Saturday
 const confirm = fs.readFileSync('src/db/migrations/0041_dump_confirmation_semantics.sql','utf8');
 
-test('assignment before Friday converts to Friday deadline', () => {
+test('assignment before Friday gives a bound, not a unique deadline', () => {
   const [i] = sortDump('I want to do PHY 101 assignment before Friday', now);
   assert.equal(i.type,'assignment'); assert.equal(i.courseCode,'PHY 101');
-  assert.equal(i.date,'2026-12-18'); assert.equal(i.dateCertainty,'confirmed');
+  assert.equal(i.date, null); assert.equal(i.dateCertainty, 'tentative'); assert.ok(i.needsReview && i.question);
 });
-test('assignment this week is tentative end-of-week, not invented firm', () => {
+test('assignment this week leaves the day open', () => {
   const [i] = sortDump('do PHY 101 assignment this week', now);
-  assert.equal(i.date,'2026-12-13'); assert.equal(i.dateCertainty,'tentative');
+  assert.equal(i.date, null); assert.equal(i.dateCertainty, 'tentative'); assert.ok(i.needsReview && i.question);
 });
 test('savings maps to finance target contribution, idempotent', () => {
   assert.match(confirm,/item\.extracted->>'category' = 'savings'/);

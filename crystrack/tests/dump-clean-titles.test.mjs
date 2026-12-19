@@ -60,9 +60,9 @@ const CASES = [
   ['make i read vectors this night', 'task', 'Read Vectors', { date: '2026-12-12' }],
   ['call mum tomorrow', 'task', 'Call Mum', { date: '2026-12-13' }],
   // Assignments: course + deadline survive, filler/verb trimmed.
-  ['I want to do PHY 101 assignment before Friday', 'assignment', 'PHY 101 Assignment', { courseCode: 'PHY 101', date: '2026-12-18' }],
-  ['PHY 101 test next week', 'assignment', 'PHY 101 Test', { courseCode: 'PHY 101', date: '2026-12-19', dateCertainty: 'tentative' }],
-  ['I need to finish the MTH 101 homework by Monday', 'assignment', 'MTH 101 Homework', { courseCode: 'MTH 101', date: '2026-12-14' }],
+  ['I want to do PHY 101 assignment before Friday', 'assignment', 'PHY 101 Assignment', { courseCode: 'PHY 101', date: null, dateCertainty: 'tentative', needsReview: true }],
+  ['PHY 101 test next week', 'assignment', 'PHY 101 Test', { courseCode: 'PHY 101', date: null, dateCertainty: 'tentative', needsReview: true }],
+  ['I need to finish the MTH 101 homework by Monday', 'assignment', 'MTH 101 Homework', { courseCode: 'MTH 101', date: null, dateCertainty: 'tentative', needsReview: true }],
   // Notes: explicit note marker wins, content is the title.
   ['note: lecturer said bring calculator', 'note', 'Lecturer Said Bring Calculator', {}],
   ['please remember that the library closes at 9', 'note', 'Library Closes at 9', {}],
@@ -85,7 +85,7 @@ const CASES = [
   ['food budget 40k', 'budget', 'Food Budget', { amount: 40000 }],
   ['budget 40k for food monthly', 'budget', 'Budget for Food', { amount: 40000, frequency: 'monthly' }],
   ["don't spend more than 40k on food monthly", 'budget', 'Food Budget', { amount: 40000, frequency: 'monthly' }],
-  ['mum will send 20k next week', 'expected', 'Mum Will Send', { amount: 20000, date: '2026-12-19' }],
+  ['mum will send 20k next week', 'expected', 'Mum Will Send', { amount: 20000, date: null, dateCertainty: 'tentative', needsReview: true }],
   ['expecting 20k from mum', 'expected', 'Money from Mum', { amount: 20000 }],
   ['I owe Tunde 5k', 'debt', 'Owe Tunde', { amount: 5000, counterparty: 'Tunde' }],
   ['borrowed 5k from my friend', 'debt', 'Borrowed from Friend', { amount: 5000 }],

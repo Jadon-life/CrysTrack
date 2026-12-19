@@ -164,6 +164,7 @@ const CATEGORIES: Array<[RegExp, string]> = [
 ];
 
 type Clause = {
+  sequential: boolean;
   raw: string;
   other: boolean;
   recipient: boolean;
@@ -249,7 +250,7 @@ function decomposeDump(text: string): Clause[] {
       // auxiliary ("but couldn't") attached to their governing predicate.
       const tail = (REPAYMENT_TAIL.test(raw) && !extractMoney(raw))
         || (comma && SPEECH.test(raw) && /\b(?:said|wrote|reported)$/i.test(prev.raw))
-        || /^(?:date\s+)?(?:not sure|not confirmed|unknown|impromptu|tentative)\b/i.test(raw)
+        || /^(?:date\s+)?(?:not sure|never sure|not confirmed|unknown|impromptu|tentative)\b/i.test(raw)
         || /^for\s+\d+(?:\.\d+)?h$/i.test(raw)
         || (/^(?:\d+(?:\.\d+)?\s*(?:k|hundred|naira|dollars?|pounds?|euros?)?|about\s+\d[\d,]*)$/i.test(raw)
           && MONEY_CONTEXT.test(prev.raw) && !extractMoney(prev.raw))
@@ -279,7 +280,7 @@ function decomposeDump(text: string): Clause[] {
       || Boolean((prev?.unrealised || prev?.planned) && !head.self && !head.other
         && !head.academic && !COMPLETED.test(head.verb));
     const expense = !recipient && (elliptical || /^(?:paid|spent|bought)$/.test(head.verb));
-    clauses.push({ raw, other, recipient, conditional, unrealised, planned, expense, elliptical });
+    clauses.push({ sequential: join === 'then' || join === 'and then', raw, other, recipient, conditional, unrealised, planned, expense, elliptical });
   }
   return clauses.filter(c => c.raw.length > 1);
 }
@@ -385,74 +386,112 @@ function addDays(base: Date, days: number): Date {
   return d;
 }
 
+const DATE_CHANGE = /\b(?:no be|cancelled|canceled|postponed|moved (?:to|from)|rescheduled|no longer|not on|not today|not tomorrow|not yesterday)\b|\bnot\s+(?:this |next )?(?:\d|\w+day\b)/i;
+const MONTHS = 'january february march april may june july august september october november december'.split(' ');
+const WEEKDAYS = WEEKDAY_NAMES.map(day => day.toLowerCase());
+const DAY_COUNTS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven'];
+const COUNT = `(?:\\d{1,3}|${DAY_COUNTS.join('|')})`;
+const OFFSET = new RegExp(`\\b(?:((?:${COUNT}|a|the) )?days? (after|before|later)|in (${COUNT}) days?)\\b`, 'g');
+const CALENDAR_TERM = new RegExp(String.raw`\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?|` +
+  String.raw`(?:this|next|last) week|today|tonight|this (?:morning|afternoon|evening|night)|tomorrow|yesterday|last night|` +
+  String.raw`(?:this |next |last )?(?:${WEEKDAYS.join('|')})|(?:on the|every|due(?: on)?(?: the)?|by the) \d{1,2}(?:st|nd|rd|th))\b`, 'g');
+
 export function extractDate(
   segment: string,
   now: Date,
+  antecedent?: string,
 ): { date: string | null; certainty: DateCertainty; reason: string | null } {
-  const s = segment.toLowerCase();
-  const uncertain = UNCERTAIN.test(s);
-  const wrap = (date: string, firm: boolean, reason: string) => ({
-    date,
-    certainty: (uncertain || !firm ? 'tentative' : 'confirmed') as DateCertainty,
-    reason,
-  });
-  const iso = s.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
-  if (iso) {
-    const d = new Date(Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3])));
-    if (isoDay(d) !== iso[0]) return { date: null, certainty: 'tentative', reason: 'invalid date — check me, not invented' };
-    return wrap(iso[0], true, 'date: explicit');
+  const s = segment.toLowerCase().replace(/\s+/g, ' ');
+  const open = (reason: string) => ({ date: null, certainty: 'tentative' as const, reason: reason + ' — date left open, not invented' });
+  // Domains contain calendar days, never elapsed hours. Intersect each
+  // constraint with the bounded domain supplied by a point or an ISO week.
+  let domain: string[] | undefined;
+  let weekday: number | undefined;
+  const restrict = (days: string[]) => {
+    domain = domain ? domain.filter(day => days.includes(day)) : days;
+  };
+  const weekStart = -((now.getUTCDay() + 6) % 7);
+  const week = (n: number) => Array.from({ length: 7 }, (_, i) => isoDay(addDays(now, weekStart + 7 * n + i)));
+  function calendar(year: number, month: number, day: number) {
+    const d = new Date(Date.UTC(year, month - 1, day));
+    if (d.getUTCFullYear() !== year || d.getUTCMonth() !== month - 1 || d.getUTCDate() !== day) return false;
+    restrict([isoDay(d)]);
+    return true;
   }
-  if (/\bday after tomorrow\b/.test(s)) return wrap(isoDay(addDays(now, 2)), true, 'date: day after tomorrow');
-  if (/\byesterday\b|\blast night\b/.test(s)) return wrap(isoDay(addDays(now, -1)), true, 'date: yesterday');
-  if (/\btoday\b|\btonight\b|\bthis night\b/.test(s)) return wrap(isoDay(now), true, 'date: today');
-  if (/\btomorrow\b/.test(s)) return wrap(isoDay(addDays(now, 1)), true, 'date: tomorrow');
-  if (/\bnext week\b/.test(s)) return wrap(isoDay(addDays(now, 7)), false, 'date: next week (approx)');
-  if (/\bthis week\b/.test(s)) return wrap(isoDay(addDays(now, (7 - now.getUTCDay()) % 7)), false, 'date: this week (approx, end of week)');
-  if (/\bnext month\b/.test(s)) return wrap(isoDay(addDays(now, 30)), false, 'date: next month (approx)');
-  const inDays = s.match(/\bin (\d{1,3}) days?\b/);
-  if (inDays) return wrap(isoDay(addDays(now, Number(inDays[1]))), true, `date: in ${inDays[1]} days`);
-  const weekdays = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
-  for (let i = 0; i < 7; i++) {
-    if (new RegExp(`\\b${weekdays[i]}\\b`).test(s)) {
-      let delta = (i - now.getUTCDay() + 7) % 7;
-      // "before/by Friday" when Friday is today means today; a bare weekday
-      // named on that same weekday means next week.
-      if (delta === 0 && !new RegExp(`\\b(before|by) ${weekdays[i]}\\b`).test(s)) delta = 7;
-      return wrap(isoDay(addDays(now, delta)), true, `date: ${weekdays[i]}`);
+
+  // Only one offset edge is representable. "Later" requires a linked,
+  // confirmed antecedent. "Before/after" requires a local reference.
+  const offsets = [...s.matchAll(OFFSET)];
+  if (/\b(?:within|between)\b.*\bdays?\b|\d\s*(?:-|–|to|or)\s*\d+ days?\b/.test(s)) return open('range of offsets');
+  let shift = 0;
+  if (offsets.length > 1) return open('multiple date dependencies');
+  if (offsets.length) {
+    const [phrase, count, op, fromNow] = offsets[0];
+    const word = (count ?? fromNow ?? 'one').trim();
+    if (!count && /^days? (?:later|before|after)/.test(phrase)
+        && !/^day (?:after tomorrow|before yesterday)\b/.test(s.slice(offsets[0].index))) return open('missing offset');
+    const n = /^\d+$/.test(word) ? Number(word) : /^(?:the|a)$/.test(word) ? 1 : DAY_COUNTS.indexOf(word);
+    if (op === 'later' && !antecedent) return open('missing reference date');
+    if (op === 'later' || fromNow) {
+      restrict([isoDay(addDays(antecedent && op === 'later' ? new Date(antecedent) : now, n))]);
+    } else {
+      const reference = s.slice(offsets[0].index! + phrase.length).trim();
+      if (!reference || s.slice(0, offsets[0].index).match(CALENDAR_TERM)) return open('unclear reference date');
+      shift = op === 'before' ? -n : n;
     }
   }
-  if (/\bend of (?:the )?month\b|\bmonth ?end\b/.test(s)) {
-    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0));
-    return wrap(isoDay(d), false, 'date: end of month (approx)');
-  }
-  const nth = s.match(/\b(?:on the|every|due(?: on)?(?: the)?|by the)\s+(\d{1,2})(?:st|nd|rd|th)\b/);
-  if (nth) {
-    const day = Math.min(31, Number(nth[1]));
-    let d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), day));
-    if (d.getTime() < Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
-      d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, day));
-    return wrap(isoDay(d), /every/.test(s) ? true : false, `date: the ${day}${day === 1 ? 'st' : day === 2 ? 'nd' : day === 3 ? 'rd' : 'th'}`);
-  }
-  const months = ['january','february','march','april','may','june','july','august','september','october','november','december'];
-  for (let i = 0; i < 12; i++) {
-    const m = s.match(new RegExp(`\\b${months[i]}(?:\\s+(\\d{1,2})(?:st|nd|rd|th)?)?\\b`))
-      || s.match(new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?${months[i]}\\b`));
-    if (m) {
-      const day = m[1] ? Number(m[1]) : 1;
-      let d = new Date(Date.UTC(now.getUTCFullYear(), i, day));
-      if (d.getTime() < Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
-        d = new Date(Date.UTC(now.getUTCFullYear() + 1, i, day));
-      return wrap(isoDay(d), Boolean(m[1]), `date: ${months[i]}${m[1] ? ` ${day}` : ' (month only, approx)'}`);
+
+  for (const [term] of s.matchAll(CALENDAR_TERM)) {
+    const words = term.split(' ');
+    const day = WEEKDAYS.indexOf(words.at(-1)!);
+    if (day >= 0) {
+      if (weekday != null && weekday !== day) return open('conflicting weekdays');
+      weekday = day;
+      if (words[0] === 'this' || words[0] === 'last') restrict(week(words[0] === 'this' ? 0 : -1));
+      // "Next Friday" has two common readings. A separate week or
+      // absolute date can disambiguate it, a weekday alone cannot.
+    } else if (term.endsWith(' week')) {
+      restrict(week(words[0] === 'next' ? 1 : words[0] === 'last' ? -1 : 0));
+    } else if (/^\d/.test(term)) {
+      const nums = term.split(/[/-]/).map(Number);
+      if (nums.length === 2 && /^\d-\d$/.test(term) && MONEY_CONTEXT.test(s)) continue;
+      if (nums.length !== 3) return open('missing year');
+      const [year, month, date] = term[4] === '-' ? nums : nums.reverse();
+      if (year < 1000 || !calendar(year, month, date)) return open('invalid calendar date');
+    } else if (/\d/.test(term)) {
+      if (extractFrequency(s) !== 'monthly') return open('missing month');
+      const date = parseInt(words.at(-1)!, 10);
+      const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + Number(date < now.getUTCDate()), 1));
+      if (!calendar(month.getUTCFullYear(), month.getUTCMonth() + 1, date)) return open('invalid recurrence date');
+    } else {
+      const delta = term === 'tomorrow' ? 1 : term === 'yesterday' || term === 'last night' ? -1 : 0;
+      restrict([isoDay(addDays(now, delta))]);
     }
   }
-  const explicit = s.match(/\b(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?\b/);
-  if (explicit && !(explicit[1].length === 1 && explicit[2].length === 1 && MONEY_CONTEXT.test(s))) {
-    const year = explicit[3] ? Number(explicit[3].length === 2 ? `20${explicit[3]}` : explicit[3]) : now.getUTCFullYear();
-    const d = new Date(Date.UTC(year, Number(explicit[2]) - 1, Number(explicit[1])));
-    if (d.getUTCFullYear() === year && d.getUTCMonth() === Number(explicit[2]) - 1 && d.getUTCDate() === Number(explicit[1])) return wrap(isoDay(d), true, 'date: explicit');
-    return { date: null, certainty: 'tentative', reason: 'invalid date — check me, not invented' };
+
+  const monthName = new RegExp(`\\b(${MONTHS.join('|')})\\b`, 'g');
+  for (const m of s.matchAll(monthName)) {
+    const before = s.slice(0, m.index);
+    const after = s.slice(m.index! + m[0].length);
+    const left = before.match(/\b(\d{1,2})(?:st|nd|rd|th)? (?:of )?$/);
+    const right = after.match(/^ (\d{1,2})(?:st|nd|rd|th)?\b/);
+    const year = after.slice(right?.[0].length ?? 0).match(/^ (\d{4})\b/);
+    if (m[0] === 'may' && !left && !right && !year && !/\b(?:in|by|due) $/.test(before)) continue;
+    if (!year || !(left || right)) return open('incomplete calendar date');
+    if (!calendar(+year[1], MONTHS.indexOf(m[0]) + 1, Number(left?.[1] ?? right?.[1]))) return open('invalid calendar date');
   }
-  return { date: null, certainty: uncertain ? 'tentative' : 'unknown', reason: null };
+
+  if (/\b(?:this|next|last) month\b|\bend of (?:the )?month\b|\bmonth ?end\b/.test(s) && !BUDGET.test(s)) return open('month without a day');
+  if (/\b(?:days?|weeks?|months?) (?:before|after|later)\b/.test(s) && !offsets.length) return open('unsupported dependency');
+  if (weekday != null && domain) domain = domain.filter(d => new Date(d).getUTCDay() === weekday);
+  if (!domain && weekday == null && !offsets.length) {
+    return { date: null, certainty: UNCERTAIN.test(s) ? 'tentative' : 'unknown', reason: null };
+  }
+  if (UNCERTAIN.test(s) || DATE_CHANGE.test(s) || /\b(?:unconfirmed|not confirmed|tentative|never sure)\b|\bmay (?!\d|i\b)[a-z]/.test(s))
+    return open('uncertain or invalidated date');
+  if (/\b(?:before|after|between|until|within|or)\b/.test(s.replace(OFFSET, ''))) return open('range or alternative');
+  if (domain?.length !== 1) return open(domain?.length === 0 ? 'contradictory dates' : 'no unique day');
+  return { date: isoDay(addDays(new Date(domain[0]), shift)), certainty: 'confirmed', reason: 'date agrees with calendar constraints' };
 }
 
 // --- Trained ML classifier (Naive Bayes, ~/workspace/crystrack-ml/train.py,
@@ -838,7 +877,7 @@ export function classifySegment(segment: string, now: Date = new Date(), correct
   return classifyClause(segment, now, corrections, options, clauses.length === 1 ? clauses[0] : undefined);
 }
 
-function classifyClause(segment: string, now: Date, corrections: DumpCorrection[], options: SortDumpOptions, scope?: Clause): DumpProposal {
+function classifyClause(segment: string, now: Date, corrections: DumpCorrection[], options: SortDumpOptions, scope?: Clause, antecedent?: string): DumpProposal {
   const reasons: string[] = [];
   // Do not let the first match silently win when several values compete
   // for one predicate. Keep the original text for the review question.
@@ -850,7 +889,9 @@ function classifyClause(segment: string, now: Date, corrections: DumpCorrection[
   const amount = money?.amount ?? null;
   const courseCode = extractCourseCode(statement);
   const anchor = options.timezone ? dumpCalendarAnchor(now, resolveDumpTimezone(options.timezone)) : now;
-  const extracted = extractDate(statement, anchor);
+  const extracted = extractDate(statement, anchor, antecedent);
+  const weekday = extractWeekday(segment);
+  const dateReview = extracted.certainty === 'tentative' && extracted.reason != null && weekday == null;
   const tentative = ASSIGNMENT.test(segment) && (UNCERTAIN.test(segment) || /\b(?:not confirmed|tba|or)\b/i.test(segment));
   if (frame && !extracted.date && /\b(?:last|previous) (?:term|semester)\b/i.test(statement)) extracted.certainty = 'tentative';
   if (tentative) {
@@ -859,7 +900,6 @@ function classifyClause(segment: string, now: Date, corrections: DumpCorrection[
     extracted.reason = 'uncertain assessment date — left open, not invented';
   }
   const frequency = extractFrequency(segment);
-  const weekday = extractWeekday(segment);
   // "every Monday" is a recurring weekday, not a one-off date/deadline.
   const date = weekday != null ? null : extracted.date;
   const certainty: DateCertainty = weekday != null ? 'unknown' : extracted.certainty;
@@ -901,6 +941,7 @@ function classifyClause(segment: string, now: Date, corrections: DumpCorrection[
   const repayment = frame?.repayment || /\b(?:repaid|paid (?:[a-z]+ )?back|debt repayment)\b/i.test(segment);
   const withheld = !scope ? 'Separate the actions before confirming.'
     : attributed ? 'Whose action is this? Check the speaker before confirming.'
+    : dateReview && DATE_CHANGE.test(statement) ? 'Which existing event changed? Check the original wording before scheduling anything.'
     : multiple ? 'Which amount belongs to this action? Check the original wording before confirming.'
     : disputedParty ? 'Who is this debt with? Check the names before confirming.'
     : prospective || scope.conditional || (scope.unrealised && !BUDGET.test(segment)) ? 'Did this actually happen? Check the intention before confirming.'
@@ -915,7 +956,7 @@ function classifyClause(segment: string, now: Date, corrections: DumpCorrection[
   if (category) reasons.push(`category: ${category}`);
   if (courseCode) reasons.push(`course: ${courseCode}`);
   if (dateReason) reasons.push(dateReason);
-  if (!date && weekday == null && !tentative) reasons.push('no date stated — kept tentative, not invented');
+  if (!date && weekday == null && !tentative && !dateReview) reasons.push('no date stated — kept tentative, not invented');
   const resolved = frame && !multiple && !disputedParty && (!context || frame.repayment) ? frame : null;
   const counterparty = resolved ? resolved.counterparty : extractCounterparty(segment);
   const debtKind: DumpProposal['debtKind'] = resolved?.kind ?? (DEBT_OWED.test(segment) ? 'receivable' : DEBT_OWE.test(segment) ? 'liability' : null);
@@ -1159,6 +1200,10 @@ function classifyClause(segment: string, now: Date, corrections: DumpCorrection[
     }
   }
   if (resolved && !resolved.counterparty) question ??= 'Who is this debt with? Confirm the counterparty before filing.';
+  if (dateReview) {
+    confidence = Math.min(confidence, 0.65);
+    question ??= 'Which date should apply? Check the original wording before confirming.';
+  }
   if (tentative && finalType === 'assignment') {
     confidence = Math.min(confidence, 0.65);
     question ??= 'Is the assessment date confirmed? Check it before scheduling.';
@@ -1190,7 +1235,7 @@ function classifyClause(segment: string, now: Date, corrections: DumpCorrection[
     category: finalCategory,
     courseCode,
     date,
-    dateCertainty: context === 'review' && !date && !tentative ? 'unknown' : certainty,
+    dateCertainty: context === 'review' && !date && !tentative && !dateReview ? 'unknown' : certainty,
     confidence,
     confidenceLabel: confidenceLabel(confidence),
     needsReview: confidence < 0.8 || question != null,
@@ -1208,5 +1253,11 @@ function classifyClause(segment: string, now: Date, corrections: DumpCorrection[
 }
 
 export function sortDump(text: string, now: Date = new Date(), corrections: DumpCorrection[] = [], options: SortDumpOptions = {}): DumpProposal[] {
-  return decomposeDump(text).map(clause => classifyClause(clause.raw, now, corrections, options, clause));
+  let antecedent: string | undefined;
+  return decomposeDump(text).map(clause => {
+    const card = classifyClause(clause.raw, now, corrections, options, clause, clause.sequential ? antecedent : undefined);
+    antecedent = !clause.other && !clause.conditional && !clause.unrealised && !card.needsReview
+      && card.dateCertainty === 'confirmed' ? card.date ?? undefined : undefined;
+    return card;
+  });
 }

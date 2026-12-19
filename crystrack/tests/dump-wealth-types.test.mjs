@@ -31,7 +31,8 @@ test('bill dumps: recurring obligation, paid bill stays expense', () => {
   assert.equal(netflix.frequency, 'monthly'); assert.equal(netflix.wealthCategory, 'Subscriptions');
   const rent = sortDump('hostel rent 150k yearly due january', now)[0];
   assert.equal(rent.type, 'bill'); assert.equal(rent.frequency, 'yearly');
-  assert.equal(rent.wealthCategory, 'Housing'); assert.equal(rent.date, '2027-01-01');
+  assert.equal(rent.wealthCategory, 'Housing'); assert.equal(rent.date, null);
+  assert.equal(rent.dateCertainty, 'tentative'); assert.ok(rent.needsReview && rent.question);
   const nepa = sortDump('NEPA bill 8k every month on the 5th', now)[0];
   assert.equal(nepa.type, 'bill'); assert.equal(nepa.date, '2027-01-05');
   assert.equal(sortDump('paid NEPA bill 8k yesterday', now)[0].type, 'expense');
@@ -50,11 +51,13 @@ test('budget dumps: a limit, not spending', () => {
 test('expected dumps: not landed yet, direction kept', () => {
   const mum = sortDump('mum will send me 20k next week', now)[0];
   assert.equal(mum.type, 'expected'); assert.equal(mum.direction, 'income');
-  assert.equal(mum.amount, 20000); assert.equal(mum.date, '2026-12-19');
+  assert.equal(mum.amount, 20000); assert.equal(mum.date, null);
+  assert.equal(mum.dateCertainty, 'tentative'); assert.ok(mum.needsReview && mum.question);
   const fees = sortDump('will pay school fees 80k next month', now)[0];
   assert.equal(fees.type, 'expected'); assert.equal(fees.direction, 'expense');
   const allowance = sortDump('expecting 50k allowance end of month', now)[0];
-  assert.equal(allowance.type, 'expected'); assert.equal(allowance.date, '2026-12-31');
+  assert.equal(allowance.type, 'expected'); assert.equal(allowance.date, null);
+  assert.equal(allowance.dateCertainty, 'tentative'); assert.ok(allowance.needsReview && allowance.question);
   assert.equal(sortDump('allowance received 50k', now)[0].type, 'income');
   const noAmount = sortDump('expecting money soon', now)[0];
   assert.equal(noAmount.type, 'expected'); assert.equal(noAmount.needsReview, true);
