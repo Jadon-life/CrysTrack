@@ -17,7 +17,16 @@ export type DateCertainty = 'confirmed' | 'tentative' | 'unknown';
 export type Currency = 'NGN' | 'USD' | 'GBP' | 'EUR';
 export type ConfidenceLabel = 'Sure' | 'Fairly sure' | 'Not sure — check me';
 
+interface DebtRelation {
+  event: 'debt_existing' | 'borrow' | 'lend' | 'liability_repayment' | 'receivable_repayment';
+  actor: string | null;
+  recipient: string | null;
+  cashMovement: 'none' | 'in' | 'out';
+}
+
 export interface DumpProposal {
+  /** Semantic evidence only. The owner still chooses the movement when filing. */
+  relation?: DebtRelation;
   raw: string;
   type: DumpItemType;
   title: string;
@@ -167,10 +176,10 @@ type Clause = {
 
 // A small predicate lexicon, shared by boundary detection and scope resolution.
 // Arguments (amount, person, course, date) are never part of the carried state.
-const PREDICATE = /\b(?:spend|spent|pay|paid|buy|bought|printed|photocopied|receive|received|save|saved|borrow|borrowed|lend|lent|owe|owes|collect|collected|send|sent|gave|give|repay|repaid|withdraw|withdrew|earned|transferred|deposited|invested|returned|read|study|revise|practice|call|download|upload|submit|finish|write|attend|said|says|wrote|told|reported)\b/i;
+const PREDICATE = /\b(?:spend|spent|pay|paid|buy|bought|printed|photocopied|receive|received|save|saved|borrow|borrowed|lend|lent|loaned|owe|owes|collect|collected|send|sent|gave|give|repay|repaid|withdraw|withdrew|earned|transferred|deposited|invested|returned|read|study|revise|practice|call|download|upload|submit|finish|write|attend|said|says|wrote|told|reported)\b/i;
 const SPEECH = /\b(?:said|says|wrote|told|reported)\b|["“‘]|(?:^|\s)'(?=\w)/i;
 const MODAL = /\b(?:might|could|would|may|maybe|probably|never|not|no|\w+n['’]t|wanted|planned|intended)\b/i;
-const COMPLETED = /^(?:spent|paid|bought|printed|photocopied|received|saved|borrowed|lent|collected|sent|gave|repaid|withdrew|earned|transferred|deposited|invested|returned)$/;
+const COMPLETED = /^(?:spent|paid|bought|printed|photocopied|received|saved|borrowed|lent|loaned|collected|sent|gave|repaid|withdrew|earned|transferred|deposited|invested|returned)$/;
 const REPAYMENT_TAIL = /^(?:i\s+)?(?:will\s+)?(?:pay\s+(?:(?:him|her|them)\s+)?back|repay|return\s+it)\b/i;
 
 function clauseHead(raw: string) {
@@ -186,7 +195,7 @@ function clauseHead(raw: string) {
   const self = /^(?:i\b|my (?:goal|target|aim)\b)/.test(subject);
   const other = !self && !academic && !/^(?:allowance|salary|payment|money|remind|note|budget|goal|target|aim|make i)\b/.test(subject)
     && (/^(?:she|he|they|we|you|my \w+|mum|dad|mummy|daddy)\b/.test(subject)
-      || (/^[a-z]+(?: [a-z]+)?$/.test(subject) && COMPLETED.test(verb)));
+      || (/^[a-z]+(?: [a-z]+)?$/.test(subject) && (COMPLETED.test(verb) || verb === 'owes')));
   const independent = academic || SPEECH.test(raw) || Boolean(verb && (!subject || self || other));
   return { verb, prefix, self, other, academic, independent };
 }
@@ -673,6 +682,60 @@ export function extractWealthCategory(segment: string): string {
 }
 
 const PERSON_STOP = new Set(['the','a','an','my','me','him','her','them','money','amount','today','tomorrow','yesterday','last','night','morning','evening','next','week','month','for','from','to','back','about','around','roughly','some','cash','loan','debt','guy','person','someone']);
+// The predicate determines whether its grammatical subject is the debtor.
+// A declaration has no cash recipient. A loan goes to the debtor, a
+// repayment goes to the creditor. Never infer a party from correction memory.
+function debtFrame(segment: string, scope?: Clause) {
+  if (!scope || scope.conditional || scope.unrealised || scope.planned || SPEECH.test(segment)
+    || NOTE_PREFIX.test(segment) || MODAL.test(segment) || /\b(?:if|unless|or|and)\b/i.test(segment)) return null;
+  const match = /^(?:(.+?)\s+)?\b(owes?|borrowed|lent|loaned|repaid|paid|returned)\b\s+(.+)$/i.exec(segment);
+  if (!match) return null;
+  const verb = match[2].toLowerCase();
+  const declaration = verb.startsWith('owe');
+  const repayment = /^(?:repaid|paid|returned)$/.test(verb);
+  const tail = match[3];
+  if (verb === 'paid' && !/^(?:[a-z]+\s+)?back\b/i.test(tail)) return null;
+  // A relative clause describes the original loan, not this payment.
+  const reference = repayment && /\s+(?:out of (?:the )?[^,;]+? i borrowed|of what i lent)\b/i.exec(tail);
+  if (verb === 'returned' && !reference) return null;
+  const args = reference ? tail.slice(0, reference.index) : tail;
+  const statement = segment.slice(0, segment.length - tail.length + args.length);
+
+  function person(span: string) {
+    const name = span.trim().replace(/^my\s+/i, '');
+    if (/^(?:i|me)$/i.test(name)) return 'self';
+    const words = name.split(/\s+/);
+    if (words.length > 2 || words.some(w => !/^[a-z]+$/i.test(w) || PERSON_STOP.has(w.toLowerCase())
+      || /^(?:he|she|they|we|you|it|self|still|just|already|i|that|this|naira|dollars?)$/i.test(w))) return null;
+    return words.map(w => w[0].toUpperCase() + w.slice(1)).join(' ');
+  }
+  const subject = (match[1] ?? '').replace(/\b(?:still|already|just)$/i, '').trim();
+  const actor = subject ? person(subject) : scope.other || verb === 'owes' ? null : 'self';
+  if (!actor && !(repayment && /^(?:he|she|they)$/i.test(subject))) return null;
+  const marker = verb === 'borrowed' ? /\bfrom\s+/i : /\bto\s+/i;
+  const complement = args.split(marker);
+  if (complement.length > 2 || (verb === 'borrowed' && complement.length === 1)) return null;
+  const object = (complement[1] ?? args).replace(/\bback\b/i, '').trim()
+    .split(/(?:[₦$£€\d]|\b(?:today|yesterday|tomorrow|for|on|from|last|next)\b)/i, 1)[0];
+  // "returned ... of what I lent" explicitly identifies the creditor.
+  const target = verb === 'returned' && !object ? 'self' : person(object);
+  if ((actor === 'self') === (target === 'self')) return null;
+  const counterparty = actor === 'self' ? target : actor;
+  if (!counterparty && !repayment && !(declaration && !object)) return null;
+
+  const actorIsDebtor = verb !== 'lent' && verb !== 'loaned';
+  const liability = actorIsDebtor === (actor === 'self');
+  const recipient = declaration ? null : (actorIsDebtor !== repayment ? actor : target);
+  const relation: DebtRelation = {
+    actor, recipient,
+    event: declaration ? 'debt_existing' : repayment
+      ? (liability ? 'liability_repayment' : 'receivable_repayment')
+      : (liability ? 'borrow' : 'lend'),
+    cashMovement: declaration ? 'none' : recipient === 'self' ? 'in' : 'out',
+  };
+  return { statement, relation, counterparty, repayment, kind: liability ? 'liability' : 'receivable' } as const;
+}
+
 export function extractCounterparty(segment: string): string | null {
   const patterns = [
     /\b([A-Za-z]+(?: [A-Za-z]+)?) owes me\b/i,
@@ -779,14 +842,17 @@ function classifyClause(segment: string, now: Date, corrections: DumpCorrection[
   const reasons: string[] = [];
   // Do not let the first match silently win when several values compete
   // for one predicate. Keep the original text for the review question.
-  const multiple = !scope || (MONEY_CONTEXT.test(segment) && /\b\d{3,}\s+or\s+\d{3,}\b/i.test(segment))
-    || (segment.match(/[₦$£€]\s*\d[\d,.]*k?|\b\d[\d,.]*\s*(?:k|naira|dollars?|pounds?|euros?)\b/gi)?.length ?? 0) > 1;
-  const money = multiple ? null : extractMoney(segment);
+  const frame = debtFrame(segment, scope);
+  const statement = frame?.statement ?? segment;
+  const multiple = !scope || (MONEY_CONTEXT.test(statement) && /\b\d{3,}\s+or\s+\d{3,}\b/i.test(statement))
+    || (statement.match(/[₦$£€]\s*\d[\d,.]*k?|\b\d[\d,.]*\s*(?:k|naira|dollars?|pounds?|euros?)\b/gi)?.length ?? 0) > 1;
+  const money = multiple ? null : extractMoney(statement);
   const amount = money?.amount ?? null;
-  const courseCode = extractCourseCode(segment);
+  const courseCode = extractCourseCode(statement);
   const anchor = options.timezone ? dumpCalendarAnchor(now, resolveDumpTimezone(options.timezone)) : now;
-  const extracted = extractDate(segment, anchor);
+  const extracted = extractDate(statement, anchor);
   const tentative = ASSIGNMENT.test(segment) && (UNCERTAIN.test(segment) || /\b(?:not confirmed|tba|or)\b/i.test(segment));
+  if (frame && !extracted.date && /\b(?:last|previous) (?:term|semester)\b/i.test(statement)) extracted.certainty = 'tentative';
   if (tentative) {
     extracted.date = null;
     extracted.certainty = 'tentative';
@@ -828,14 +894,17 @@ function classifyClause(segment: string, now: Date, corrections: DumpCorrection[
   const plannedErrand = !PAST_SPEND.test(segment) && !INCOME.test(segment)
     && /\b(?:remind me to|i (?:need|want|have|plan) to|i must|i should|i will|going to)\s+(?:buy|pay|recharge|print|get|pick up)\b/i.test(segment)
     && !BILL_WORD.test(segment) && !BUDGET.test(segment) && !EXPECTED.test(segment) && !ASSIGNMENT.test(segment);
-  const attributed = scope?.other && !scope.recipient && !NOTE_PREFIX.test(segment);
+  const attributed = !frame && scope?.other && !scope.recipient && !NOTE_PREFIX.test(segment);
   const disputedParty = (DEBT_OWE.test(segment) || DEBT_OWED.test(segment))
     && /\b(?:from|owe|lent|lend|to) (?:my )?[a-z]+(?: [a-z]+)? (?:or|and) [a-z]+\b/i.test(segment);
+  const prospective = scope?.planned && /\b(?:borrow|lend|repay|owe)\b/i.test(segment);
+  const repayment = frame?.repayment || /\b(?:repaid|paid (?:[a-z]+ )?back|debt repayment)\b/i.test(segment);
   const withheld = !scope ? 'Separate the actions before confirming.'
     : attributed ? 'Whose action is this? Check the speaker before confirming.'
     : multiple ? 'Which amount belongs to this action? Check the original wording before confirming.'
     : disputedParty ? 'Who is this debt with? Check the names before confirming.'
-    : scope.conditional || (scope.unrealised && !BUDGET.test(segment)) ? 'Did this actually happen? Check the intention before confirming.'
+    : prospective || scope.conditional || (scope.unrealised && !BUDGET.test(segment)) ? 'Did this actually happen? Check the intention before confirming.'
+    : repayment ? 'Which debt does this repay? Record it against the original debt in Wealth.'
     : null;
   const context = withheld ? 'review' : financialContext(segment, amount != null, !frequency && date != null && date > isoDay(anchor));
   let category = CATEGORIES.find(([re]) => re.test(segment))?.[1] ?? null;
@@ -847,8 +916,9 @@ function classifyClause(segment: string, now: Date, corrections: DumpCorrection[
   if (courseCode) reasons.push(`course: ${courseCode}`);
   if (dateReason) reasons.push(dateReason);
   if (!date && weekday == null && !tentative) reasons.push('no date stated — kept tentative, not invented');
-  const counterparty = extractCounterparty(segment);
-  const debtKind: DumpProposal['debtKind'] = DEBT_OWED.test(segment) ? 'receivable' : DEBT_OWE.test(segment) ? 'liability' : null;
+  const resolved = frame && !multiple && !disputedParty && (!context || frame.repayment) ? frame : null;
+  const counterparty = resolved ? resolved.counterparty : extractCounterparty(segment);
+  const debtKind: DumpProposal['debtKind'] = resolved?.kind ?? (DEBT_OWED.test(segment) ? 'receivable' : DEBT_OWE.test(segment) ? 'liability' : null);
   const direction: DumpProposal['direction'] = /\b(will pay|expecting to pay|fees? (?:is )?coming|pay .{0,30}(?:next|end of)|spend)\b|\b(?:school )?fees?\b[^.]*\b(?:dey come|coming|next month|due)\b/i.test(segment) ? 'expense' : 'income';
   const wealthCategory = extractWealthCategory(segment);
   if (frequency) reasons.push(`repeats: ${frequency}`);
@@ -857,6 +927,11 @@ function classifyClause(segment: string, now: Date, corrections: DumpCorrection[
   if (context === 'review') {
     type = 'note';
     reasons.push(withheld ?? 'negated or hypothetical transaction — no confirmed movement');
+  } else if (resolved) {
+    type = 'debt';
+    confidence = 0.9;
+    reasons.push(resolved.relation.cashMovement === 'none' ? 'existing balance, no new cash movement'
+      : resolved.kind === 'liability' ? 'borrowing, money received' : 'lending, money given');
   } else if (scope?.elliptical) {
     type = 'expense'; confidence = 0.85;
     reasons.push('separate amount and purpose under the preceding spending verb');
@@ -935,7 +1010,7 @@ function classifyClause(segment: string, now: Date, corrections: DumpCorrection[
   // Hybrid: strong rule signals win; trained ML decides the rest.
   const low = segment.toLowerCase();
   const strong: DumpItemType | null =
-    context || scope?.elliptical || tentative ? type
+    resolved || context || scope?.elliptical || tentative ? type
     : NOTE_PREFIX.test(segment) ? 'note'
     : plannedSaving ? 'goal'
     : plannedErrand ? 'task'
@@ -1030,7 +1105,7 @@ function classifyClause(segment: string, now: Date, corrections: DumpCorrection[
       if (c.corrected?.wealthCategory && ['bill', 'budget', 'expected'].includes(finalType)) finalWealthCategory = c.corrected.wealthCategory;
       if (finalType === 'debt') {
         finalDebtKind = finalDebtKind ?? c.corrected?.debtKind ?? 'liability';
-        finalCounterparty = counterparty
+        finalCounterparty = resolved ? resolved.counterparty : counterparty
           ?? (c.corrected?.counterparty && segment.toLowerCase().includes(c.corrected.counterparty.toLowerCase())
             ? c.corrected.counterparty : null);
         if (!finalCounterparty) confidence = Math.min(confidence, 0.7);
@@ -1083,6 +1158,7 @@ function classifyClause(segment: string, now: Date, corrections: DumpCorrection[
       question ??= 'Is this an expected payment or a reminder? Choose the type before confirming.';
     }
   }
+  if (resolved && !resolved.counterparty) question ??= 'Who is this debt with? Confirm the counterparty before filing.';
   if (tentative && finalType === 'assignment') {
     confidence = Math.min(confidence, 0.65);
     question ??= 'Is the assessment date confirmed? Check it before scheduling.';
@@ -1105,6 +1181,7 @@ function classifyClause(segment: string, now: Date, corrections: DumpCorrection[
   }
   return {
     raw: segment,
+    ...(resolved && { relation: resolved.relation }),
     type,
     title,
     amount,
@@ -1121,8 +1198,8 @@ function classifyClause(segment: string, now: Date, corrections: DumpCorrection[
     reasons,
     frequency: finalFrequency,
     weekday,
-    counterparty: finalType === 'debt' ? finalCounterparty : ambiguousMoneyIn ? counterparty : null,
-    debtKind: finalType === 'debt' ? (finalDebtKind ?? (ambiguousMoneyIn ? 'liability' : null)) : ambiguousMoneyIn ? 'liability' : null,
+    counterparty: resolved ? resolved.counterparty : finalType === 'debt' ? finalCounterparty : ambiguousMoneyIn ? counterparty : null,
+    debtKind: resolved ? resolved.kind : finalType === 'debt' ? (finalDebtKind ?? (ambiguousMoneyIn ? 'liability' : null)) : ambiguousMoneyIn ? 'liability' : null,
     direction: finalType === 'expected' ? finalDirection : null,
     wealthCategory: finalWealthCategory,
     venue,

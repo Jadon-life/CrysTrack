@@ -63,20 +63,25 @@ test('bare collected-from always asks: Not sure with one clear question, no defa
   assert.equal(faith.counterparty, 'Faith');
 });
 
-test('collected-from context settles it without asking', () => {
+test('settled receipts stay distinct from repayments that require a linked debt', () => {
   const cases = [
     ['I collected 3k from Faith, I will pay her back', 'debt'],
     ['Faith gave me 3k, I will pay her back', 'debt'],
     ['borrowed 3k from Faith', 'debt'],
     ['I collected 3k from Faith as allowance', 'income'],
-    ['Faith repaid me 3k', 'income'],
+    ['Faith repaid me 3k', 'note', 'in'],
     ['I collected my 3k back from Faith', 'income'],
-    ['I repaid Faith 3k', 'expense'],
+    ['I repaid Faith 3k', 'note', 'out'],
   ];
-  for (const [text, type] of cases) {
+  for (const [text, type, repayment] of cases) {
     const [item] = sortDump(text, now);
     assert.equal(item.type, type, text);
-    assert.equal(item.question, null, text);
+    if (repayment) {
+      assert.equal(item.relation.cashMovement, repayment);
+      assert.equal(item.counterparty, 'Faith');
+      assert.ok(item.needsReview);
+      assert.match(item.question, /Wealth/);
+    } else assert.equal(item.question, null, text);
   }
 });
 

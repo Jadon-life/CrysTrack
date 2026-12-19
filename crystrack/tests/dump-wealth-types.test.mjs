@@ -60,7 +60,7 @@ test('expected dumps: not landed yet, direction kept', () => {
   assert.equal(noAmount.type, 'expected'); assert.equal(noAmount.needsReview, true);
 });
 
-test('debt dumps: owe/owed with counterparty, repaid stays expense', () => {
+test('debt dumps: owe/owed with counterparty, repayments require linking', () => {
   const owe = sortDump('I owe Tunde 5k', now)[0];
   assert.equal(owe.type, 'debt'); assert.equal(owe.debtKind, 'liability');
   assert.equal(owe.counterparty, 'Tunde'); assert.equal(owe.amount, 5000);
@@ -68,8 +68,8 @@ test('debt dumps: owe/owed with counterparty, repaid stays expense', () => {
   assert.equal(owed.debtKind, 'receivable'); assert.equal(owed.counterparty, 'Tunde');
   assert.equal(sortDump('borrowed 5k from my friend', now)[0].counterparty, 'Friend');
   assert.equal(sortDump('lent my roommate 3k', now)[0].debtKind, 'receivable');
-  assert.equal(sortDump('repaid the 5k i borrowed', now)[0].type, 'expense');
-  assert.equal(sortDump('he paid me back 5k', now)[0].type, 'income');
+  assert.match(sortDump('repaid the 5k i borrowed', now)[0].question, /Wealth/);
+  assert.match(sortDump('he paid me back 5k', now)[0].question, /Wealth/);
   const anonymous = sortDump('owe 2k', now)[0];
   assert.equal(anonymous.type, 'debt'); assert.equal(anonymous.counterparty, null);
   assert.equal(anonymous.needsReview, true);

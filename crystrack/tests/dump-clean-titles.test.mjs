@@ -70,7 +70,7 @@ const CASES = [
   ['spent 2k printing', 'expense', 'Printing', { amount: 2000, category: 'printing' }],
   ['I spent 2k on printing', 'expense', 'Printing', { amount: 2000 }],
   ['I took a cab for about 4 hundred', 'expense', 'Cab', { amount: 400, category: 'transport', amountApproximate: true }],
-  ['paid back 5k to my friend', 'expense', 'Paid Back to Friend', { amount: 5000 }],
+  ['paid back 5k to my friend', 'note', 'Paid Back to Friend', { amount: 5000, needsReview: true, debtKind: 'liability' }],
   ['mum sent 20k', 'income', 'Mum Sent', { amount: 20000 }],
   ['received 200 dollars', 'income', 'Income', { amount: 200, currency: 'USD' }],
   ['allowance received 50000 naira', 'income', 'Allowance Received', { amount: 50000 }],

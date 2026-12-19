@@ -17,7 +17,8 @@ export function dumpProposalRow(p: DumpProposal) {
       category: p.category, frequency: p.frequency, weekday: p.weekday, counterparty: p.counterparty, debtKind: p.debtKind,
       direction: p.direction, wealthCategory: p.wealthCategory, venue: p.venue, durationHours: p.durationHours,
       question: p.question,
-      requiresLinkedDebt: /\b(?:repa(?:id|y(?:ment|ing)?)|pa(?:id|y)\b[^.!?\n]{0,45}\bback)\b/i.test(p.raw),
+      ...(p.relation && { relation: p.relation }),
+      requiresLinkedDebt: p.relation?.event.endsWith('_repayment') || /\b(?:repa(?:id|y(?:ment|ing)?)|pa(?:id|y)\b[^.!?\n]{0,45}\bback)\b/i.test(p.raw),
     },
     status: p.needsReview ? 'needs_review' : 'proposed',
   };

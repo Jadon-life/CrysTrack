@@ -213,10 +213,10 @@ test('loan family: borrowed/lent are debts, refunded/withdrew in, repaid out', (
   assert.equal(sortDump('borrowed 5k from my friend', now)[0].type, 'debt');
   assert.equal(sortDump('refunded 2300 by the printing shop', now)[0].type, 'income');
   assert.equal(sortDump('withdrew 10k from my savings', now)[0].type, 'income');
-  assert.equal(sortDump('he paid me back 5k', now)[0].type, 'income');
+  assert.equal(sortDump('he paid me back 5k', now)[0].relation.cashMovement, 'in');
   assert.equal(sortDump('lent my roommate 3k', now)[0].type, 'debt');
-  assert.equal(sortDump('repaid the 5k i borrowed', now)[0].type, 'expense');
-  assert.equal(sortDump('paid back 5k to my friend', now)[0].type, 'expense');
+  assert.equal(sortDump('repaid the 5k i borrowed', now)[0].relation.cashMovement, 'out');
+  assert.equal(sortDump('paid back 5k to my friend', now)[0].relation.cashMovement, 'out');
 });
 
 test('full stop separates items like comma/semicolon/newline', () => {
