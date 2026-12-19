@@ -606,6 +606,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                 const effectiveType = edits[item.id] ?? item.proposed_type;
                 const meta = typeMeta(item, effectiveType);
                 const TypeIcon = meta.icon;
+                const spellingReading = item.reasons?.find(reason => reason.startsWith('Read "'));
                 return (
                   <li
                     key={item.id}
@@ -648,6 +649,9 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                         </p>
                       )}
                       <p className="dump-review-original">Original: {item.raw_segment}</p>
+                      {spellingReading && (
+                        <p className="mt-1 text-xs leading-snug text-[var(--theme-text-muted)]">{spellingReading}</p>
+                      )}
                       {item.reasons?.length > 0 && (
                         <details className="mt-1 text-xs leading-snug text-[var(--muted)]"><summary className="cursor-pointer">Why CrysTrack read it this way</summary><p className="mt-1">
                           {[...item.reasons]

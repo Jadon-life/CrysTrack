@@ -17,7 +17,7 @@ export async function POST(request:Request){
     let body;try{body=exportRequestSchema.parse(await bounded(aiJson(request)));}catch{status=400;code='INPUT';throw Error(code);}
     const privacy=body.categories.includes('ai')?await bounded(readAiPrivacy(client)):null;
     if(privacy&&!privacy.enabled){status=403;code='AI_OFF';throw Error(code);}
-    const{data,error:readError}=await client.rpc('account_export_snapshot_v2',{p_categories:body.categories,p_counts_only:body.mode==='review',p_ai_revision:privacy?.revision??null}).abortSignal(controller.signal);
+    const{data,error:readError}=await client.rpc('account_export_snapshot_v3',{p_categories:body.categories,p_counts_only:body.mode==='review',p_ai_revision:privacy?.revision??null}).abortSignal(controller.signal);
     if(readError){if(readError.code==='54000'){status=413;code='SIZE';}else if(readError.code==='PT409'){status=409;code='CHANGED';}throw Error(code);}
     const snapshot=validateSnapshot(data,user.id,body.categories,body.mode==='review');
     const bytes=body.mode==='download'?new TextEncoder().encode(JSON.stringify(await makeArchive(snapshot))):null;

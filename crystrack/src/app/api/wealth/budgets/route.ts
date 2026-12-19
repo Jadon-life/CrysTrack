@@ -47,9 +47,12 @@ export async function GET(request: Request) {
     return failure(e, true);
   }
   try {
-    const { data, error } = await client.rpc('wealth_budget_month', {
+    let { data, error } = await client.rpc('wealth_budget_currency_read', {
       p_month: query.month ?? null,
     });
+    if (error?.code === 'PGRST202' || error?.code === '42883') {
+      ({ data, error } = await client.rpc('wealth_budget_month', { p_month: query.month ?? null }));
+    }
     if (error) throw error;
     return NextResponse.json(budgetViewSchema.parse(data), { headers });
   } catch (e) {
@@ -74,7 +77,12 @@ async function mutate(request: Request, action: 'set' | 'remove', create = false
     return failure(e, true);
   }
   try {
-    const { data, error } = await client.rpc('wealth_budget_mutate', {
+    const { data, error } = 'sourceMoney' in body ? await client.rpc('wealth_currency_submit', {
+      p_operation: `budget_${action}`, p_request_id: body.requestId,
+      p_input: { month: body.month, category: body.category, limit: 'limit' in body ? body.limit : null,
+        revision: body.revision, timezone: body.timezone },
+      p_source_money: body.sourceMoney ?? null,
+    }) : await client.rpc('wealth_budget_mutate', {
       p_action: action,
       p_month: body.month,
       p_category: body.category,

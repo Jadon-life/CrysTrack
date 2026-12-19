@@ -25,7 +25,7 @@ function newGoalState() {
     title: '', description: '', deadline: '', category: '',
     progressMode: 'ai', startingValue: '0', targetValue: '', progressUnit: '%', aiCoaching: false,
     checkinFrequency: 'daily', checkinDays: [] as number[], checkinTime: '20:00', reminderChannel: 'push',
-    deadlineReminders: true,
+    deadlineReminders: false,
   };
 }
 
@@ -147,7 +147,7 @@ export default function GoalsPage() {
       },
       deadlineReminderConfig: {
         enabled: Boolean(newGoal.deadline && newGoal.deadlineReminders),
-        offsetMinutes: [10080, 4320, 1440],
+        offsetMinutes: [1440],
         channels: newGoal.reminderChannel === 'both' ? ['push', 'telegram'] : [newGoal.reminderChannel],
       },
     });
@@ -275,7 +275,7 @@ export default function GoalsPage() {
             <div className="flex gap-2"><Bell className="w-4 h-4 text-[var(--theme-primary)] mt-0.5" /><div><p className="text-sm font-medium text-white">Check-in rhythm</p><p className="text-xs text-[#4DB6D6] mt-1">Each scheduled occurrence expires on its own boundary; a missed occurrence counts as no progress evidence recorded for that period.</p></div></div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3"><div><label className="block text-xs text-[#4DB6D6] mb-1">Frequency</label><select value={newGoal.checkinFrequency} onChange={(e) => setCheckinFrequency(e.target.value)} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white"><option value="daily" className="bg-[#0B2A3D]">Daily</option><option value="weekly" className="bg-[#0B2A3D]">Weekly</option><option value="specific" className="bg-[#0B2A3D]">Specific days</option></select></div><div><label className="block text-xs text-[#4DB6D6] mb-1">Check-in time</label><input type="time" value={newGoal.checkinTime} onChange={(e) => setNewGoal({ ...newGoal, checkinTime: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white" /></div></div>
             {newGoal.checkinFrequency !== 'daily' && <div className="flex flex-wrap gap-2">{weekdays.map((day, index) => <button type="button" key={day} onClick={() => toggleCheckinDay(index)} className={cn('px-2.5 py-1.5 rounded-lg border text-xs', newGoal.checkinDays.includes(index) ? 'border-[var(--theme-primary)] text-white bg-white/10' : 'border-white/10 text-[#4DB6D6]')}>{day}</button>)}</div>}
-            <div><label className="block text-xs text-[#4DB6D6] mb-1">Reminder channel</label><select value={newGoal.reminderChannel} onChange={(e) => setNewGoal({ ...newGoal, reminderChannel: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white"><option value="push" className="bg-[#0B2A3D]">Web Push</option><option value="telegram" className="bg-[#0B2A3D]">Telegram</option><option value="both" className="bg-[#0B2A3D]">Web Push + Telegram</option></select></div>
+            <p className="sub">Check-ins stay in the app. Optional deadline reminders use your saved notification settings.</p>
             {newGoal.deadline && <label className="flex items-center gap-2 text-xs text-[#A9E4F7]"><input type="checkbox" checked={newGoal.deadlineReminders} onChange={(e) => setNewGoal({ ...newGoal, deadlineReminders: e.target.checked })} /> Warn me as the goal deadline approaches</label>}
           </div>
         </div>

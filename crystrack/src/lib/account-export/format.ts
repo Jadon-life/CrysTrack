@@ -2,8 +2,10 @@ import { z } from 'zod';
 import baseCatalog from './catalog.json';
 import baseColumnTypes from './column-types.json';
 import phase5 from './dump-and-receipts.json';
-const catalog = [...baseCatalog, ...phase5.catalog];
-const columnTypes = { ...baseColumnTypes, ...phase5.columnTypes };
+import sourceCurrency from './wealth-source-money.json';
+import { sourceMoneySchema } from '../wealth-source-money';
+const catalog = [...baseCatalog, ...phase5.catalog, ...sourceCurrency.catalog];
+const columnTypes = { ...baseColumnTypes, ...phase5.columnTypes, ...sourceCurrency.columnTypes };
 export const EXPORT_VERSION = 'crystrack-account/v1' as const;
 export const MAX_EXPORT_BYTES = 12 * 1024 * 1024;
 export const categorySchema = z.enum(['tasks', 'assignments', 'goals', 'wealth', 'settings', 'history', 'ai', 'dump']);
@@ -52,6 +54,8 @@ export function validateSnapshot(raw:unknown,owner:string,selected:ExportCategor
     for(const row of rows){if(JSON.stringify(Object.keys(row).sort())!==JSON.stringify([...d.columns].sort()))throw Error('EXPORT_FIELDS');
       if('user_id'in row&&row.user_id!==owner)throw Error('EXPORT_OWNER');
       for(const [key,value]of Object.entries(row)){
+        if(d.table==='wealth_source_money'&&key==='source')sourceMoneySchema.parse(value);
+        if(d.table==='wealth_source_money'&&key==='entity_type')z.enum(['entry','target','debt','expected','budget','bill']).parse(value);
         if(key==='schedule')z.array(z.object({weekday:z.number().int().min(0).max(6),start:z.union([z.string().datetime({offset:true}),z.string().regex(/^\d{4}-\d{2}-\d{2}$/)]).nullable(),end:z.union([z.string().datetime({offset:true}),z.string().regex(/^\d{4}-\d{2}-\d{2}$/)]).nullable()}).strict()).max(1000).parse(value);
         const kind=(columnTypes as Record<string,Record<string,string>>)[d.table]?.[key];
         if(!kind)throw Error('EXPORT_COLUMN_TYPE');

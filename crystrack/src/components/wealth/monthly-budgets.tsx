@@ -16,11 +16,11 @@ import {
 } from '@/lib/budgets';
 import { budgetSignal, progressWidth } from '@/lib/budget-money';
 import { latestDailyRead, nextDailyBoundary } from '@/lib/today-streak';
-import { moneyPresentation, editableMoney, manualMoneyHint } from '@/lib/money-presentation';
-import { sourceAmountToNgn, type InputMoneyCurrency } from '@/lib/wealth-input-currency';
+import { moneyPresentation, editableMoney } from '@/lib/money-presentation';
+import type { InputMoneyCurrency } from '@/lib/wealth-input-currency';
+import { authoredMoney, sourceMoneyLabel, type SourceMoney } from '@/lib/wealth-source-money';
+import { CurrencyAmountInput } from './currency-amount-input';
 import type { ExchangeRateSnapshot } from '@/lib/wealth';
-const inputClass =
-  'min-h-10 w-full rounded-xl border border-white/25 bg-[#0B2A3D]/80 px-3 py-2 text-sm text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]';
 type Intent = {
   method: 'POST' | 'PATCH' | 'DELETE';
   body: Omit<BudgetSet, 'limit'> & { limit?: string };
@@ -63,6 +63,7 @@ function OwnedBudgets({
   const [editor, setEditor] = useState<CategoryBudget | null>(null),
     [limit, setLimit] = useState(''),
     [limitCurrency, setLimitCurrency] = useState<InputMoneyCurrency>('NGN'),
+    [limitSource, setLimitSource] = useState<SourceMoney | null>(null),
     [removing, setRemoving] = useState(false),
     [writing, setWriting] = useState(false);
   const [uncertain, setUncertain] = useState<Intent | null>(null);
@@ -208,9 +209,10 @@ function OwnedBudgets({
       void submit({ method: 'DELETE', body });
       return;
     }
-    const normalized = sourceAmountToNgn(limit, limitCurrency, rate?.usdNgn, rate?.stale);
-    if (!normalized) {setWriteError('Enter a valid amount. USD limits require a current reference rate.');return;}
-    const parsed = budgetSetSchema.safeParse({ ...body, limit: normalized.ngn });
+    let normalized;
+    try { normalized = authoredMoney(limit, limitCurrency, limitSource); }
+    catch (error) { setWriteError(error instanceof Error ? error.message : 'Review the amount.'); return; }
+    const parsed = budgetSetSchema.safeParse({ ...body, limit: normalized.amount, sourceMoney: normalized.sourceMoney });
     if (!parsed.success) {
       setWriteError('Enter a positive NGN limit, with no more than two decimal places.');
       return;
@@ -346,7 +348,7 @@ function OwnedBudgets({
                     </div>
                     <div>
                       <dt className="text-[#A9E4F7]">Monthly limit</dt>
-                      <dd>{b.limit === null ? 'No budget set' : money(b.limit)}</dd>
+                      <dd>{b.limit === null ? 'No budget set' : money(b.limit)}{sourceMoneyLabel(b.sourceMoney) && <span className="mt-1 block text-xs text-white/55">{sourceMoneyLabel(b.sourceMoney)}</span>}</dd>
                     </div>
                     {b.limit !== null && (
                       <>
@@ -415,8 +417,9 @@ function OwnedBudgets({
                           restoreFocus.current = e.currentTarget;
                           setEditorContext({ month: view.month, timezone: view.timezone });
                           setEditor(b);
-                          setLimit(b.limit === null ? '' : editableMoney(b.limit));
-                          setLimitCurrency('NGN');
+                          setLimit(b.sourceMoney?.amount ?? (b.limit === null ? '' : editableMoney(b.limit)));
+                          setLimitCurrency(b.sourceMoney ? 'USD' : 'NGN');
+                          setLimitSource(b.sourceMoney ?? null);
                           setRemoving(false);
                           setWriteError('');
                         }}
@@ -477,7 +480,7 @@ function OwnedBudgets({
               <Dialog.Description className="mt-2 text-sm text-[#A9E4F7]">
                 {removing
                   ? 'Remove this month’s limit only. Transactions, savings and earned shards stay intact.'
-                  : 'Enter your monthly limit in naira or dollars. USD is converted to exact NGN when saved; display amounts change with the reference rate.'}
+                  : 'Set a limit in naira or dollars. A dollar input keeps its original amount and the NGN conversion you confirm.'}
               </Dialog.Description>
               {editorContext && (
                 <p className="mt-2 text-sm text-[#A9E4F7]">
@@ -486,26 +489,9 @@ function OwnedBudgets({
               )}
               <form onSubmit={save} className="mt-4 space-y-4">
                 {!removing && (
-                  <label className="block text-sm">
-                    Monthly limit
-                    <select aria-label="Budget input currency" value={limitCurrency} onChange={(e) => {setLimitCurrency(e.target.value as InputMoneyCurrency);setLimit('');}} className={inputClass + ' mt-2'}>
-                      <option value="NGN">₦ NGN</option><option value="USD">$ USD</option>
-                    </select>
-                    <input
-                      autoFocus
-                      inputMode="decimal"
-                      type="text"
-                      required
-                      value={limit}
-                      onChange={(e) => setLimit(e.target.value)}
-                      className={inputClass + ' mt-2 tabular-nums'}
-                      aria-describedby="budget-limit-help"
-                    />
-                    <span id="budget-limit-help" className="mt-1 block text-xs text-[#A9E4F7]">
-                      {limitCurrency === 'NGN' ? manualMoneyHint : 'Enter dollars with up to two decimals. A current USD→NGN quote is required.'} Applies to the whole month.
-                      {limitCurrency === 'USD' && limit && <span className="block">Converted limit: {sourceAmountToNgn(limit, 'USD', rate?.usdNgn, rate?.stale)?.ngn ?? '—'} NGN, at the current quoted rate.</span>}
-                    </span>
-                  </label>
+                  <CurrencyAmountInput id="budget-limit" label="Monthly limit" value={limit} currency={limitCurrency}
+                    onChange={setLimit} onCurrencyChange={setLimitCurrency} quote={rate}
+                    sourceMoney={limitSource} onSourceChange={setLimitSource} disabled={writing} />
                 )}
                 {writeError && (
                   <p role="alert" className="text-sm text-[#E6F8FF]">

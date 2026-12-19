@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { EXPERIENCE_CONFIG } from '../config/experience';
 import { dayKeySchema } from './daily-records';
 import { kobo, usedPercent } from './budget-money';
+import { sourceMoneySchema } from './wealth-source-money';
 export const budgetCategories = EXPERIENCE_CONFIG.wealth.categories;
 export const budgetCategorySchema = z
   .string()
@@ -35,7 +36,7 @@ const base = {
   requestId: z.string().uuid(),
   timezone: z.string().min(1).max(100),
 };
-export const budgetSetSchema = z.object({ ...base, limit: limitSchema }).strict();
+export const budgetSetSchema = z.object({ ...base, limit: limitSchema, sourceMoney: sourceMoneySchema.nullish() }).strict();
 export const budgetRemoveSchema = z
   .object(base)
   .strict()
@@ -57,6 +58,7 @@ export const budgetViewSchema = z
           revision: z.number().int().nonnegative(),
           active: z.boolean(),
           limit: limitSchema.nullable(),
+          sourceMoney: sourceMoneySchema.nullish(),
           spent: exactAmountSchema,
           entryCount: z.number().int().nonnegative(),
           left: z.string().nullable(),
@@ -81,6 +83,7 @@ export const budgetViewSchema = z
       )
         fail();
       v.items.forEach((b, i) => {
+        if (b.sourceMoney && b.limit !== null && kobo(b.sourceMoney.ngn) !== kobo(b.limit)) fail();
         if (
           b.category !== budgetCategories[i] ||
           b.active !== (b.limit !== null) ||

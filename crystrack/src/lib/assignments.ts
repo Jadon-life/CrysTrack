@@ -30,7 +30,7 @@ export const assignmentFieldsSchema = z
     reminderConfig: reminderConfigSchema.default({
       enabled: true,
       channels: ['push'],
-      offsetMinutes: [1440, 120, 0],
+      offsetMinutes: [1440],
     }),
   })
   .strict()

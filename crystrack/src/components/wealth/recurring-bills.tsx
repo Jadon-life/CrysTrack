@@ -20,8 +20,10 @@ import { budgetCategories } from '@/lib/budgets';
 import { exactMoney } from '@/lib/budget-money';
 import { isRestrictedPreview } from '@/lib/preview/mode';
 import { latestDailyRead, nextDailyBoundary } from '@/lib/today-streak';
-import { moneyPresentation, editableMoney, manualMoneyHint } from '@/lib/money-presentation';
-import { sourceAmountToNgn, type InputMoneyCurrency } from '@/lib/wealth-input-currency';
+import { moneyPresentation, editableMoney } from '@/lib/money-presentation';
+import type { InputMoneyCurrency } from '@/lib/wealth-input-currency';
+import { authoredMoney, sourceMoneyLabel, type SourceMoney } from '@/lib/wealth-source-money';
+import { CurrencyAmountInput } from './currency-amount-input';
 import type { ExchangeRateSnapshot } from '@/lib/wealth';
 const input =
   'mt-1 min-h-10 w-full [color-scheme:dark] rounded-xl border border-white/25 bg-[#0B2A3D]/90 px-3 py-2 text-sm text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]';
@@ -79,6 +81,8 @@ function OwnedBills({ currency, rate, ledgerRevision, onChange }: Props) {
     [actual, setActual] = useState(''),
     [billCurrency, setBillCurrency] = useState<InputMoneyCurrency>('NGN'),
     [paymentCurrency, setPaymentCurrency] = useState<InputMoneyCurrency>('NGN'),
+    [billSource, setBillSource] = useState<SourceMoney | null>(null),
+    [paymentSource, setPaymentSource] = useState<SourceMoney | null>(null),
     [uncertain, setUncertain] = useState<BillWrite | null>(null);
   const reads = useRef(latestDailyRead()),
     mounted = useRef(true),
@@ -175,8 +179,10 @@ function OwnedBills({ currency, rate, ledgerRevision, onChange }: Props) {
     if (!view) return;
     returnFocus.current = button;
     setWriteError('');
-    setBillCurrency('NGN');
+    setBillCurrency(b?.sourceMoney ? 'USD' : 'NGN');
+    setBillSource(b?.sourceMoney ?? null);
     setPaymentCurrency('NGN');
+    setPaymentSource(null);
     setEditor({
       action,
       id: b?.id ?? crypto.randomUUID(),
@@ -190,7 +196,7 @@ function OwnedBills({ currency, rate, ledgerRevision, onChange }: Props) {
             title: b.title,
             category: b.category,
             merchant: b.merchant,
-            amount: editableMoney(b.amount),
+            amount: b.sourceMoney?.amount ?? editableMoney(b.amount),
             frequency: b.frequency,
             firstDue: b.firstDue,
             endDate: b.endDate,
@@ -282,9 +288,12 @@ function OwnedBills({ currency, rate, ledgerRevision, onChange }: Props) {
     e.preventDefault();
     if (!editor || !view) return;
     let values: BillWrite['fields'] = {};
+    let sourceMoney: SourceMoney | null | undefined;
     if (editor.action === 'create' || editor.action === 'edit') {
-      const converted = sourceAmountToNgn(fields.amount, billCurrency, rate?.usdNgn, rate?.stale);
-      const parsed = converted ? billFieldsSchema.safeParse({ ...fields, amount: converted.ngn }) : null;
+      let converted;
+      try { converted = authoredMoney(fields.amount, billCurrency, billSource); }
+      catch (error) { setWriteError(error instanceof Error ? error.message : 'Review the amount.'); return; }
+      const parsed = billFieldsSchema.safeParse({ ...fields, amount: converted.amount });
       if (!parsed?.success) {
         setWriteError(
           'Check the bill details and amount; USD requires a current reference rate.',
@@ -292,16 +301,20 @@ function OwnedBills({ currency, rate, ledgerRevision, onChange }: Props) {
         return;
       }
       values = parsed.data;
+      sourceMoney = converted.sourceMoney;
     } else if (editor.action === 'pay') {
-      const converted = sourceAmountToNgn(actual, paymentCurrency, rate?.usdNgn, rate?.stale);
-      if (!converted) {setWriteError('Use a valid amount and refresh the USD quote before confirming payment.');return;}
+      let converted;
+      try { converted = authoredMoney(actual, paymentCurrency, paymentSource); }
+      catch (error) { setWriteError(error instanceof Error ? error.message : 'Review the payment.'); return; }
       values = {
         occurrenceId: editor.occurrence!.id,
         occurrenceRevision: editor.occurrence!.revision,
-        actualAmount: converted.ngn,
+        actualAmount: converted.amount,
       };
+      sourceMoney = converted.sourceMoney;
     }
-    const candidate = { ...editor, requestId: crypto.randomUUID(), fields: values };
+    const candidate = { ...editor, requestId: crypto.randomUUID(), fields: values,
+      ...(sourceMoney !== undefined ? { sourceMoney } : {}) };
     delete (candidate as Partial<Editor>).occurrence;
     // Full validation is repeated by the API and transaction; never coerce money to Number.
     const parsed = billWriteSchema.safeParse(candidate);
@@ -445,6 +458,7 @@ function OwnedBills({ currency, rate, ledgerRevision, onChange }: Props) {
                       {b.next ? 'expected for this due date' : 'recurrence estimate'}
                     </span>
                   </p>
+                  {sourceMoneyLabel(b.sourceMoney) && <p className="mt-1 text-xs text-white/55">Plan: {sourceMoneyLabel(b.sourceMoney)}</p>}
                   {b.next && b.next.expected !== b.amount && (
                     <p className="mt-1 text-sm tabular-nums">
                       Future recurrence estimate: {money(b.amount)}
@@ -540,6 +554,7 @@ function OwnedBills({ currency, rate, ledgerRevision, onChange }: Props) {
                       <p>
                         {o.dueDay} · {states[o.status]} ·{' '}
                         <span className="tabular-nums">{money(o.actual ?? o.expected)}</span>
+                        {sourceMoneyLabel(o.sourceMoney) && <span className="block text-xs text-white/55">{sourceMoneyLabel(o.sourceMoney)}</span>}
                       </p>
                       <p className="text-xs text-[#A9E4F7]">
                         {o.title} · {o.timezone}
@@ -670,24 +685,10 @@ function OwnedBills({ currency, rate, ledgerRevision, onChange }: Props) {
                         className={input}
                       />
                     </label>
-                    <label className="block text-sm">
-                      Expected amount
-                      <select aria-label="Bill amount currency" value={billCurrency} onChange={(e) => {setBillCurrency(e.target.value as InputMoneyCurrency);setFields(f=>({...f,amount:''}));}} className={input + ' mt-2'}>
-                        <option value="NGN">₦ NGN</option><option value="USD">$ USD</option>
-                      </select>
-                      <input
-                        required
-                        inputMode="decimal"
-                        placeholder="e.g. 2500"
-                        value={fields.amount}
-                        onChange={(e) => setFields((f) => ({ ...f, amount: e.target.value }))}
-                        className={input + ' tabular-nums'}
-                      />
-                    </label>
-                    <p className="text-xs text-[#A9E4F7]">
-                      {billCurrency === 'NGN' ? manualMoneyHint : 'USD plans are converted to exact NGN at the current reference rate when saved.'}
-                      {billCurrency === 'USD' && fields.amount ? ` ${sourceAmountToNgn(fields.amount, 'USD', rate?.usdNgn, rate?.stale)?.ngn ?? 'No current rate'} NGN` : ''}
-                    </p>
+                    <CurrencyAmountInput id="bill-amount" label="Expected amount" value={fields.amount} currency={billCurrency}
+                      onChange={amount => setFields(current => ({ ...current, amount }))} onCurrencyChange={setBillCurrency}
+                      sourceMoney={billSource} onSourceChange={setBillSource} quote={rate} disabled={writing} />
+                    {billCurrency === 'USD' && <p className="text-xs text-white/55">The plan stays at the NGN value you confirm. Review the actual amount when paying; future exchange-rate changes do not update this bill automatically.</p>}
                     <label className="block text-sm">
                       Recurrence
                       <select
@@ -751,21 +752,9 @@ function OwnedBills({ currency, rate, ledgerRevision, onChange }: Props) {
                       Due {editor.occurrence!.dueDay} · {editor.occurrence!.title} · expected{' '}
                       {exactMoney(editor.occurrence!.expected)} NGN
                     </p>
-                    <label className="block text-sm">
-                      Actual amount paid
-                      <select aria-label="Bill payment currency" value={paymentCurrency} onChange={(e) => {setPaymentCurrency(e.target.value as InputMoneyCurrency);setActual('');}} className={input + ' mt-2'}>
-                        <option value="NGN">₦ NGN</option><option value="USD">$ USD</option>
-                      </select>
-                      <input
-                        autoFocus
-                        required
-                        inputMode="decimal"
-                        value={actual}
-                        onChange={(e) => setActual(e.target.value)}
-                        className={input + ' tabular-nums'}
-                      />
-                    </label>
-                    <p className="text-xs text-[#A9E4F7]">{paymentCurrency === 'USD' ? 'USD is converted to NGN at the reference rate before the paid expense is recorded.' : 'Recorded exactly in NGN.'}</p>
+                    <CurrencyAmountInput id="bill-payment-amount" label="Actual amount paid" value={actual} currency={paymentCurrency}
+                      onChange={setActual} onCurrencyChange={setPaymentCurrency} quote={rate}
+                      sourceMoney={paymentSource} onSourceChange={setPaymentSource} disabled={writing} />
                     <label className="flex min-h-10 items-center gap-3 text-sm">
                       <input type="checkbox" required className="h-5 w-5" />I have actually paid
                       this bill

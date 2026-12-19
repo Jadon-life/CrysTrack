@@ -61,7 +61,8 @@ function bootstrap() {
     '0033_finance_entry_transaction.sql', '0034_dump_capture_transaction.sql',
     '0035_dump_filing_transaction.sql', '0036_guard_savings_writes.sql', '0037_dump_owner_and_lifecycle.sql',
     '0038_finance_owner_and_general_savings.sql', '0039_require_confirmed_dump_bill_schedule.sql',
-    '0040_wealth_commitment_transactions.sql', '0041_dump_confirmation_semantics.sql', '0042_trust_dump_proposals.sql', '0043_legacy_dump_review.sql', '0044_dump_and_receipt_export.sql'];
+    '0040_wealth_commitment_transactions.sql', '0041_dump_confirmation_semantics.sql', '0042_trust_dump_proposals.sql', '0043_legacy_dump_review.sql', '0044_dump_and_receipt_export.sql',
+    '0045_wealth_source_currency.sql', '0046_quiet_notifications.sql'];
   for (const name of names) {
     const sql = fs.readFileSync(path.join(folder, name), 'utf8');
     const hash = createHash('sha256').update(sql).digest('hex');

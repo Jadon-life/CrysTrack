@@ -43,6 +43,7 @@ export default function AssignmentsPage() {
   const [editor, setEditor] = useState<AssignmentRow | 'new' | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [channels, setChannels] = useState<string[]>(['push']);
+  const [remindersEnabled, setRemindersEnabled] = useState(false);
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [watchlistOpen, setWatchlistOpen] = useState(false);
   const [watchlist, setWatchlist] = useState<WatchlistItem[] | null>(null);
@@ -109,6 +110,7 @@ export default function AssignmentsPage() {
           ['push', 'telegram'].includes(c),
         );
         if (valid.length) setChannels(valid);
+        setRemindersEnabled(Boolean(prefs.notification_policy?.enabled && prefs.notification_policy?.assignments));
       })
       .catch(() => null);
     const update = () => setRefresh((n) => n + 1);
@@ -365,6 +367,7 @@ export default function AssignmentsPage() {
           assignment={editor === 'new' ? null : editor}
           timezone={zone}
           defaultChannels={channels}
+          defaultEnabled={remindersEnabled}
           onClose={() => setEditor(null)}
           onSaved={async () => {
             setError('');

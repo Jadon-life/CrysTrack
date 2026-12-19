@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
+import * as Dialog from '@radix-ui/react-dialog';
 import { GlassCard } from './glass-card';
 import { Button } from '@/components/ui/button';
 import { X, Loader2 } from 'lucide-react';
@@ -16,6 +17,7 @@ interface CreateModalProps {
 export function CreateModal({ isOpen, onClose, title, onSubmit, children }: CreateModalProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const returnFocus = useRef<HTMLElement | null>(null);
 
   if (!isOpen) return null;
 
@@ -34,14 +36,19 @@ export function CreateModal({ isOpen, onClose, title, onSubmit, children }: Crea
   };
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/60" onClick={onClose} />
-      <GlassCard padding="lg" className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto">
+    <Dialog.Root open={isOpen} onOpenChange={open => { if (!open) onClose(); }}>
+      <Dialog.Portal>
+      <Dialog.Overlay className="fixed inset-0 z-[100] bg-black/60" />
+      <Dialog.Content aria-describedby={undefined}
+        className="arctic-secondary fixed left-1/2 top-1/2 z-[101] w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 outline-none"
+        onOpenAutoFocus={() => { returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
+        onCloseAutoFocus={event => { if (returnFocus.current?.isConnected) { event.preventDefault(); returnFocus.current.focus(); } }}>
+      <GlassCard padding="lg" className="relative w-full max-h-[90dvh] overflow-y-auto">
         <div className="flex items-center justify-between mb-6">
-          <h2 className="text-lg font-semibold text-white">{title}</h2>
-          <button onClick={onClose} className="p-1 rounded-lg hover:bg-white/10 text-[#4DB6D6] hover:text-white transition-colors">
+          <Dialog.Title className="text-lg font-semibold text-white">{title}</Dialog.Title>
+          <Dialog.Close asChild><button type="button" aria-label={`Close ${title}`} className="p-1 rounded-lg hover:bg-white/10 text-[#4DB6D6] hover:text-white transition-colors">
             <X className="w-5 h-5" />
-          </button>
+          </button></Dialog.Close>
         </div>
         {error && (
           <div className="mb-4 p-3 rounded-lg bg-[#1E7EA0]/10 border border-[#1E7EA0]/20 text-[#4DB6D6] text-sm">
@@ -51,7 +58,7 @@ export function CreateModal({ isOpen, onClose, title, onSubmit, children }: Crea
         <form onSubmit={handleSubmit}>
           {children}
           <div className="flex justify-end gap-3 mt-6">
-            <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
+            <Dialog.Close asChild><Button type="button" variant="ghost">Cancel</Button></Dialog.Close>
             <Button type="submit" variant="primary" disabled={loading}>
               {loading && <Loader2 className="w-4 h-4 animate-spin mr-2" />}
               Save
@@ -59,6 +66,8 @@ export function CreateModal({ isOpen, onClose, title, onSubmit, children }: Crea
           </div>
         </form>
       </GlassCard>
-    </div>
+      </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

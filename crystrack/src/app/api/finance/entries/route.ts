@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { sourceMoneySchema } from '@/lib/wealth-source-money';
 
 const flow = z.enum(['income', 'expense', 'saving', 'savings_release', 'transfer']);
 const submission = z.object({
@@ -16,6 +17,7 @@ const submission = z.object({
   source: z.string().max(255).nullish(),
   category: z.string().max(100).nullish(),
   note: z.string().max(10000).nullish(),
+  sourceMoney: sourceMoneySchema.nullish(),
 });
 
 const noStore = { 'Cache-Control': 'private, no-store' };
@@ -35,8 +37,18 @@ export async function POST(request: Request) {
   if (!kind) return fail('Invalid money entry type', 400);
   if ((body.id && body.requestId && body.id !== body.requestId) ||
       (body.target_id && body.targetId && body.target_id !== body.targetId)) return fail('Conflicting entry identifiers', 400);
+  if ('sourceMoney' in body && !body.requestId && !body.id) return fail('A stable request ID is required for this entry.', 400);
 
-  const { data, error } = await supabase.rpc('finance_entry_submit', {
+  const { data, error } = 'sourceMoney' in body ? await supabase.rpc('wealth_currency_submit', {
+    p_request_id: body.requestId ?? body.id,
+    p_operation: 'entry',
+    p_input: {
+      flowKind: kind, amount: body.amount, date: body.date || null,
+      source: body.source || null, category: body.category || null, note: body.note || null,
+      targetId: body.targetId || body.target_id || null,
+    },
+    p_source_money: body.sourceMoney ?? null,
+  }) : await supabase.rpc('finance_entry_submit', {
     p_request_id: body.requestId ?? body.id ?? null,
     p_flow: kind,
     p_amount: body.amount,
