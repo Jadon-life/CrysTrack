@@ -154,7 +154,44 @@ const CATEGORIES: Array<[RegExp, string]> = [
   [/\b(food|feeding|lunch|dinner|breakfast|groceries)\b/i, 'food'],
 ];
 
-export function splitDump(text: string): string[] {
+type Clause = {
+  raw: string;
+  other: boolean;
+  recipient: boolean;
+  conditional: boolean;
+  unrealised: boolean;
+  planned: boolean;
+  expense: boolean;
+  elliptical: boolean;
+};
+
+// A small predicate lexicon, shared by boundary detection and scope resolution.
+// Arguments (amount, person, course, date) are never part of the carried state.
+const PREDICATE = /\b(?:spend|spent|pay|paid|buy|bought|printed|photocopied|receive|received|save|saved|borrow|borrowed|lend|lent|owe|owes|collect|collected|send|sent|gave|give|repay|repaid|withdraw|withdrew|earned|transferred|deposited|invested|returned|read|study|revise|practice|call|download|upload|submit|finish|write|attend|said|says|wrote|told|reported)\b/i;
+const SPEECH = /\b(?:said|says|wrote|told|reported)\b|["“‘]|(?:^|\s)'(?=\w)/i;
+const MODAL = /\b(?:might|could|would|may|maybe|probably|never|not|no|\w+n['’]t|wanted|planned|intended)\b/i;
+const COMPLETED = /^(?:spent|paid|bought|printed|photocopied|received|saved|borrowed|lent|collected|sent|gave|repaid|withdrew|earned|transferred|deposited|invested|returned)$/;
+const REPAYMENT_TAIL = /^(?:i\s+)?(?:will\s+)?(?:pay\s+(?:(?:him|her|them)\s+)?back|repay|return\s+it)\b/i;
+
+function clauseHead(raw: string) {
+  const action = PREDICATE.exec(raw);
+  const verb = action?.[0].toLowerCase() ?? '';
+  const prefix = action ? raw.slice(0, action.index).trim() : '';
+  const academic = /^(?:[a-z]{2,4}[ -]?\d{3}\s+)?(?:test|exam|quiz|assignment|homework|practical)\b/i.test(raw);
+  // Remove discourse markers and auxiliaries before looking for a subject.
+  // An implicit subject differs from an explicit owner or possessive goal.
+  const subject = prefix.toLowerCase().split(/\s+/).filter(word =>
+    !/^(?:abeg|please|kindly|today|yesterday|tomorrow|then|if|unless|already|just|also|still|will|have|has|had|did|do|must|should|can|need|want|plan|going|to)$/.test(word)
+    && !MODAL.test(word)).join(' ');
+  const self = /^(?:i\b|my (?:goal|target|aim)\b)/.test(subject);
+  const other = !self && !academic && !/^(?:allowance|salary|payment|money|remind|note|budget|goal|target|aim|make i)\b/.test(subject)
+    && (/^(?:she|he|they|we|you|my \w+|mum|dad|mummy|daddy)\b/.test(subject)
+      || (/^[a-z]+(?: [a-z]+)?$/.test(subject) && COMPLETED.test(verb)));
+  const independent = academic || SPEECH.test(raw) || Boolean(verb && (!subject || self || other));
+  return { verb, prefix, self, other, academic, independent };
+}
+
+function decomposeDump(text: string): Clause[] {
   // Full stop separates items like comma/semicolon/newline ("saved 5k
   // today. PHY test next week. printed 2300." = 3 items), but protected
   // dots must not split: decimals (1.5k, ₦2,000.50), abbreviations
@@ -175,43 +212,71 @@ export function splitDump(text: string): string[] {
       /\b(?:[\w-]+\.)+(?:com|ng|org|net|edu|gov|io|uk|pdf|docx?|xlsx?|pptx?|jpe?g|png|html?)\b/gi,
       (m) => m.replace(/\./g, DOT),
     );
-  const parts = protectedText
-    .split(/[\n;,]+|\.+/)
-    .map((s) => s.split(DOT).join('.').split(COMMA).join(',').trim())
-    .filter((s) => s.length > 1)
-    .flatMap(part => {
-      // A conjunction alone is not a new item ("bread and butter", "read
-      // chapter 1 and 2"). Split only where another independent action or
-      // assessment begins. Repayment clauses belong to the original loan.
-      if (NOTE_PREFIX.test(part)) return [part];
-      const joined = /\s+(?:and then|and also|and|then|also|plus)\s+(?=(?:(?:i\s+)?(?:spent|paid|bought|printed|photocopied|received|saved|borrowed|lent|repaid|read|study|revise|practice|call|download|upload|submit|finish|write|attend|need to|want to|have to|must|will)\b|(?:mum|mummy|dad|daddy)\s+(?:sent|gave|will send)\b|[a-z]{2,4}[\s-]?\d{3}\s+(?:test|exam|quiz|assignment|homework|practical)\b))/gi;
-      const chunks: string[] = [];
-      let start = 0;
-      for (const match of part.matchAll(joined)) {
-        const end = match.index!;
-        const after = end + match[0].length;
-        if (/^(?:i\s+)?(?:will\s+)?(?:pay\s+(?:(?:him|her|them)\s+)?back|repay|return it)\b/i.test(part.slice(after))) continue;
-        if (end > start) chunks.push(part.slice(start, end).trim());
-        start = after;
-      }
-      chunks.push(part.slice(start).trim());
-      return chunks.filter(Boolean);
-    });
-  // Fragments that only complete the previous item must not become their
-  // own cards: "borrowed transport money, 4 hundred" (amount fragment),
-  // "Tunde gave me 5k, I will pay him back" (repayment clause),
-  // "test might be impromptu, date not sure" (certainty clause).
-  const merged: string[] = [];
-  for (const part of parts) {
-    const completesPrevious =
-      (SPENDING_PLAN.test(merged.at(-1) ?? '') && /^(?:i )?(?:haven['’]t|have not) (?:bought|paid for) it(?: yet)?$/i.test(part)) ||
-      /^(?:\d+(?:\.\d+)?\s*(?:k|hundred|naira|dollars?|pounds?|euros?)?|about\s+\d[\d,]*|for\s+\d+(?:\.\d+)?h)$/i.test(part)
-      || /^(?:i\s+)?(?:will\s+)?(?:pay\s+(?:him|her|them)\s+back|repay|return\s+it)\b/i.test(part)
-      || /^(?:date\s+)?(?:not sure|unknown|impromptu|tentative)\b/i.test(part);
-    if (completesPrevious && merged.length) merged[merged.length - 1] += `, ${part}`;
-    else merged.push(part);
+  // Scan quoted material as one span, including internal conjunctions and
+  // punctuation. Apostrophes inside contractions are not quote delimiters.
+  const boundaries = /"[^"]*(?:"|$)|“[^”]*(?:”|$)|‘(?:[^’]|’(?=\w))*(?:’|$)|(?<!\w)'(?:[^']|'(?=\w))*(?:'|$)|([\n;,.]+|\b(?:and then|and also|and|then|also|plus|but|while|whereas)\b)/gi;
+  const pieces: { join: string; start: number; end: number }[] = [];
+  let start = 0, join = '';
+  for (const match of protectedText.matchAll(boundaries)) {
+    if (!match[1]) continue;
+    const raw = text.slice(start, match.index).trim();
+    if (raw) pieces.push({ join, start, end: match.index });
+    if (raw || !/[;\n.]/.test(join)) join = match[1].toLowerCase();
+    start = match.index + match[0].length;
   }
-  return merged;
+  if (text.slice(start).trim()) pieces.push({ join, start, end: text.length });
+
+  const clauses: Clause[] = [];
+  let sourceStart = 0;
+  for (const { join, start, end } of pieces) {
+    const raw = text.slice(start, end).trim();
+    const prev = /[;\n.]/.test(join) ? undefined : clauses.at(-1);
+    const comma = join.startsWith(',');
+    const head = clauseHead(raw);
+    const elliptical = Boolean(prev?.expense && /^(?:and|plus|also|and also)$/.test(join)
+      && /^(?:[₦$£€]\s*)?\d[\d,.]*\s*(?:k|naira|dollars?|pounds?|euros?)?\s+(?:for|on)\b/i.test(raw));
+    if (prev) {
+      // Keep dependent complements, object lists and ellipsis of a failed
+      // auxiliary ("but couldn't") attached to their governing predicate.
+      const tail = (REPAYMENT_TAIL.test(raw) && !extractMoney(raw))
+        || (comma && SPEECH.test(raw) && /\b(?:said|wrote|reported)$/i.test(prev.raw))
+        || /^(?:date\s+)?(?:not sure|not confirmed|unknown|impromptu|tentative)\b/i.test(raw)
+        || /^for\s+\d+(?:\.\d+)?h$/i.test(raw)
+        || (/^(?:\d+(?:\.\d+)?\s*(?:k|hundred|naira|dollars?|pounds?|euros?)?|about\s+\d[\d,]*)$/i.test(raw)
+          && MONEY_CONTEXT.test(prev.raw) && !extractMoney(prev.raw))
+        || (SPENDING_PLAN.test(prev.raw) && /^(?:i )?(?:haven['’]t|have not) (?:bought|paid for) it(?: yet)?$/i.test(raw));
+      if (tail || (!comma && (NOTE_PREFIX.test(prev.raw) || (!head.independent && !elliptical)))) {
+        prev.raw = text.slice(sourceStart, end).trim();
+        if (join === 'but' && /^(?:i )?(?:\w+n['’]t|could not|did not|failed to)(?:\s+do it)?$/i.test(raw)) prev.unrealised = true;
+        continue;
+      }
+    }
+    sourceStart = start;
+    // An overt subject resets ownership. An omitted subject can inherit
+    // it. A conditional antecedent governs its consequent even with "I".
+    const reported = SPEECH.test(raw);
+    const sharedSubject = !head.self && !head.academic && (!comma || COMPLETED.test(head.verb));
+    const other = reported || head.other || Boolean(prev?.other && sharedSubject);
+    // A third-person verb can describe the owner's receipt. Keep the
+    // actor for the next conjunct even when this transfer is to the owner.
+    const recipient = !reported && (/\b(?:(?:gave|give|sent|send|repaid|owes) me|paid me back)\b/i.test(raw)
+      || /^(?:mum|dad|mummy|daddy) (?:sent|will send)\s+(?=[₦$£€\d])/i.test(raw));
+    const conditional = /^(?:what )?(?:if|unless)\b/i.test(raw)
+      || Boolean(prev?.conditional && join !== 'but' && join !== 'whereas');
+    // Bare coordinated verbs can share a modal. A new subject, assessment
+    // or independently inflected past verb closes its scope.
+    const planned = /\b(?:will|must|should|(?:plan|intend|want|need|going) to)\b/i.test(head.prefix);
+    const unrealised = MODAL.test(head.prefix)
+      || Boolean((prev?.unrealised || prev?.planned) && !head.self && !head.other
+        && !head.academic && !COMPLETED.test(head.verb));
+    const expense = !recipient && (elliptical || /^(?:paid|spent|bought)$/.test(head.verb));
+    clauses.push({ raw, other, recipient, conditional, unrealised, planned, expense, elliptical });
+  }
+  return clauses.filter(c => c.raw.length > 1);
+}
+
+export function splitDump(text: string): string[] {
+  return decomposeDump(text).map(c => c.raw);
 }
 
 export interface MoneyHit {
@@ -706,12 +771,27 @@ export function correctionSimilarity(segment: string, correction: DumpCorrection
 }
 
 export function classifySegment(segment: string, now: Date = new Date(), corrections: DumpCorrection[] = [], options: SortDumpOptions = {}): DumpProposal {
+  const clauses = decomposeDump(segment);
+  return classifyClause(segment, now, corrections, options, clauses.length === 1 ? clauses[0] : undefined);
+}
+
+function classifyClause(segment: string, now: Date, corrections: DumpCorrection[], options: SortDumpOptions, scope?: Clause): DumpProposal {
   const reasons: string[] = [];
-  const money = extractMoney(segment);
+  // Do not let the first match silently win when several values compete
+  // for one predicate. Keep the original text for the review question.
+  const multiple = !scope || (MONEY_CONTEXT.test(segment) && /\b\d{3,}\s+or\s+\d{3,}\b/i.test(segment))
+    || (segment.match(/[₦$£€]\s*\d[\d,.]*k?|\b\d[\d,.]*\s*(?:k|naira|dollars?|pounds?|euros?)\b/gi)?.length ?? 0) > 1;
+  const money = multiple ? null : extractMoney(segment);
   const amount = money?.amount ?? null;
   const courseCode = extractCourseCode(segment);
   const anchor = options.timezone ? dumpCalendarAnchor(now, resolveDumpTimezone(options.timezone)) : now;
   const extracted = extractDate(segment, anchor);
+  const tentative = ASSIGNMENT.test(segment) && (UNCERTAIN.test(segment) || /\b(?:not confirmed|tba|or)\b/i.test(segment));
+  if (tentative) {
+    extracted.date = null;
+    extracted.certainty = 'tentative';
+    extracted.reason = 'uncertain assessment date — left open, not invented';
+  }
   const frequency = extractFrequency(segment);
   const weekday = extractWeekday(segment);
   // "every Monday" is a recurring weekday, not a one-off date/deadline.
@@ -748,7 +828,16 @@ export function classifySegment(segment: string, now: Date = new Date(), correct
   const plannedErrand = !PAST_SPEND.test(segment) && !INCOME.test(segment)
     && /\b(?:remind me to|i (?:need|want|have|plan) to|i must|i should|i will|going to)\s+(?:buy|pay|recharge|print|get|pick up)\b/i.test(segment)
     && !BILL_WORD.test(segment) && !BUDGET.test(segment) && !EXPECTED.test(segment) && !ASSIGNMENT.test(segment);
-  const context = financialContext(segment, amount != null, !frequency && date != null && date > isoDay(anchor));
+  const attributed = scope?.other && !scope.recipient && !NOTE_PREFIX.test(segment);
+  const disputedParty = (DEBT_OWE.test(segment) || DEBT_OWED.test(segment))
+    && /\b(?:from|owe|lent|lend|to) (?:my )?[a-z]+(?: [a-z]+)? (?:or|and) [a-z]+\b/i.test(segment);
+  const withheld = !scope ? 'Separate the actions before confirming.'
+    : attributed ? 'Whose action is this? Check the speaker before confirming.'
+    : multiple ? 'Which amount belongs to this action? Check the original wording before confirming.'
+    : disputedParty ? 'Who is this debt with? Check the names before confirming.'
+    : scope.conditional || (scope.unrealised && !BUDGET.test(segment)) ? 'Did this actually happen? Check the intention before confirming.'
+    : null;
+  const context = withheld ? 'review' : financialContext(segment, amount != null, !frequency && date != null && date > isoDay(anchor));
   let category = CATEGORIES.find(([re]) => re.test(segment))?.[1] ?? null;
   if (category === 'savings' && (!SAVINGS.test(segment) || plannedSaving)) category = null;
   if (money) reasons.push(money.reason);
@@ -757,7 +846,7 @@ export function classifySegment(segment: string, now: Date = new Date(), correct
   if (category) reasons.push(`category: ${category}`);
   if (courseCode) reasons.push(`course: ${courseCode}`);
   if (dateReason) reasons.push(dateReason);
-  if (!date && weekday == null) reasons.push('no date stated — kept tentative, not invented');
+  if (!date && weekday == null && !tentative) reasons.push('no date stated — kept tentative, not invented');
   const counterparty = extractCounterparty(segment);
   const debtKind: DumpProposal['debtKind'] = DEBT_OWED.test(segment) ? 'receivable' : DEBT_OWE.test(segment) ? 'liability' : null;
   const direction: DumpProposal['direction'] = /\b(will pay|expecting to pay|fees? (?:is )?coming|pay .{0,30}(?:next|end of)|spend)\b|\b(?:school )?fees?\b[^.]*\b(?:dey come|coming|next month|due)\b/i.test(segment) ? 'expense' : 'income';
@@ -767,7 +856,12 @@ export function classifySegment(segment: string, now: Date = new Date(), correct
   let confidence = 0.4;
   if (context === 'review') {
     type = 'note';
-    reasons.push('negated or hypothetical transaction — no confirmed movement');
+    reasons.push(withheld ?? 'negated or hypothetical transaction — no confirmed movement');
+  } else if (scope?.elliptical) {
+    type = 'expense'; confidence = 0.85;
+    reasons.push('separate amount and purpose under the preceding spending verb');
+  } else if (tentative && !NOTE_PREFIX.test(segment)) {
+    type = 'assignment';
   } else if (context) {
     type = 'expected'; confidence = 0.85;
     reasons.push('planned outflow — no payment recorded');
@@ -841,7 +935,7 @@ export function classifySegment(segment: string, now: Date = new Date(), correct
   // Hybrid: strong rule signals win; trained ML decides the rest.
   const low = segment.toLowerCase();
   const strong: DumpItemType | null =
-    context ? type
+    context || scope?.elliptical || tentative ? type
     : NOTE_PREFIX.test(segment) ? 'note'
     : plannedSaving ? 'goal'
     : plannedErrand ? 'task'
@@ -897,8 +991,15 @@ export function classifySegment(segment: string, now: Date = new Date(), correct
   let finalCounterparty = type === 'debt' ? counterparty : null;
   let correctionSettled = false;
   let correctionConflict = false;
-  if (corrections.length) {
+  // A learned type can settle ambiguous receipts. It cannot change a
+  // locally explicit role, direction of debt, or withdrawn assertion.
+  if (corrections.length && context !== 'review' && !tentative && !scope?.elliptical) {
+    const explicit = context || plannedSaving || plannedErrand || debtKind || NOTE_PREFIX.test(segment)
+      || (scope?.recipient && !MONEY_IN_FROM_PERSON.test(segment))
+      || (courseCode && ASSIGNMENT.test(segment))
+      || (money && /^(?:i )?(?:spent|paid|bought|received|saved)\b/i.test(segment));
     const scored = corrections
+      .filter(c => !explicit || c.correctedType === type)
       .map((c) => ({ c, score: correctionSimilarity(segment, c) }))
       .filter((x) => x.score >= 0.45)
       .sort((a, b) => b.score - a.score);
@@ -925,10 +1026,10 @@ export function classifySegment(segment: string, now: Date = new Date(), correct
         reasons.unshift(`Learned from your correction — matches how you filed "${c.rawSegment}" before`);
         confidence = Math.max(confidence, Math.min(0.92, 0.6 + best.score * 0.4));
       }
-      if (c.corrected?.category) finalCategory = c.corrected.category;
+      if (c.corrected?.category && category !== 'savings') finalCategory = c.corrected.category;
       if (c.corrected?.wealthCategory && ['bill', 'budget', 'expected'].includes(finalType)) finalWealthCategory = c.corrected.wealthCategory;
       if (finalType === 'debt') {
-        finalDebtKind = c.corrected?.debtKind ?? finalDebtKind ?? 'liability';
+        finalDebtKind = finalDebtKind ?? c.corrected?.debtKind ?? 'liability';
         finalCounterparty = counterparty
           ?? (c.corrected?.counterparty && segment.toLowerCase().includes(c.corrected.counterparty.toLowerCase())
             ? c.corrected.counterparty : null);
@@ -942,7 +1043,7 @@ export function classifySegment(segment: string, now: Date = new Date(), correct
   // The provisional type is only a card placeholder; the question blocks
   // filing until Emmanuel chooses (see dump-box), and that choice is
   // recorded as a correction so similar-fashion dumps settle next time.
-  const ambiguousMoneyIn = amount != null
+  const ambiguousMoneyIn = context !== 'review' && amount != null
     && MONEY_IN_FROM_PERSON.test(segment)
     && !MONEY_IN_SETTLED.test(segment)
     && !correctionSettled;
@@ -972,7 +1073,7 @@ export function classifySegment(segment: string, now: Date = new Date(), correct
     finalType = 'note';
     finalCategory = finalWealthCategory = null;
     confidence = Math.min(confidence, 0.5);
-    question ??= 'Did money actually move? Keep as a note or choose a type before confirming.';
+    question ??= withheld ?? 'Did money actually move? Keep as a note or choose a type before confirming.';
   } else if (context && (['expense', 'income', 'expected', 'debt', 'bill'].includes(finalType)
     || (finalType === 'goal' && finalCategory === 'savings'))) {
     finalType = 'expected';
@@ -981,6 +1082,14 @@ export function classifySegment(segment: string, now: Date = new Date(), correct
       confidence = Math.min(confidence, 0.65);
       question ??= 'Is this an expected payment or a reminder? Choose the type before confirming.';
     }
+  }
+  if (tentative && finalType === 'assignment') {
+    confidence = Math.min(confidence, 0.65);
+    question ??= 'Is the assessment date confirmed? Check it before scheduling.';
+  }
+  if (money && money.currency !== 'NGN' && ['expense', 'income'].includes(finalType)) {
+    confidence = Math.min(confidence, 0.65);
+    question ??= 'Check the original currency and conversion before confirming this transaction.';
   }
   type = finalType;
 
@@ -1004,7 +1113,7 @@ export function classifySegment(segment: string, now: Date = new Date(), correct
     category: finalCategory,
     courseCode,
     date,
-    dateCertainty: certainty,
+    dateCertainty: context === 'review' && !date && !tentative ? 'unknown' : certainty,
     confidence,
     confidenceLabel: confidenceLabel(confidence),
     needsReview: confidence < 0.8 || question != null,
@@ -1022,5 +1131,5 @@ export function classifySegment(segment: string, now: Date = new Date(), correct
 }
 
 export function sortDump(text: string, now: Date = new Date(), corrections: DumpCorrection[] = [], options: SortDumpOptions = {}): DumpProposal[] {
-  return splitDump(text).map((segment) => classifySegment(segment, now, corrections, options));
+  return decomposeDump(text).map(clause => classifyClause(clause.raw, now, corrections, options, clause));
 }
