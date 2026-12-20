@@ -518,7 +518,7 @@ export default function SettingsPage() {
               {status && <p role="status" className="sub mt-2">{status}</p>}
             </GlassCard>
             {(defaultChannel === 'push' || defaultChannel === 'both') && <GlassCard padding="lg"><h3 className="text-sm font-semibold">Push on this browser</h3><p className="sub mt-2">{pushCopy[pushSetup]}</p>{pushSetup !== 'subscribed' && <button type="button" disabled={pushBusy} onClick={() => void enablePush()} className="arctic-btn mt-3">{pushBusy ? 'Setting up…' : 'Enable Push'}</button>}{pushError && <p role="status" className="sub mt-2">{pushError}</p>}<p className="sub mt-2">Browser permission is requested only when you tap Enable Push.</p></GlassCard>}
-            {(defaultChannel === 'telegram' || defaultChannel === 'both') && <TelegramConnectPanel compact />}
+            <TelegramConnectPanel compact />
           </div>}
           {active === 'privacy' && <GlassCard padding="lg"><h2 className="text-lg font-semibold text-white mb-4">Privacy & data</h2><div className="space-y-3"><AiPrivacyControls/><OfflineWorkspaceControls/><AccountExport/></div></GlassCard>}
       </Dialog.Content></Dialog.Portal></Dialog.Root>
