@@ -206,7 +206,7 @@ test('worker is network-first for navigations and only falls back when fetch fai
       return new Response('live app', { status: 200 });
     },
   });
-  assert.deepEqual(Object.keys(events).sort(), ['activate', 'fetch', 'install', 'message', 'sync']);
+  assert.deepEqual(Object.keys(events).sort(), ['activate', 'fetch', 'install', 'message', 'notificationclick', 'push', 'sync']);
   let installWork;
   events.install({ waitUntil: (p) => { installWork = p; } });
   await installWork;
