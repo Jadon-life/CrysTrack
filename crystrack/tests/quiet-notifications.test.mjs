@@ -158,14 +158,15 @@ test('two due assignments produce one Telegram message and retry cannot replay a
   assert.equal(calls.filter(call => call.name === 'assignment_finish_delivery').length, 2);
   await route.POST(request());
   assert.equal(sent.length, 1);
+  assert.equal(calls.some(call => call.name === 'recover_daily_records'), false);
 });
 
-test('Off and quiet hours stop external delivery, including previously available channels', async () => {
+test('Off and quiet hours stop external delivery and database RPCs, including previously available channels', async () => {
   for (const prefs of [preferences({ default_reminder_channels: [] }), preferences({ dnd_start_time: '10:00', dnd_end_time: '12:00' }), preferences({ reminder_defaults: { notifications: { enabled: false } } })]) {
     const { route, sent, calls } = dispatcherFixture({ prefs });
     await route.GET(new Request('https://crystrack.example/api/reminders/dispatch', { headers: { 'x-cron-secret': 'abcdef' } }));
     assert.equal(sent.length, 0);
-    assert.equal(calls.some(call => call.name === 'assignment_claim_reminder'), false);
+    assert.deepEqual(calls, []);
   }
 });
 

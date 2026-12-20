@@ -329,9 +329,6 @@ export async function POST(request: Request) {
     try {
       const { data: preferences, error: preferenceError } = await admin.from('user_preferences').select('*').eq('user_id', userId).maybeSingle();
       if (preferenceError) throw preferenceError;
-      // Recovery remains separate from notification consent.
-      const { error: recoveryError } = await admin.rpc('recover_daily_records', { p_user_id: userId, p_limit: 31 });
-      if (recoveryError) throw recoveryError;
       if (!remindersAllowed(preferences, now, timezone)) continue;
       const channels = notificationChannels(preferences.default_reminder_channels);
       if (!await destinationsReady(admin, userId, channels)) continue;
