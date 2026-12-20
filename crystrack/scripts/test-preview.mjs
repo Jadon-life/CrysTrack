@@ -353,6 +353,7 @@ try {
  await page.getByRole('button',{name:'Manage',exact:true}).first().click();
  await page.getByRole('button',{name:'Connect Telegram',exact:true}).click();
  await page.getByText('This is a read-only synthetic demo. Changes and integrations are disabled.',{exact:true}).waitFor();
+ await page.getByLabel('Reminder channel').selectOption('push');
  await page.getByRole('button',{name:/^(Retry setup|Enable reminders)$/}).click();
  await page.getByText('Push is disabled in the synthetic demo.',{exact:true}).waitFor();
  await page.getByRole('button',{name:'Close settings',exact:true}).click();
