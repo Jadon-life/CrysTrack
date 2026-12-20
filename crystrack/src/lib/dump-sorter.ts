@@ -122,6 +122,18 @@ const STUDY_VERB = /\b(read|study|revise|practice)\b/i;
 const RECURRING_TASK_VERB = /\b(read|study|revise|practice|attend|call|train|exercise|work ?out|run|jog|pray|meditate|write|prepare|check|learn|go to)\b/i;
 const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const NOTE_PREFIX = /^\s*(?:please\s+)?(?:note\b|remember that\b)/i;
+// Only repair familiar action typos when the amount and purchase purpose make
+// the reading clear. The stored capture and displayed original stay untouched.
+function readActionTypo(raw: string): { reading: string; reason: string | null } {
+  if (NOTE_PREFIX.test(raw) || /\b(?:said|says|told)\b/i.test(raw)) return { reading: raw, reason: null };
+  const match = /^(\s*(?:i\s+)?)(aid|padi|piad|paidd|spnet|sepnt)\b/i.exec(raw);
+  if (!match) return { reading: raw, reason: null };
+  const tail = raw.slice(match[0].length);
+  if (!/^\s+(?:[₦$£€]\s*)?\d[\d,]*(?:\.\d+)?\s*(?:k|naira|dollars?|usd|ngn)?\s+(?:for|on)\s+(?:data|airtime|lunch|food|dinner|breakfast|transport|printing|groceries|fuel)\b/i.test(tail))
+    return { reading: raw, reason: null };
+  const word = /^(?:spnet|sepnt)$/i.test(match[2]) ? 'spent' : 'paid';
+  return { reading: match[1] + word + tail, reason: `Read "${match[2]}" as "${word}" from the context; your original words are kept.` };
+}
 // Money context gates shorthand. The h suffix is ALWAYS duration
 // ("4h" = 4 hours, never money); only the hundred word means money.
 const MONEY_CONTEXT = /\b(spent|spend|paid|pay|bought|cost|fare|cab|taxi|keke|okada|bus|uber|bolt|transport|printed|printing|photocopy|recharge|airtime|data|food|lunch|sent|received|allowance|salary|saved|borrowed|lent|repaid|refunded|withdrew|ajo|esusu|about|around|roughly|for|bill|budget|owe|owes|expecting|expected|limit|cap|rent|subscription|fees|handout|manual|money)\b/i;
@@ -685,7 +697,10 @@ export function correctionSimilarity(segment: string, correction: DumpCorrection
 }
 
 export function classifySegment(segment: string, now: Date = new Date(), corrections: DumpCorrection[] = [], options: SortDumpOptions = {}): DumpProposal {
-  const reasons: string[] = [];
+  const original = segment;
+  const correction = readActionTypo(segment);
+  segment = correction.reading;
+  const reasons: string[] = correction.reason ? [correction.reason] : [];
   const money = extractMoney(segment);
   const amount = money?.amount ?? null;
   const courseCode = extractCourseCode(segment);
@@ -947,7 +962,7 @@ export function classifySegment(segment: string, now: Date = new Date(), correct
     reasons.push(`clean title: "${title}" (your words kept as the raw dump)`);
   }
   return {
-    raw: segment,
+    raw: original,
     type,
     title,
     amount,
@@ -974,5 +989,15 @@ export function classifySegment(segment: string, now: Date = new Date(), correct
 }
 
 export function sortDump(text: string, now: Date = new Date(), corrections: DumpCorrection[] = [], options: SortDumpOptions = {}): DumpProposal[] {
-  return splitDump(text).map((segment) => classifySegment(segment, now, corrections, options));
+  return splitDump(text).flatMap((segment) => {
+    // A second price with its own purpose is a second purchase. Keep both
+    // prices local to their clauses and never carry a date or counterparty.
+    const pair = /^(?<first>(?:i\s+)?(?:paid|spent|bought|aid|padi|piad|paidd|spnet|sepnt)\s+(?:NGN\s+|₦\s*)?\d[\d,]*(?:\.\d+)?\s+(?:for|on)\s+[^,.;]+?)\s+and\s+(?<second>(?:NGN\s+|₦\s*)?\d[\d,]*(?:\.\d+)?\s+(?:for|on)\s+[^,.;]+)$/i.exec(segment);
+    if (!pair?.groups) return [classifySegment(segment, now, corrections, options)];
+    const first = classifySegment(pair.groups.first, now, corrections, options);
+    const second = classifySegment(`paid ${pair.groups.second}`, now, corrections, options);
+    second.raw = pair.groups.second;
+    second.reasons.push('separate amount and purchase purpose in the same capture');
+    return [first, second];
+  });
 }

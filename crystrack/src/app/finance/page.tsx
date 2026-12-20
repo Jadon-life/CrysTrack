@@ -20,6 +20,7 @@ import {
 import { GlassCard } from '@/components/shared/glass-card';
 import { Button } from '@/components/ui/button';
 import { MoneyAmount } from '@/components/wealth/money-amount';
+import { AmountShortcuts } from '@/components/wealth/amount-shortcuts';
 import { manualMoneyHint, editableMoney, moneyPresentation } from '@/lib/money-presentation';
 import { RecurringBills } from '@/components/wealth/recurring-bills';
 import { CreateModal } from '@/components/shared/create-modal';
@@ -496,6 +497,7 @@ export default function WealthPage() {
             </select>
             <label htmlFor="wealth-entry-amount" className="block text-xs font-semibold text-white/85 mt-3 mb-1.5">Amount ({entryCurrency}) *</label>
             <input id="wealth-entry-amount" aria-label={`Amount (${entryCurrency})`} aria-describedby="manual-money-hint" inputMode="decimal" type="text" value={entry.amount} onChange={(event) => setEntry((current) => ({ ...current, amount: event.target.value }))} placeholder={entryCurrency==='USD'?'e.g. 30.00':'e.g. 30000'} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
+            <AmountShortcuts currency={entryCurrency} onSelect={(amount) => setEntry((current) => ({ ...current, amount }))} />
             <p id="manual-money-hint" role="status" className="mt-2 text-xs text-[var(--theme-text-muted)]">
               {entryCurrency==='NGN'? manualMoneyHint : rate && !rate.stale
                 ? `Saved as ${sourceAmountToNgn(entry.amount, 'USD', rate.usdNgn)?.ngn ?? '—'} NGN at $1 = ₦${rate.usdNgn.toLocaleString('en-NG')}; original USD and quote are noted on the transaction.`

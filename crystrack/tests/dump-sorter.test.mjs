@@ -29,6 +29,16 @@ const { sortDump, extractAmount, extractCourseCode } = load('src/lib/dump-sorter
 // Fixed "now": Saturday 2026-12-12 (UTC) for deterministic dates.
 const now = new Date('2026-12-12T08:00:00Z');
 
+test('everyday purchase reading keeps original wording and separates prices', () => {
+  const items = sortDump('aid 1,600 for data and 900 for lunch', now);
+  assert.deepEqual(items.map(item => [item.type, item.amount, item.raw]), [
+    ['expense', 1600, 'aid 1,600 for data'],
+    ['expense', 900, '900 for lunch'],
+  ]);
+  assert.match(items[0].reasons.join(' '), /Read "aid" as "paid"/);
+  assert.equal(sortDump('financial aid 1600 for students', now)[0].raw, 'financial aid 1600 for students');
+});
+
 test('multi-item Nigerian dump splits and sorts each piece', () => {
   const items = sortDump(
     'PHY 101 test next week, spent 2k printing, mum sent 20k, read vectors tonight, transport don cost',
