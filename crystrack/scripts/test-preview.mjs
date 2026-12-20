@@ -355,7 +355,7 @@ try {
  await page.getByText('This is a read-only synthetic demo. Changes and integrations are disabled.',{exact:true}).waitFor();
  await page.getByLabel('Reminder channel').selectOption('push');
  await page.getByRole('button',{name:'Enable Push',exact:true}).click();
- await page.getByText('Push is disabled in the synthetic demo.',{exact:true}).waitFor();
+ await page.locator('#main-content').getByText('Push is disabled in the synthetic demo.',{exact:true}).waitFor();
  await page.getByRole('button',{name:'Close settings',exact:true}).click();
  await page.getByText('Arctic Dark is the CrysTrack theme.',{exact:true}).waitFor();
  await page.getByRole('button',{name:'Privacy & Data',exact:true}).click();
