@@ -29,6 +29,8 @@ export interface DumpProposal {
   /** ISO date (yyyy-mm-dd) or null when no date was stated. */
   date: string | null;
   dateCertainty: DateCertainty;
+  /** A task's deadline is distinct from its scheduled execution day. */
+  dateRole?: 'deadline' | 'scheduled' | null;
   /** Internal 0..1. UI shows confidenceLabel, not a bare percentage. */
   confidence: number;
   confidenceLabel: ConfidenceLabel;
@@ -302,6 +304,22 @@ function addDays(base: Date, days: number): Date {
   return d;
 }
 
+// Match a complete named calendar date before a bare ordinal or weekday.
+const NAMED_MONTHS = ['january','february','march','april','may','june','july','august','september','october','november','december'];
+function namedCalendarDate(s: string): { index: number; text: string; day: number; month: number; year: number | null } | null {
+  const months = NAMED_MONTHS.join('|');
+  const dayFirst = new RegExp('\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(' + months + ')\\b(?:\\s+(\\d{4})\\b)?', 'i').exec(s);
+  const monthFirst = new RegExp('\\b(' + months + ')\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:\\s+(\\d{4})\\b)?', 'i').exec(s);
+  const useDayFirst = dayFirst && (!monthFirst || dayFirst.index <= monthFirst.index);
+  const match = useDayFirst ? dayFirst : monthFirst;
+  if (!match) return null;
+  return {
+    index: match.index, text: match[0], day: Number(match[useDayFirst ? 1 : 2]),
+    month: NAMED_MONTHS.indexOf(match[useDayFirst ? 2 : 1].toLowerCase()),
+    year: match[3] ? Number(match[3]) : null,
+  };
+}
+
 export function extractDate(
   segment: string,
   now: Date,
@@ -328,6 +346,22 @@ export function extractDate(
   if (/\bnext month\b/.test(s)) return wrap(isoDay(addDays(now, 30)), false, 'date: next month (approx)');
   const inDays = s.match(/\bin (\d{1,3}) days?\b/);
   if (inDays) return wrap(isoDay(addDays(now, Number(inDays[1]))), true, `date: in ${inDays[1]} days`);
+  // A complete named day/month must outrank an inferred ordinal date.
+  const named = namedCalendarDate(s);
+  if (named) {
+    const invalid = () => ({ date: null, certainty: 'tentative' as DateCertainty, reason: 'invalid calendar date — check me, not invented' });
+    let year = named.year ?? now.getUTCFullYear();
+    if (named.year == null && (named.month < now.getUTCMonth() || (named.month === now.getUTCMonth() && named.day < now.getUTCDate()))) year++;
+    if (year < 1000 || named.day < 1 || named.day > 31) return invalid();
+    const d = new Date(Date.UTC(year, named.month, named.day));
+    if (d.getUTCFullYear() !== year || d.getUTCMonth() !== named.month || d.getUTCDate() !== named.day) return invalid();
+    const preceding = s.slice(0, named.index);
+    const approximate = /\b(?:around|about|roughly|approximately|circa)\s+(?:the\s+)?$/.test(preceding);
+    const weekday = /\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\s+(?:the\s+)?$/.exec(preceding);
+    if (weekday && weekday[1] !== WEEKDAY_NAMES[d.getUTCDay()].toLowerCase())
+      return { date: null, certainty: 'tentative', reason: 'weekday and calendar date disagree — check me' };
+    return wrap(isoDay(d), !approximate, 'date: complete named calendar day');
+  }
   const weekdays = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
   for (let i = 0; i < 7; i++) {
     if (new RegExp(`\\b${weekdays[i]}\\b`).test(s)) {
@@ -479,7 +513,20 @@ function titleCaseWords(text: string): string {
   }).join(' ');
 }
 
+// A deadline cue must refer to a date, not e.g. "travel by bus".
+function taskDateRole(segment: string, date: string | null): 'deadline' | 'scheduled' | null {
+  if (!date) return null;
+  const s = segment.toLowerCase();
+  const named = namedCalendarDate(s);
+  const cue = /\b(?:by|no later than|not later than|latest(?:\s+(?:on|by))?)\s+(?:the\s+)?$/;
+  if (named && (cue.test(s.slice(0, named.index)) || /^\s+at the latest\b/.test(s.slice(named.index + named.text.length)))) return 'deadline';
+  const dateToken = '(?:\\d{4}-\\d{2}-\\d{2}|\\d{1,2}(?:st|nd|rd|th|[/-]\\d{1,2})|today|tomorrow|day after tomorrow|(?:next\\s+)?(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday))';
+  const directCue = new RegExp('\\b(?:by|no later than|not later than|latest(?:\\s+(?:on|by))?)\\s+(?:the\\s+)?' + dateToken + '\\b', 'i');
+  return directCue.test(s) ? 'deadline' : 'scheduled';
+}
+
 export interface CleanTitleContext {
+  date?: string | null;
   type: DumpItemType;
   amount: number | null;
   courseCode: string | null;
@@ -515,6 +562,16 @@ export function cleanDumpTitle(segment: string, ctx: CleanTitleContext): string 
   }
   // Frequency phrases are metadata, not title words.
   s = s.replace(/\b(?:daily|weekly|monthly|quarterly|yearly|annually|every ?day|each day|every (?:morning|night|evening|week|month|year|sunday|monday|tuesday|wednesday|thursday|friday|saturday)|per (?:day|week|month|year|quarter|annum))\b/gi, ' ');
+  // Remove the whole named date, including its attached timing phrase,
+  // only when the parser actually resolved a calendar date.
+  if (ctx.date && (ctx.type === 'task' || ctx.type === 'assignment')) {
+    const named = namedCalendarDate(s);
+    if (named) {
+      const before = s.slice(0, named.index).replace(/\b(?:no later than|not later than|latest(?:\s+(?:on|by))?|by|on|before|around|approximately|due(?: on| by)?|for)\s+(?:the\s+)?$/i, '');
+      const after = s.slice(named.index + named.text.length).replace(/^\s+at the latest\b/i, '');
+      s = before + ' ' + after;
+    }
+  }
   // Date phrases are metadata too (already extracted, tentative or firm).
   s = s.replace(/\b(?:before|by|on|due(?: on)?)\s+(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/gi, ' ');
   s = s.replace(/\b(?:day after tomorrow|yesterday|last night|today|tonight|this night|tomorrow|next week|this week|next month|this month|end of (?:the )?month|month ?end|in \d{1,3} days?)\b/gi, ' ');
@@ -952,6 +1009,7 @@ export function classifySegment(segment: string, now: Date = new Date(), correct
   type = finalType;
 
   const title = cleanDumpTitle(segment, {
+    date,
     type: finalType,
     amount,
     courseCode,
@@ -972,6 +1030,7 @@ export function classifySegment(segment: string, now: Date = new Date(), correct
     courseCode,
     date,
     dateCertainty: certainty,
+    dateRole: finalType === 'task' ? taskDateRole(segment, date) : null,
     confidence,
     confidenceLabel: confidenceLabel(confidence),
     needsReview: confidence < 0.8 || question != null,

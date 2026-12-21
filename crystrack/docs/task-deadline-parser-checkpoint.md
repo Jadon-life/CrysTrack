@@ -1,0 +1,12 @@
+# Task-deadline parser checkpoint — do not merge or deploy
+
+Baseline: 21a2d8714e703b19c204d5e97fad34474f2c5cba (production main).
+User-reported issue: "I need to get a Mathematics textbook latest on the 7th of January" was a tentative scheduled date, with date words retained in the title. On a December 3 capture the production parser actually returns December 7 because the bare ordinal outranks the full named date.
+
+This checkpoint fixes full named calendar-date precedence, day/month order, year rollover, invalid calendar dates, adjacent weekday conflicts, approximate named dates, title cleanup, and a preliminary dateRole inference for common inclusive deadline cues. The actual sorter was transpiled and executed in isolation with TypeScript 5.0.4 against 16 cases using each of the two unchanged weight sets: 32/32 focused checks passed. These are not full repository or browser results. The regression file records the same cases.
+
+**Release blocker: this is only the parser checkpoint.** dateRole is not yet persisted or consumed by production filing. The current task confirmation route creates a bounded schedule and occurrence for a firm date, and its daily outcome RPC only allows changes on the eligible open local day. That is not a real deadline workflow. Do not merge even if CI passes. Do not relabel a scheduled occurrence as a deadline and call it fixed.
+
+Complete the end-to-end task deadline lifecycle: preserve date role and certainty from the capture through review and explicit confirmation; distinguish due-only tasks from scheduled execution and daily recurring tasks; allow one-off completion any time before or after the due date, overdue display, stable idempotency and owner isolation; no invented deadline times, no daily missed records for an unscheduled task, no unsolicited reminders. Use existing storage/contracts where genuinely suitable; if a narrow schema migration is needed, prepare and test in isolation, not production. Keep pre-existing schedules and records unchanged. Review date parsing limits including common abbreviated months, conflicting dates, and the exclusive meaning of "before"; avoid guessing. Verify current type classification does not turn an ordinary task into an assignment solely because of a deadline cue.
+
+Use one bounded implementation pass and comprehensive focused tests before opening a release PR. No retraining, redesign, production mutation, or unrelated V3 migrations.
