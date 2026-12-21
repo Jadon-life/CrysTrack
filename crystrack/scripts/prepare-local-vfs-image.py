@@ -1,4 +1,4 @@
-"""Optional cloud-only workaround: flatten the verified official PG15 image for Docker vfs.
+"""Optional cloud-only workaround: flatten the verified official PostgreSQL 17 image for Docker vfs.
 
 Never connects to a database. Preserves image runtime configuration and filesystem;
 changes only layer packaging. Not needed on Docker Desktop/overlay2.
@@ -16,8 +16,8 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[1]
 STATE = ROOT / ".local-supabase"
 DOCKER = ["docker", "--host", "unix:///var/run/docker.sock"]
-TAG = "supabase/postgres:15.8.1.085"
-DIGEST = "sha256:caae3d066f437332d593011e3e7ecf78ab005ce9b89378efd53f97f0410563ad"
+TAG = "supabase/postgres:17.12.0.009"
+DIGEST = "sha256:ba2838cc899e995476b6632c7e700cb47de3d2834ab3b4710e2b7d3decf984e5"
 SOURCE = "registry-1.docker.io/supabase/postgres@" + DIGEST
 
 
@@ -99,7 +99,7 @@ def prepare():
         if (actual.get(key) or None) != (config.get(key) or None):
             subprocess.run(DOCKER + ["image", "rm", TAG], stdout=subprocess.DEVNULL)
             raise SystemExit("Runtime configuration mismatch; imported tag removed.")
-    print("Prepared local-only, single-layer PG15 cache; original source digest and runtime configuration verified.")
+    print("Prepared local-only, single-layer PostgreSQL 17 cache; original source digest and runtime configuration verified.")
 
 
 if __name__ == "__main__":

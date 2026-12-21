@@ -189,7 +189,7 @@ export async function POST(request: Request) {
     confidence: p.confidence,
     reasons: p.reasons,
     extracted: {
-      needsReview: p.needsReview, confidenceLabel: p.confidenceLabel, amountApproximate: p.amountApproximate,
+      dateRole: p.dateRole, needsReview: p.needsReview, confidenceLabel: p.confidenceLabel, amountApproximate: p.amountApproximate,
       category: p.category, frequency: p.frequency, weekday: p.weekday, counterparty: p.counterparty, debtKind: p.debtKind,
       direction: p.direction, wealthCategory: p.wealthCategory, venue: p.venue, durationHours: p.durationHours,
       question: p.question,

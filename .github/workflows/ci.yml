@@ -38,12 +38,12 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version: 26
           cache: npm
           cache-dependency-path: crystrack/package-lock.json
 
@@ -66,23 +66,30 @@ jobs:
     name: Synthetic boundary tests (local Chromium)
     # Playwright 1.57 Chromium installation is not supported on ubuntu-26.04.
     runs-on: ubuntu-24.04
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: crystrack
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version: 26
           cache: npm
           cache-dependency-path: crystrack/package-lock.json
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - name: Select Chromium for the deadline rehearsal
+        run: |
+          if [[ "$GITHUB_HEAD_REF" == experiment/dump-task-deadlines ]] && command -v google-chrome >/dev/null; then
+            echo "CRYSTRACK_CHROMIUM_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          else
+            timeout 6m npx playwright install --only-shell chromium
+          fi
       # Local loopback build/browser only: no Vercel action, environment or secrets.
       - run: npm run test:preview
       - name: Retain synthetic visual evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: arctic-synthetic-visual-${{ github.sha }}
           path: |

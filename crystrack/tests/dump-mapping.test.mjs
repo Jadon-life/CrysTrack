@@ -29,8 +29,9 @@ test('savings maps to finance target contribution, idempotent', () => {
   assert.match(confirm,/Already filed — savings not double-counted/);
   assert.match(confirm,/title: 'Savings'/);
 });
-test('dated task gets bounded schedule + occurrence; category extracted not course', () => {
-  assert.match(confirm,/task_occurrences/); assert.match(confirm,/task_schedules/);
+test('dated one-off uses atomic filing; recurring schedules keep their own path', () => {
+  assert.match(confirm,/rpc\('file_dated_task'/); assert.match(confirm,/task_schedules/);
+  assert.doesNotMatch(confirm,/from\('task_occurrences'\)/);
   assert.match(confirm,/category: item\.extracted\?\.category \?\? null/);
   assert.doesNotMatch(confirm,/category: item\.course_code \?\? null,\n        note:/);
 });

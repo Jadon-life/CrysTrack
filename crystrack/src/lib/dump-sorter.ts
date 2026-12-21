@@ -29,6 +29,8 @@ export interface DumpProposal {
   /** ISO date (yyyy-mm-dd) or null when no date was stated. */
   date: string | null;
   dateCertainty: DateCertainty;
+  /** A task's deadline is distinct from its scheduled execution day. */
+  dateRole?: 'deadline' | 'scheduled' | null;
   /** Internal 0..1. UI shows confidenceLabel, not a bare percentage. */
   confidence: number;
   confidenceLabel: ConfidenceLabel;
@@ -80,7 +82,7 @@ export function confidenceLabel(confidence: number): ConfidenceLabel {
 const INCOME = /\b(sent me|received|got paid|allowance|salary|credited|credit alert|earned|cash(?:ed)? out|transfer (?:came|received)|mum sent|dad sent|mummy sent|daddy sent|alert don enter)\b/i;
 const EXPENSE_WORDS = /\b(spent|spend|paid|pay|bought|buying|cost me|transport|recharge|printing|printed|photocopy|photocopied|feeding|food|data|airtime|fare|okada|keke|cab|taxi|bus|uber|bolt|fuel|handout|groceries|lunch|dinner|breakfast)\b/i;
 const PAST_SPEND = /\b(spent|paid|bought|printed|photocopied|took|entered|used)\b/i;
-const ASSIGNMENT = /\b(assignment|homework|test|exam|quiz|practical|deadline|due|ca test|project defence|presentation|submit (?:the |my )?(?:assignment|homework|project|report))\b/i;
+const ASSIGNMENT = /\b(assignment|homework|test|exam|quiz|practical|ca test|project defence|presentation|submit (?:the |my )?(?:assignment|homework|project|report))\b/i;
 const GOAL = /\b(goal|aim to|target|save up|i want to (?:reach|achieve|get)|by (?:december|january|next (?:month|semester|year)) i)\b/i;
 const TASK = /\b(save|download|upload|read|study|revise|practice|call|remind|finish|write|prepare|attend|go to|buy|fix|send|check|learn|submit|apply|i (?:want|need|have) to|must)\b/i;
 // Savings is money kept aside toward a target: goal + category savings.
@@ -159,7 +161,7 @@ export function splitDump(text: string): string[] {
     .replace(/(\d)\.(\d)/g, `$1${DOT}$2`)
     .replace(/\b(?:[a-z]\.){2,}/gi, (m) => m.replace(/\./g, DOT))
     .replace(
-      /\b(?:mr|mrs|ms|dr|prof|sr|jr|st|vs|etc|approx|appt|dept|fig|no)\./gi,
+      /\b(?:jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec|mr|mrs|ms|dr|prof|sr|jr|st|vs|etc|approx|appt|dept|fig|no)\./gi,
       (m) => m.replace(/\./g, DOT),
     )
     .replace(/\b([A-Z])\.(?=\s+[A-Z])/g, `$1${DOT}`)
@@ -302,6 +304,23 @@ function addDays(base: Date, days: number): Date {
   return d;
 }
 
+// Match a complete named calendar date before a bare ordinal or weekday.
+const NAMED_MONTHS = ['january','february','march','april','may','june','july','august','september','october','november','december'];
+function namedCalendarDate(s: string): { index: number; text: string; day: number; month: number; year: number | null } | null {
+  s = s.replace(/\b(jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\./gi, '$1 ');
+  const months = [...NAMED_MONTHS, 'sept', ...NAMED_MONTHS.map(m => m.slice(0,3))].join('|');
+  const dayFirst = new RegExp('\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(' + months + ')\\b(?:\\s+(\\d{4})\\b)?', 'i').exec(s);
+  const monthFirst = new RegExp('\\b(' + months + ')\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:\\s+(\\d{4})\\b)?', 'i').exec(s);
+  const useDayFirst = dayFirst && (!monthFirst || dayFirst.index <= monthFirst.index);
+  const match = useDayFirst ? dayFirst : monthFirst;
+  if (!match) return null;
+  return {
+    index: match.index, text: match[0], day: Number(match[useDayFirst ? 1 : 2]),
+    month: NAMED_MONTHS.findIndex(m => m.startsWith(match[useDayFirst ? 2 : 1].toLowerCase())),
+    year: match[3] ? Number(match[3]) : null,
+  };
+}
+
 export function extractDate(
   segment: string,
   now: Date,
@@ -328,6 +347,22 @@ export function extractDate(
   if (/\bnext month\b/.test(s)) return wrap(isoDay(addDays(now, 30)), false, 'date: next month (approx)');
   const inDays = s.match(/\bin (\d{1,3}) days?\b/);
   if (inDays) return wrap(isoDay(addDays(now, Number(inDays[1]))), true, `date: in ${inDays[1]} days`);
+  // A complete named day/month must outrank an inferred ordinal date.
+  const named = namedCalendarDate(s);
+  if (named) {
+    const invalid = () => ({ date: null, certainty: 'tentative' as DateCertainty, reason: 'invalid calendar date — check me, not invented' });
+    let year = named.year ?? now.getUTCFullYear();
+    if (named.year == null && (named.month < now.getUTCMonth() || (named.month === now.getUTCMonth() && named.day < now.getUTCDate()))) year++;
+    if (year < 1000 || named.day < 1 || named.day > 31) return invalid();
+    const d = new Date(Date.UTC(year, named.month, named.day));
+    if (d.getUTCFullYear() !== year || d.getUTCMonth() !== named.month || d.getUTCDate() !== named.day) return invalid();
+    const preceding = s.slice(0, named.index);
+    const approximate = /\b(?:around|about|roughly|approximately|circa)\s+(?:the\s+)?$/.test(preceding);
+    const weekday = /\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\s+(?:the\s+)?$/.exec(preceding);
+    if (weekday && weekday[1] !== WEEKDAY_NAMES[d.getUTCDay()].toLowerCase())
+      return { date: null, certainty: 'tentative', reason: 'weekday and calendar date disagree — check me' };
+    return wrap(isoDay(d), !approximate, 'date: complete named calendar day');
+  }
   const weekdays = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
   for (let i = 0; i < 7; i++) {
     if (new RegExp(`\\b${weekdays[i]}\\b`).test(s)) {
@@ -479,7 +514,21 @@ function titleCaseWords(text: string): string {
   }).join(' ');
 }
 
+// A deadline cue must refer to a date, not e.g. "travel by bus".
+function taskDateRole(segment: string, date: string | null): 'deadline' | 'scheduled' | null {
+  if (!date) return null;
+  const s = segment.toLowerCase();
+  const named = namedCalendarDate(s);
+  const cue = /\b(?:by|no later than|not later than|latest(?:\s+(?:on|by))?)\s+(?:the\s+)?$/;
+  if (/\b(?:deadline|due|before)\b/.test(s)) return 'deadline';
+  if (named && (cue.test(s.slice(0, named.index)) || /^\s+at the latest\b/.test(s.slice(named.index + named.text.length)))) return 'deadline';
+  const dateToken = '(?:\\d{4}-\\d{2}-\\d{2}|\\d{1,2}(?:st|nd|rd|th|[/-]\\d{1,2})|today|tomorrow|day after tomorrow|(?:next\\s+)?(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday))';
+  const directCue = new RegExp('\\b(?:by|no later than|not later than|latest(?:\\s+(?:on|by))?)\\s+(?:the\\s+)?' + dateToken + '\\b', 'i');
+  return directCue.test(s) ? 'deadline' : 'scheduled';
+}
+
 export interface CleanTitleContext {
+  date?: string | null;
   type: DumpItemType;
   amount: number | null;
   courseCode: string | null;
@@ -515,6 +564,17 @@ export function cleanDumpTitle(segment: string, ctx: CleanTitleContext): string 
   }
   // Frequency phrases are metadata, not title words.
   s = s.replace(/\b(?:daily|weekly|monthly|quarterly|yearly|annually|every ?day|each day|every (?:morning|night|evening|week|month|year|sunday|monday|tuesday|wednesday|thursday|friday|saturday)|per (?:day|week|month|year|quarter|annum))\b/gi, ' ');
+  // Remove the whole named date, including its attached timing phrase,
+  // only when the parser actually resolved a calendar date.
+  if (ctx.date && (ctx.type === 'task' || ctx.type === 'assignment')) {
+    s = s.replace(/\b(?:deadline(?: is| on)?|due(?: on| by)?|by|before|on|latest on|no later than)\s+(?=(?:next\s+)?(?:\w+day|tomorrow|today|\d{4}-))/gi,'');
+    const named = namedCalendarDate(s);
+    if (named) {
+      const before = s.slice(0, named.index).replace(/\b(?:no later than|not later than|latest(?:\s+(?:on|by))?|by|on|before|around|approximately|due(?: on| by)?|for)\s+(?:the\s+)?$/i, '');
+      const after = s.slice(named.index + named.text.length).replace(/^\s+at the latest\b/i, '');
+      s = before + ' ' + after;
+    }
+  }
   // Date phrases are metadata too (already extracted, tentative or firm).
   s = s.replace(/\b(?:before|by|on|due(?: on)?)\s+(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/gi, ' ');
   s = s.replace(/\b(?:day after tomorrow|yesterday|last night|today|tonight|this night|tomorrow|next week|this week|next month|this month|end of (?:the )?month|month ?end|in \d{1,3} days?)\b/gi, ' ');
@@ -802,7 +862,7 @@ export function classifySegment(segment: string, now: Date = new Date(), correct
   } else if (EXPENSE_WORDS.test(segment) && (amount != null || PAST_SPEND.test(segment) || /\bcost\b/i.test(segment))) {
     type = 'expense'; confidence = amount != null ? 0.9 : 0.65;
     reasons.push(amount != null ? 'spending wording with amount' : 'spending wording, no amount found — add it when confirming');
-  } else if (ASSIGNMENT.test(segment)) {
+  } else if (ASSIGNMENT.test(segment) || (courseCode && /\b(?:deadline|due)\b/i.test(segment))) {
     type = 'assignment'; confidence = courseCode || date ? 0.85 : 0.65; reasons.push('school deadline wording');
   } else if (recurringTask) {
     type = 'task'; confidence = 0.9;
@@ -814,7 +874,7 @@ export function classifySegment(segment: string, now: Date = new Date(), correct
     reasons.push(`${frequency} habit you want — filed as a goal, frequency kept`);
   } else if (GOAL.test(segment)) {
     type = 'goal'; confidence = 0.75; reasons.push('goal wording');
-  } else if (TASK.test(segment)) {
+  } else if (TASK.test(segment) || /\b(?:deadline|due)\b/i.test(segment)) {
     type = 'task'; confidence = date ? 0.85 : 0.65; reasons.push(date ? 'action wording with date' : 'action wording, no date found');
   } else if (amount != null) {
     type = 'expense'; confidence = 0.55; reasons.push('amount found but direction unclear — check me');
@@ -951,7 +1011,24 @@ export function classifySegment(segment: string, now: Date = new Date(), correct
   }
   type = finalType;
 
+  let taskDate = date;
+  let taskCertainty = certainty;
+  if (finalType === 'task' && date && !finalFrequency) {
+    const named = namedCalendarDate(segment);
+    const remainder = named ? segment.slice(0,named.index) + segment.slice(named.index + named.text.length) : segment;
+    const otherDates = remainder.match(/\b(?:\d{4}-\d\d-\d\d|today|tomorrow|yesterday|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b/gi) ?? [];
+    if ((named && (namedCalendarDate(remainder) || otherDates.some(d => !/day$/i.test(d) || /^(today|yesterday)$/i.test(d)))) ||
+        otherDates.length > 1 || /\b(?:or|instead of|rather than)\b/i.test(segment) && otherDates.length) {
+      taskDate = null;
+      taskCertainty = 'tentative';
+      question = 'Which date applies? Choose a date and type before confirming.';
+    } else if (/\bbefore\s+(?:the\s+)?(?:\d|tomorrow|today|(?:next\s+)?\w+day|[a-z]+\s+\d)/i.test(segment)) {
+      taskDate = isoDay(addDays(new Date(date + 'T12:00:00Z'), -1));
+      reasons.push('Before excludes the named day. Due by the previous calendar day.');
+    }
+  }
   const title = cleanDumpTitle(segment, {
+    date,
     type: finalType,
     amount,
     courseCode,
@@ -970,8 +1047,9 @@ export function classifySegment(segment: string, now: Date = new Date(), correct
     amountApproximate: money?.approximate ?? false,
     category: finalCategory,
     courseCode,
-    date,
-    dateCertainty: certainty,
+    date: taskDate,
+    dateCertainty: taskCertainty,
+    dateRole: finalType === 'task' && !finalFrequency ? taskDateRole(segment, taskDate) : null,
     confidence,
     confidenceLabel: confidenceLabel(confidence),
     needsReview: confidence < 0.8 || question != null,

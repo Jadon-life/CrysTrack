@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server';
 import { dailyContext, dailyWindow, dailyFailure } from '@/lib/daily-records-server';
 import { dayKeySchema } from '@/lib/daily-records';
+import { z } from 'zod';
 import { NextResponse } from 'next/server';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -111,7 +112,7 @@ export async function GET(request: Request) {
     const weekdays = (task.task_schedules || []).map((schedule: any) => schedule.weekday);
     const todayOccurrence = taskOccurrences.find((occurrence: any) => occurrenceDateKey(occurrence.date) === todayKey);
     const daily = frozen.find(row => row.routine_key === task.id);
-    const scheduledToday = Boolean(daily) || Boolean(todayOccurrence); // One-off dated dump tasks surface via their occurrence.
+    const scheduledToday = !task.task_date && (Boolean(daily) || Boolean(todayOccurrence)); // One-off dates do not alter daily routine evidence.
     const snapshot = daily ? {title:daily.title,description:daily.description,preferred_time:daily.preferred_time,category:daily.category} : {};
     return {
       ...task, ...snapshot,
@@ -119,7 +120,11 @@ export async function GET(request: Request) {
       daily_day: context.day,
       scheduling_timezone: context.timezone,
       scheduled_today: scheduledToday,
-      today_status: scheduledToday ? (daily?.status || todayOccurrence?.status || 'pending') : 'not_scheduled',
+      can_complete_dated: Boolean(task.task_date && (task.task_tentative || task.task_date_role === 'deadline' || task.task_date <= context.day || task.task_completed_at)),
+      due_label: task.task_date ? (task.task_tentative ? 'Tentative ' + (task.task_date_role === 'deadline' ? 'deadline' : 'plan')
+        : task.task_date_role === 'scheduled' ? 'Scheduled' : task.task_date < context.day && !task.task_completed_at ? 'Overdue' : 'Due') + ' · ' + task.task_date
+        : task.task_schedules?.find((s:any)=>s.start_date && s.start_date===s.end_date)?.start_date?.slice(0,10),
+      today_status: task.task_date ? (task.task_completed_at ? 'completed' : 'pending') : scheduledToday ? (daily?.status || todayOccurrence?.status || 'pending') : 'not_scheduled',
       today_occurrence_id: daily?.compatibility_occurrence_id || todayOccurrence?.id || null,
       streak: calculateStreak(weekdays, taskOccurrences, todayKey),
     };
@@ -141,4 +146,17 @@ export async function POST(request: Request) {
   if (error) throw error;
   return NextResponse.json(data,{status:201});
   } catch (error) { return dailyFailure(error,'create-routine'); }
+}
+
+export async function PATCH(request: Request) {
+  const client = await createClient();
+  const { data: { user } } = await client.auth.getUser();
+  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const input = z.object({ id: z.string().uuid(), revision: z.number().int().nonnegative(), done: z.boolean() })
+    .strict().safeParse(await request.json().catch(() => null));
+  if (!input.success) return NextResponse.json({ error: 'Invalid task change' }, { status: 400 });
+  const { id, revision, done } = input.data;
+  const { error } = await client.rpc('set_dated_task', { p_id: id, p_revision: revision, p_done: done });
+  if (error) return NextResponse.json({ error: 'Task change not confirmed. Refresh and try again.' }, { status: 409 });
+  return NextResponse.json({ id, done });
 }

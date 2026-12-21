@@ -57,7 +57,7 @@ function bootstrap() {
   const names = ['0000_initial.sql', '0001_product_integrity.sql', '0002_adaptive_experience.sql',
     '0003_wealth_intelligence.sql', '0004_profile_avatar_storage.sql', '0005_intelligence_layer.sql', '0013_daily_records.sql', '0014_daily_http_conflicts.sql', '0015_sep28_crystal_shards.sql', '0016_assignment_lifecycle.sql', '0017_task_week_grid.sql', '0018_wealth_monthly_budgets.sql', '0019_wealth_recurring_bills.sql', '0020_wealth_csv_statements.sql', '0021_wealth_overview_read.sql', '0022_ai_privacy_consent.sql', '0023_offline_outcome_guard.sql', '0024_private_account_export.sql',
     '0026_dump_brain.sql', '0027_notes.sql', '0028_courses.sql', '0029_whatsapp_digests.sql',
-    '0030_dump_shadow.sql', '0031_class_attendance.sql', '0032_wealth_week_read.sql'];
+    '0030_dump_shadow.sql', '0031_class_attendance.sql', '0032_wealth_week_read.sql', '0034_task_deadlines.sql'];
   for (const name of names) {
     const sql = fs.readFileSync(path.join(folder, name), 'utf8');
     const hash = createHash('sha256').update(sql).digest('hex');
@@ -104,7 +104,7 @@ function main(args) {
   fs.chmodSync(STATE, 0o700);
   if (action === 'start') {
     const driver = docker(['info', '--format', '{{.Driver}}']).stdout.trim();
-    if (driver === 'vfs' && docker(['image', 'inspect', 'supabase/postgres:15.8.1.085'], undefined, true).status !== 0) {
+    if (driver === 'vfs' && docker(['image', 'inspect', 'supabase/postgres:17.12.0.009'], undefined, true).status !== 0) {
       throw new Error('Docker vfs needs the lower-disk image cache first: npm run local:prepare-vfs');
     }
     const found = docker(['network', 'inspect', NETWORK], undefined, true);
@@ -127,7 +127,7 @@ function main(args) {
     console.log('Stopped the dedicated local stack; local volumes retained.');
   } else if (action === 'reset') {
     assertTarget();
-    cli(['db', 'reset', '--local', '--no-seed']);
+    cli(['db', 'reset', '--no-seed']);
     bootstrap();
     saveLocalKeys();
     console.log('Reset and reseeded only the dedicated local Docker database.');

@@ -19,6 +19,10 @@ $ErrorActionPreference = 'Stop'
 if (-not (Get-Command 'supabase' -ErrorAction SilentlyContinue)) {
   throw 'Supabase CLI is not installed; use the official installation guide first.'
 }
+$cliVersion = (& supabase --version).Trim()
+if ($LASTEXITCODE -ne 0 -or $cliVersion -ne '3.7.0') {
+  throw "This backup script is pinned to Supabase CLI 3.7.0; found '$cliVersion'. Install the reviewed stable version first."
+}
 & supabase db dump --help *> $null
 if ($LASTEXITCODE -ne 0) { throw 'Supabase CLI does not expose db dump.' }
 if (-not (Get-Command 'docker' -ErrorAction SilentlyContinue)) {
@@ -74,11 +78,11 @@ try {
 
   # Supabase official CLI backup order. Note that Supabase Storage file
   # OBJECT BYTES and hosting config/secrets are NOT contained in SQL dumps.
-  & supabase db dump --db-url $databaseUrl -f $roles --role-only
+  & supabase db dump "--remote=$databaseUrl" -f $roles --role-only
   if ($LASTEXITCODE -ne 0) { throw 'Role backup failed. NO release permission granted.' }
-  & supabase db dump --db-url $databaseUrl -f $schema
+  & supabase db dump "--remote=$databaseUrl" -f $schema
   if ($LASTEXITCODE -ne 0) { throw 'Schema backup failed. NO release permission granted.' }
-  & supabase db dump --db-url $databaseUrl -f $data --use-copy --data-only -x 'storage.buckets_vectors' -x 'storage.vector_indexes'
+  & supabase db dump "--remote=$databaseUrl" -f $data --use-copy --data-only -x 'storage.buckets_vectors' -x 'storage.vector_indexes'
   if ($LASTEXITCODE -ne 0) { throw 'Data backup failed. NO release permission granted.' }
 
   $items = @()

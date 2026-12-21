@@ -17,7 +17,7 @@
  *   network path above keeps working regardless.
  * - Push handlers only display notifications; they never alter navigation caching.
  */
-const VERSION = 'v6';
+const VERSION = 'v5';
 const SHELL_CACHE = `crystrack-shell-${VERSION}`;
 const STATIC_CACHE = `crystrack-static-${VERSION}`;
 const KNOWN_CACHES = [SHELL_CACHE, STATIC_CACHE];
@@ -183,7 +183,7 @@ self.addEventListener('push', event => {
   event.waitUntil((async () => {
     if (!await pushDisplayAllowed(payload.ownerId)) return;
     await self.registration.showNotification(payload.title.slice(0, 120), {
-      body: payload.body.slice(0, 1600), icon: '/icons/arctic-icon-192-v3.png',
+      body: payload.body.slice(0, 1600), icon: '/icons/icon-192.png',
       tag: typeof payload.tag === 'string' ? payload.tag.slice(0, 200) : 'crystrack-reminder',
       renotify: false, silent: true, data: { url, ownerId: payload.ownerId },
     });

@@ -7,7 +7,7 @@ import platform
 import tarfile
 import urllib.request
 
-VERSION = "2.39.2"
+VERSION = "3.7.0"
 ROOT = Path(__file__).resolve().parents[1]
 DEST = ROOT / ".local-supabase" / "bin" / "supabase"
 
@@ -17,9 +17,9 @@ def install():
     arch = {"x86_64": "amd64", "aarch64": "arm64", "arm64": "arm64"}.get(platform.machine())
     if not system or not arch:
         raise SystemExit("This local Docker workflow requires Linux/macOS amd64/arm64.")
-    name = f"supabase_{system}_{arch}.tar.gz"
+    name = f"supabase_{VERSION}_{system}_{arch}.tar.gz"
     base = f"https://github.com/supabase/cli/releases/download/v{VERSION}/"
-    with urllib.request.urlopen(base + f"supabase_{VERSION}_checksums.txt", timeout=60) as response:
+    with urllib.request.urlopen(base + "checksums.txt", timeout=60) as response:
         manifest = response.read().decode()
     expected = next(line.split()[0] for line in manifest.splitlines() if line.split()[-1] == name)
     with urllib.request.urlopen(base + name, timeout=120) as response:

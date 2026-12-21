@@ -10,11 +10,13 @@ test('Owner backup helper is local, owner-confirmed, source-project bound and ca
   assert.match(s, /expectedPoolerUser = 'postgres\.' \+ \$ProjectRef/);
   assert.match(s, /pooler\\\.supabase\\\.com/);
   assert.match(s, /DestinationRoot/);
+  assert.match(s, /\$cliVersion -ne '3\.7\.0'/);
+  assert.doesNotMatch(s, /--db-url/);
   assert.match(s, /onedrive\|dropbox\|google\.drive\|repos\?/i);
   assert.match(s, /& docker info/);
-  assert.match(s, /db dump --db-url \$databaseUrl -f \$roles --role-only/);
-  assert.match(s, /db dump --db-url \$databaseUrl -f \$schema/);
-  assert.match(s, /db dump --db-url \$databaseUrl -f \$data --use-copy --data-only/);
+  assert.match(s, /db dump \"--remote=\$databaseUrl\" -f \$roles --role-only/);
+  assert.match(s, /db dump \"--remote=\$databaseUrl\" -f \$schema/);
+  assert.match(s, /db dump \"--remote=\$databaseUrl\" -f \$data --use-copy --data-only/);
   assert.match(s, /Get-FileHash.*-Algorithm SHA256/);
   assert.match(s, /restoreVerified = \$false/);
   assert.match(s, /storageObjectBytesBackedUp = \$false/);
