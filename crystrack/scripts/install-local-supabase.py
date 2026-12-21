@@ -7,7 +7,7 @@ import platform
 import tarfile
 import urllib.request
 
-VERSION = "2.39.2"
+VERSION = "3.7.0"
 ROOT = Path(__file__).resolve().parents[1]
 DEST = ROOT / ".local-supabase" / "bin" / "supabase"
 

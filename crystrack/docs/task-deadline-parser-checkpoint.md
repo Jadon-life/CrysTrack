@@ -39,3 +39,12 @@ or mutation. The preview writer inventory includes both POST and PATCH.
 ### Release compatibility correction
 
 Production revokes direct task_occurrences writes and enforces daily_occurrence_guard. New dated one-offs never write to that table or create synthetic daily evidence. Today, Tasks and Calendar use the existing authenticated set_dated_task RPC and the owner-local day eligibility check. Firm scheduled tasks are eligible on or after the named day; deadlines can be completed early. No permissions are widened. A cleared review date is sent as null. A signed-in CI rehearsal is still mandatory before release; do not interpret a mock-only pass as hosted verification.
+
+
+### Current stable test-toolchain alignment (2026-12-21)
+
+- Supabase CLI pinned to stable 3.7.0 (v4 remains pre-release); CLI v3 requires [local_smtp] instead of [inbucket].
+- Local Supabase PostgreSQL major set to 17 to match production PostgreSQL 17.6; CLI 3.7.0 currently ships Postgres 17.12.0.009. We deliberately do not move production to PostgreSQL 19 as part of this feature.
+- Node.js CI/runtime set to 26.x (Active LTS; Vercel supports it).
+- GitHub Actions checkout/setup-node/upload-artifact upgraded to verified immutable release SHAs.
+- Next.js, TypeScript and Playwright application dependency upgrades remain a separate compatibility PR; do not mix them into this database feature.

@@ -104,7 +104,7 @@ function main(args) {
   fs.chmodSync(STATE, 0o700);
   if (action === 'start') {
     const driver = docker(['info', '--format', '{{.Driver}}']).stdout.trim();
-    if (driver === 'vfs' && docker(['image', 'inspect', 'supabase/postgres:15.8.1.085'], undefined, true).status !== 0) {
+    if (driver === 'vfs' && docker(['image', 'inspect', 'supabase/postgres:17.12.0.009'], undefined, true).status !== 0) {
       throw new Error('Docker vfs needs the lower-disk image cache first: npm run local:prepare-vfs');
     }
     const found = docker(['network', 'inspect', NETWORK], undefined, true);
@@ -127,7 +127,7 @@ function main(args) {
     console.log('Stopped the dedicated local stack; local volumes retained.');
   } else if (action === 'reset') {
     assertTarget();
-    cli(['db', 'reset', '--local', '--no-seed']);
+    cli(['db', 'reset', '--no-seed']);
     bootstrap();
     saveLocalKeys();
     console.log('Reset and reseeded only the dedicated local Docker database.');
