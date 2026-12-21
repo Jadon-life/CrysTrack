@@ -39,7 +39,7 @@ export async function POST(request: Request) {
   }
 
   const message = update?.message;
-  if (!message?.chat?.id) return NextResponse.json({ ok: true });
+  if (!message?.chat?.id || message.chat.type !== 'private') return NextResponse.json({ ok: true });
   const text = String(message?.text || '');
 
   // WhatsApp export import: a .zip/.txt document from a linked chat is

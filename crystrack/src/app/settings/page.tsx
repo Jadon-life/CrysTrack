@@ -15,7 +15,8 @@ import { ImmersiveIntroToggle } from '@/components/settings/immersive-intro-togg
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/layout/auth-provider';
 import { useTheme } from '@/components/layout/theme-provider';
-import { enablePushNotifications, getPushSetupStatus, type PushSetupStatus } from '@/lib/push';
+import { disablePushNotifications, enablePushNotifications, getPushSetupStatus, type PushSetupStatus } from '@/lib/push';
+import { DEFAULT_NOTIFICATION_POLICY } from '@/lib/notification-policy';
 import { cn } from '@/lib/utils';
 import { useWealthCurrency } from '@/lib/wealth-currency';
 import { isRestrictedPreview } from '@/lib/preview/mode';
@@ -28,10 +29,11 @@ import {
 } from '@/lib/profile-avatar';
 
 const initialPrefs = {
-  dnd_enabled: false,
+  dnd_enabled: true,
   dnd_start_time: '22:00',
   dnd_end_time: '07:00',
-  default_reminder_channels: ['push'] as string[],
+  default_reminder_channels: [] as string[],
+  notification_policy: { ...DEFAULT_NOTIFICATION_POLICY },
   untimed_task_reminder_time: '10:00',
   incomplete_task_reminder_time: '19:00',
 };
@@ -46,6 +48,8 @@ export default function SettingsPage() {
   const [profile, setProfile] = useState<any>(null);
   const [status, setStatus] = useState('');
   const [pushSetup, setPushSetup] = useState<PushSetupStatus>('permission-required');
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushError, setPushError] = useState('');
   const [avatarUploading, setAvatarUploading] = useState(false);
   const { currency: displayCurrency, setCurrency: setDisplayCurrency } = useWealthCurrency();
 
@@ -78,11 +82,20 @@ export default function SettingsPage() {
         dndStart: prefs.dnd_start_time,
         dndEnd: prefs.dnd_end_time,
         defaultReminderChannels: prefs.default_reminder_channels,
+        notificationPolicy: prefs.notification_policy,
         untimedTaskReminderTime: prefs.untimed_task_reminder_time,
         incompleteTaskReminderTime: prefs.incomplete_task_reminder_time,
       }),
     });
-    setStatus(response.ok ? 'Saved' : 'Could not save settings');
+    const data = await response.json().catch(() => null);
+    if (response.ok) {
+      setPrefs({ ...initialPrefs, ...data });
+      if (!prefs.default_reminder_channels.includes('push') || !prefs.notification_policy.enabled) {
+        await disablePushNotifications();
+        setPushSetup('subscription-missing');
+      }
+    }
+    setStatus(response.ok ? 'Reminder settings saved' : data?.error || 'Could not save settings');
     window.setTimeout(() => setStatus(''), 2200);
   };
 
@@ -275,7 +288,10 @@ export default function SettingsPage() {
   };
 
   const enablePush = async () => {
+    setPushBusy(true);
     const result = await enablePushNotifications();
+    setPushBusy(false);
+    setPushError(result.error || '');
     setPushSetup(result.status);
     setStatus(result.ok ? 'Web Push enabled' : result.error || 'Unable to enable Web Push');
     window.setTimeout(() => setStatus(''), 3000);
@@ -290,8 +306,8 @@ export default function SettingsPage() {
     subscribed: 'Active on this browser.',
   };
 
-  const defaultChannel = 'push';
-  const setDefaultChannel = (_value: string) => setPrefs((current: any) => ({ ...current, default_reminder_channels: ['push'] }));
+  const defaultChannel = !prefs.notification_policy.enabled || !prefs.default_reminder_channels.length ? 'off' : prefs.default_reminder_channels.length === 2 ? 'both' : prefs.default_reminder_channels[0];
+  const setDefaultChannel = (value: string) => setPrefs(current => ({ ...current, default_reminder_channels: value === 'off' ? [] : value === 'both' ? ['push', 'telegram'] : [value], notification_policy: { ...current.notification_policy, enabled: value !== 'off' } }));
 
   return (
     <div className="arctic-secondary arctic-settings space-y-6">
@@ -346,7 +362,7 @@ export default function SettingsPage() {
           </button>
         </div>
         )}
-        {!isRestrictedPreview()&&<div className="setting-line"><div><h3>Class reminders</h3><p className="sub">A quiet nudge before class.</p></div><button type="button" className="arctic-quiet-button" onClick={()=>setActive('reminders')}>Manage</button></div>}
+        <div className="setting-line"><div><h3>Quiet reminders</h3><p className="sub">{defaultChannel === 'off' ? 'Off until you choose a channel.' : `Using ${defaultChannel === 'both' ? 'Push and Telegram' : defaultChannel === 'push' ? 'Push' : 'Telegram'}.`}</p></div><button type="button" className="arctic-btn" onClick={() => setActive('reminders')}>Manage</button></div>
         <div className="flex items-center justify-between gap-3 border-t py-3" style={{borderColor:'var(--line)'}}>
           <div><p className="text-[15px] font-medium">Deadline alerts</p><p className="sub">Before an assignment is due.</p></div>
           <button type="button" className="arctic-btn" onClick={() => setActive('reminders')}>Manage</button>
@@ -479,10 +495,31 @@ export default function SettingsPage() {
           )}
 
           {active === 'reminders' && <div className="space-y-4">
-            <GlassCard padding="lg"><h2 className="text-lg font-semibold text-white">Notification channels</h2><p className="text-xs text-[var(--theme-text-muted)] mt-1 mb-5">Reminders use Web Push and Telegram.</p><div className="grid sm:grid-cols-2 gap-3"><div className="rounded-xl border border-white/10 bg-black/10 p-4"><div className="flex items-center gap-2"><Zap className="w-4 h-4 text-[var(--theme-primary)]" /><p className="text-sm font-semibold text-white">Web Push</p></div><p className="text-xs text-[var(--theme-text-muted)] mt-2">{pushCopy[pushSetup]}</p>{pushSetup !== 'subscribed' && <button onClick={() => void enablePush()} className="text-xs font-semibold text-[var(--theme-primary)] mt-3">{pushSetup === 'permission-required' ? 'Enable reminders' : 'Retry setup'}</button>}</div><TelegramConnectPanel /></div></GlassCard>
-            <GlassCard padding="lg"><h2 className="text-lg font-semibold text-white mb-5">Reminder defaults</h2><div className="space-y-5"><div><label className="block text-xs text-[var(--theme-text-muted)] mb-1.5">Default channel</label><select aria-label="Default reminder channel" value={defaultChannel} onChange={(e) => setDefaultChannel(e.target.value)} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2.5 text-sm text-white"><option value="push" className="bg-[#0B2A3D]">Web Push</option></select></div><div className="grid sm:grid-cols-2 gap-4"><div><label className="block text-xs text-[var(--theme-text-muted)] mb-1.5">Untimed task reminder</label><input aria-label="Untimed task reminder time" type="time" value={prefs.untimed_task_reminder_time} onChange={(e) => setPrefs((current: any) => ({ ...current, untimed_task_reminder_time: e.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2.5 text-sm text-white" /></div><div><label className="block text-xs text-[var(--theme-text-muted)] mb-1.5">Incomplete task reminder</label><input aria-label="Incomplete task reminder time" type="time" value={prefs.incomplete_task_reminder_time} onChange={(e) => setPrefs((current: any) => ({ ...current, incomplete_task_reminder_time: e.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2.5 text-sm text-white" /></div></div><div className="border-t border-white/10 pt-4"><div className="flex items-center justify-between"><div><p className="text-sm font-medium text-white">Do Not Disturb</p><p className="text-xs text-[var(--theme-text-muted)]">Urgent assignments may bypass DND; ordinary alerts wait.</p></div><button type="button" onClick={() => setPrefs((current: any) => ({ ...current, dnd_enabled: !current.dnd_enabled }))} className={cn('w-11 h-6 rounded-full relative transition-colors', prefs.dnd_enabled ? 'bg-[var(--theme-primary)]' : 'bg-white/10')}><span className={cn('absolute top-1 w-4 h-4 rounded-full bg-white transition-all', prefs.dnd_enabled ? 'left-6' : 'left-1')} /></button></div>{prefs.dnd_enabled && <div className="grid grid-cols-2 gap-3 mt-3"><input aria-label="Do not disturb start" type="time" value={prefs.dnd_start_time} onChange={(e) => setPrefs((current: any) => ({ ...current, dnd_start_time: e.target.value }))} className="bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white" /><input aria-label="Do not disturb end" type="time" value={prefs.dnd_end_time} onChange={(e) => setPrefs((current: any) => ({ ...current, dnd_end_time: e.target.value }))} className="bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white" /></div>}</div><Button variant="primary" onClick={() => void savePrefs()}>Save reminder settings</Button></div></GlassCard>
+            <GlassCard padding="lg">
+              <h2 className="text-lg font-semibold text-white">Quiet reminders</h2>
+              <p className="sub mt-2">Due reminders in the same check arrive together. No repeated task follow-ups or routine money-entry alerts. Save your choice and set up every selected channel before delivery starts.</p>
+              <label className="block mt-5 text-sm">Send reminders through
+                <select aria-label="Reminder channel" value={defaultChannel} onChange={event => setDefaultChannel(event.target.value)} className="mt-2 w-full rounded-lg border border-white/15 bg-[#0B2A3D] px-3 py-2.5 text-sm">
+                  <option value="off">Off</option><option value="push">Push</option><option value="telegram">Telegram</option><option value="both">Push and Telegram</option>
+                </select>
+              </label>
+              {defaultChannel !== 'off' && <>
+                <fieldset className="mt-4 grid grid-cols-2 gap-3 text-sm"><legend className="mb-2 text-xs text-[var(--theme-text-muted)]">Remind me about</legend>
+                  {([['classes', 'Classes'], ['assignments', 'Assignments'], ['tasks', 'Timed tasks'], ['bills', 'Opted-in bills'], ['goals', 'Goal deadlines']] as const).map(([key, label]) => <label key={key} className="flex min-h-10 items-center gap-2"><input type="checkbox" checked={prefs.notification_policy[key]} onChange={event => setPrefs(current => ({ ...current, notification_policy: { ...current.notification_policy, [key]: event.target.checked } }))} />{label}</label>)}
+                </fieldset>
+                <p className="sub mt-2">Classes: up to 30 minutes before. Assignments: one advance reminder. Tasks need a time and “Remind me”. Bills need their own reminder switched on. If completion status cannot be checked safely, the reminder is skipped.</p>
+              </>}
+              <div className="mt-4 border-t border-white/10 pt-4">
+                <label className="flex min-h-11 items-center justify-between gap-3 text-sm"><span>Quiet hours</span><input type="checkbox" aria-label="Quiet hours" checked={prefs.dnd_enabled} onChange={event => setPrefs(current => ({ ...current, dnd_enabled: event.target.checked }))} /></label>
+                {prefs.dnd_enabled && <div className="grid grid-cols-2 gap-3"><label className="text-xs">From<input aria-label="Quiet hours start" type="time" value={prefs.dnd_start_time} onChange={event => setPrefs(current => ({ ...current, dnd_start_time: event.target.value }))} className="mt-1 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm" /></label><label className="text-xs">Until<input aria-label="Quiet hours end" type="time" value={prefs.dnd_end_time} onChange={event => setPrefs(current => ({ ...current, dnd_end_time: event.target.value }))} className="mt-1 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm" /></label></div>}
+                <p className="sub mt-2">Uses {profile?.scheduling_timezone || profile?.timezone || 'your saved timezone'}. Urgent items stay quiet too. A reminder whose delivery window passes during quiet hours is skipped.</p>
+              </div>
+              <Button variant="primary" className="mt-4" onClick={() => void savePrefs()}>Save reminder settings</Button>
+              {status && <p role="status" className="sub mt-2">{status}</p>}
+            </GlassCard>
+            {(defaultChannel === 'push' || defaultChannel === 'both') && <GlassCard padding="lg"><h3 className="text-sm font-semibold">Push on this browser</h3><p className="sub mt-2">{pushCopy[pushSetup]}</p>{pushSetup !== 'subscribed' && <button type="button" disabled={pushBusy} onClick={() => void enablePush()} className="arctic-btn mt-3">{pushBusy ? 'Setting up…' : 'Enable Push'}</button>}{pushError && <p role="status" className="sub mt-2">{pushError}</p>}<p className="sub mt-2">Browser permission is requested only when you tap Enable Push.</p></GlassCard>}
+            <TelegramConnectPanel compact />
           </div>}
-
           {active === 'privacy' && <GlassCard padding="lg"><h2 className="text-lg font-semibold text-white mb-4">Privacy & data</h2><div className="space-y-3"><AiPrivacyControls/><OfflineWorkspaceControls/><AccountExport/></div></GlassCard>}
       </Dialog.Content></Dialog.Portal></Dialog.Root>
     </div>

@@ -3,28 +3,29 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
 // Offline-first shell worker: network-first navigations (cached shell only
-// when fetch actually fails), never intercepts /api/, no push handler.
+// when fetch actually fails), never intercepts /api/; push never changes that fetch path.
 // Detailed worker behaviour is exercised in offline-first.test.mjs.
 test('shell worker cannot wall a navigation while online', () => {
   const sw = fs.readFileSync('public/sw.js', 'utf8');
   assert.match(sw, /NETWORK-FIRST/);
   assert.match(sw, /url\.pathname\.startsWith\('\/api\/'\)\) return/);
   assert.match(sw, /request\.method !== 'GET'\) return/);
-  assert.doesNotMatch(sw, /addEventListener\('push'/);
+  assert.match(sw, /addEventListener\('push'/);
+  assert.match(sw, /renotify: false/);
   assert.doesNotMatch(sw, /registration\.unregister/);
   assert.doesNotMatch(sw, /client\.navigate/);
 });
 
-test('app registers the shell worker from the sync engine; push stays paused', () => {
+test('app and explicit push setup share the shell worker without unregistering it', () => {
   const engine = fs.readFileSync('src/lib/offline-first.ts', 'utf8');
   assert.match(engine, /serviceWorker\.register\('\/sw\.js'/);
   assert.match(engine, /updateViaCache: 'none'/);
   const layout = fs.readFileSync('src/components/layout/app-layout.tsx', 'utf8');
   assert.doesNotMatch(layout, /registration\.unregister|caches\.delete/);
   const push = fs.readFileSync('src/lib/push.ts', 'utf8');
-  assert.doesNotMatch(push, /serviceWorker\.register/);
+  assert.match(push, /serviceWorker\.register\('\/sw\.js'/);
   assert.doesNotMatch(push, /registration\.unregister/);
-  assert.match(push, /temporarily paused/);
+  assert.match(push, /Notification\.requestPermission/);
   assert.doesNotMatch(push, /await navigator.serviceWorker.ready/);
 });
 

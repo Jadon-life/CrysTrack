@@ -1,5 +1,6 @@
 import { createClient } from '@/lib/supabase/server';
 import { NextResponse } from 'next/server';
+import { isSupportedPushEndpoint, validPushKeys } from '@/lib/push-subscription';
 
 export async function GET(request: Request) {
   const supabase = await createClient();
@@ -17,7 +18,7 @@ export async function GET(request: Request) {
     .maybeSingle();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ active: Boolean(data?.is_active), lastSeenAt: data?.last_seen_at || null });
+  return NextResponse.json({ active: Boolean(data?.is_active), lastSeenAt: data?.last_seen_at || null, ownerId: user.id });
 }
 
 export async function POST(request: Request) {
@@ -25,10 +26,11 @@ export async function POST(request: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const body = await request.json();
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body !== 'object') return NextResponse.json({ error: 'Invalid request' }, { status: 400 });
   const endpoint = String(body.endpoint || '');
   const keys = body.keys || {};
-  if (!endpoint || !keys.p256dh || !keys.auth) return NextResponse.json({ error: 'Invalid push subscription' }, { status: 400 });
+  if (!isSupportedPushEndpoint(endpoint) || !validPushKeys(keys)) return NextResponse.json({ error: 'Invalid push subscription' }, { status: 400 });
 
   const { data, error } = await supabase
     .from('push_subscriptions')
@@ -45,14 +47,15 @@ export async function POST(request: Request) {
     .single();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json(data);
+  return NextResponse.json({ ok: true, active: Boolean(data?.is_active), ownerId: user.id });
 }
 
 export async function DELETE(request: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  const body = await request.json();
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body !== 'object') return NextResponse.json({ error: 'Invalid request' }, { status: 400 });
   const endpoint = String(body.endpoint || '');
   if (!endpoint) return NextResponse.json({ error: 'Endpoint is required' }, { status: 400 });
 

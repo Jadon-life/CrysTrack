@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/client';
 import { isRestrictedPreview, previewMode } from '@/lib/preview/mode';
 import { User } from '@supabase/supabase-js';
 import { pendingCount, setOfflineOwner } from '@/lib/offline-first';
+import { disablePushNotifications } from '@/lib/push';
 
 interface AuthContextType {
   user: User | null;
@@ -98,7 +99,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!supabase) return;
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       const nextOwner=session?.user.id??null;
-      if(_event==='SIGNED_OUT'||(lastOwner.current&&lastOwner.current!==nextOwner)){purgeAttendanceKeys(nextOwner);window.dispatchEvent(new Event('crystrack-auth-owner-changed'));}
+      if(_event==='SIGNED_OUT'||(lastOwner.current&&lastOwner.current!==nextOwner)){void disablePushNotifications(lastOwner.current);purgeAttendanceKeys(nextOwner);window.dispatchEvent(new Event('crystrack-auth-owner-changed'));}
       lastOwner.current=nextOwner;
       setUser(session?.user ?? null);
     });
@@ -124,6 +125,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       `${pending} change${pending === 1 ? '' : 's'} saved on this device ha${pending === 1 ? 's' : 've'} not synced yet. Signing out removes them. Sign out anyway?`,
     )) return;
     purgeAttendanceKeys(null);
+    await disablePushNotifications(user?.id);
     await supabase.auth.signOut();
   };
 

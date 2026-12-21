@@ -225,33 +225,58 @@ test('telegram alert: urgent only, group+quote+trust, false alarm excluded', () 
   assert.equal(formatUrgentTelegramText([]), null);
 });
 
-test('telegram send: linked chat gets one message; failures return 0, never throw', async () => {
+const telegramPreferences = (over = {}) => ({
+  default_reminder_channels: ['telegram'], dnd_enabled: false,
+  dnd_start_time: '22:00', dnd_end_time: '07:00',
+  reminder_defaults: { notifications: { enabled: true } }, ...over,
+});
+function telegramAdmin(prefs = telegramPreferences(), connection = { chat_id: 123 }, error = null) {
+  return { from(table) {
+    const query = { select() { return query; }, eq(column, value) { if (column === 'user_id') assert.equal(value, 'user-a'); return query; },
+      async maybeSingle() { return { data: table === 'user_preferences' ? prefs : table === 'profiles' ? { scheduling_timezone: 'Africa/Lagos', timezone: 'UTC' } : connection, error }; } };
+    return query;
+  } };
+}
+
+test('telegram send: opted-in linked chat gets one silent message; failures return 0, never throw', async () => {
   process.env.TELEGRAM_BOT_TOKEN = 'test-token';
-  const admin = {
-    from: () => ({
-      select: () => ({
-        eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { chat_id: 123 } }) }) }),
-      }),
-    }),
-  };
-  let sentBody = null;
-  const okFetch = async (url, init) => { sentBody = JSON.parse(init.body); return { ok: true }; };
-  assert.equal(await sendUrgentTelegramAlert(admin, 'user-a', [urgentItem()], okFetch), 1);
-  assert.equal(sentBody.chat_id, 123);
-  assert.match(sentBody.text, /CPE 31/);
-  assert.equal(await sendUrgentTelegramAlert(admin, 'user-a', [], okFetch), 0, 'no urgent, no send');
-  const failFetch = async () => { throw new Error('network down'); };
-  assert.equal(await sendUrgentTelegramAlert(admin, 'user-a', [urgentItem()], failFetch), 0);
-  const noConn = {
-    from: () => ({
-      select: () => ({
-        eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null }) }) }),
-      }),
-    }),
-  };
-  assert.equal(await sendUrgentTelegramAlert(noConn, 'user-a', [urgentItem()], okFetch), 0);
-  delete process.env.TELEGRAM_BOT_TOKEN;
-  assert.equal(await sendUrgentTelegramAlert(admin, 'user-a', [urgentItem()], okFetch), 0, 'no bot token, no send');
+  try {
+    const admin = telegramAdmin();
+    let sentBody = null;
+    const okFetch = async (url, init) => { sentBody = JSON.parse(init.body); return { ok: true, json: async () => ({ ok: true }) }; };
+    assert.equal(await sendUrgentTelegramAlert(admin, 'user-a', [urgentItem()], okFetch), 1);
+    assert.equal(sentBody.chat_id, 123);
+    assert.match(sentBody.text, /CPE 31/);
+    assert.equal(sentBody.disable_notification, true);
+    assert.equal(sentBody.link_preview_options.is_disabled, true);
+    assert.equal(await sendUrgentTelegramAlert(admin, 'user-a', [], okFetch), 0, 'no urgent, no send');
+    const failFetch = async () => { throw new Error('network down'); };
+    assert.equal(await sendUrgentTelegramAlert(admin, 'user-a', [urgentItem()], failFetch), 0);
+    assert.equal(await sendUrgentTelegramAlert(telegramAdmin(telegramPreferences(), null), 'user-a', [urgentItem()], okFetch), 0);
+    assert.equal(await sendUrgentTelegramAlert(telegramAdmin(telegramPreferences(), { chat_id: -123 }), 'user-a', [urgentItem()], okFetch), 0, 'never send private alerts to a group');
+    delete process.env.TELEGRAM_BOT_TOKEN;
+    assert.equal(await sendUrgentTelegramAlert(admin, 'user-a', [urgentItem()], okFetch), 0, 'no bot token, no send');
+  } finally { delete process.env.TELEGRAM_BOT_TOKEN; }
+});
+
+test('automatic urgent digests honor Off, Push-only, missing consent and saved-zone quiet hours', async () => {
+  process.env.TELEGRAM_BOT_TOKEN = 'test-token';
+  try {
+    let blockedSends = 0;
+    const neverSend = async () => { blockedSends++; return { ok: true, json: async () => ({ ok: true }) }; };
+    for (const prefs of [telegramPreferences({ default_reminder_channels: [] }), telegramPreferences({ default_reminder_channels: ['push'] }), telegramPreferences({ reminder_defaults: { notifications: { enabled: false } } }), telegramPreferences({ reminder_defaults: {} }), null]) {
+      assert.equal(await sendUrgentTelegramAlert(telegramAdmin(prefs), 'user-a', [urgentItem()], neverSend), 0);
+    }
+    const quiet = telegramPreferences({ dnd_enabled: true });
+    assert.equal(await sendUrgentTelegramAlert(telegramAdmin(quiet), 'user-a', [urgentItem()], neverSend, new Date('2026-12-21T21:00:00Z')), 0, '22:00 Lagos starts quiet hours even for urgent items');
+    assert.equal(await sendUrgentTelegramAlert(telegramAdmin(quiet), 'user-a', [urgentItem()], neverSend, new Date('2026-12-22T05:59:00Z')), 0);
+    let sent = 0;
+    const okFetch = async () => { sent++; return { ok: true, json: async () => ({ ok: true }) }; };
+    assert.equal(await sendUrgentTelegramAlert(telegramAdmin(quiet), 'user-a', [urgentItem()], okFetch, new Date('2026-12-22T06:00:00Z')), 1);
+    assert.equal(sent, 1);
+    assert.equal(await sendUrgentTelegramAlert(telegramAdmin(quiet, { chat_id: 123 }, { code: 'unavailable' }), 'user-a', [urgentItem()], neverSend), 0, 'unreadable preferences fail closed');
+    assert.equal(blockedSends, 0, 'blocked alerts never reach the provider');
+  } finally { delete process.env.TELEGRAM_BOT_TOKEN; }
 });
 
 test('wiring: telegram alert only after successful ingest, duplicates return telegramSent 0', () => {

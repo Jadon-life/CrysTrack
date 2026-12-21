@@ -13,7 +13,7 @@ type TelegramStatus = {
   connection: { username?: string | null; first_name?: string | null } | null;
 };
 
-export function TelegramConnectPanel() {
+export function TelegramConnectPanel({ compact = false }: { compact?: boolean }) {
   const [status, setStatus] = useState<TelegramStatus | null>(null);
   const [link, setLink] = useState('');
   const [busy, setBusy] = useState(false);
@@ -30,6 +30,9 @@ export function TelegramConnectPanel() {
 
   useEffect(() => {
     queueMicrotask(() => void load());
+    const refresh = () => void load();
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
   }, [load]);
 
   const connect = async () => {
@@ -91,10 +94,10 @@ export function TelegramConnectPanel() {
         )}
       </div>
       <p className="mt-2 text-sm leading-relaxed text-[var(--theme-text-muted)]">
-        Connect Telegram, then send your WhatsApp export zip to the bot: WhatsApp group → ⋮ → More →
+        {compact ? 'Receive the reminders you choose here. Tap Connect, then Start in Telegram. Connecting alone does not enable reminders.' : <>Connect Telegram, then send your WhatsApp export zip to the bot: WhatsApp group → ⋮ → More →
         Export chat → <span className="text-white/90">Without media</span> → share the .zip to the bot.
         CrysTrack sorts it and the bot replies with urgent items, announcements, topics and materials.
-        The digest also lands in History.
+        The digest also lands in History.</>}
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <button

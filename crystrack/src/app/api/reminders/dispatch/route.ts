@@ -1,42 +1,33 @@
-import { assertRealServicesAllowed } from '@/lib/preview/mode';
+import { timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import webPush from 'web-push';
 import { createAdminClient } from '@/lib/supabase/admin';
-import {
-  clockMinutes,
-  dateKeyForInstant,
-  dueAssignmentOffset,
-  isWithinDnd,
-  localClock,
-  minuteMatches,
-  normaliseChannels,
-} from '@/lib/reminders';
+import { assertRealServicesAllowed } from '@/lib/preview/mode';
+import { clockMinutes, localClock, dueAssignmentOffset } from '@/lib/reminders';
+import { groupReminderPayloads, notificationChannels, notificationPolicy, quietAssignmentOffset, remindersAllowed, type NotificationChannel, type ReminderPayload } from '@/lib/notification-policy';
+import { isSupportedPushEndpoint } from '@/lib/push-subscription';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+// Reuse existing assignment/bill claims and delivery-key reservations.
+const MAX_DELIVERY_ATTEMPTS = 3;
 
-interface DeliveryPayload {
-  title: string;
-  body: string;
-  url: string;
-  tag: string;
-}
+type Admin = ReturnType<typeof createAdminClient>;
+type Candidate = { entityType: 'task' | 'assignment' | 'class' | 'bill' | 'goal'; id: string; version?: number; offset?: number };
+type Claim = { id: string; userId: string; deliveryKey: string; priorSent: NotificationChannel[]; channelsToAttempt: NotificationChannel[]; payload: ReminderPayload; entityType: Candidate['entityType']; entityId: string };
 
 function authorised(request: Request) {
   const expected = process.env.CRON_SECRET;
+  const value = request.headers.get('x-cron-secret') || request.headers.get('authorization')?.replace(/^Bearer\s+/i, '') || '';
   if (!expected) return false;
-  const header = request.headers.get('x-cron-secret') || request.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
-  return header === expected;
+  const suppliedBytes = Buffer.from(value), expectedBytes = Buffer.from(expected);
+  return suppliedBytes.length === expectedBytes.length && timingSafeEqual(suppliedBytes, expectedBytes);
 }
 
-function defaultTaskConfig() {
-  return { enabled: true, channels: ['push'], beforeMinutes: 15, atPreferredTime: true, followUpMinutes: [120], endOfDayReminder: true };
-}
 
-const MAX_DELIVERY_ATTEMPTS = 3;
 const PROCESSING_STALE_MS = 5 * 60 * 1000;
 const RETRY_DELAY_MS = 45 * 1000;
-
+type DeliveryPayload = ReminderPayload;
 async function reserveDelivery(
   admin: ReturnType<typeof createAdminClient>,
   input: { userId: string; entityType: string; entityId: string; deliveryKey: string; scheduledFor: string; channels: string[]; payload: DeliveryPayload; assignmentVersion?: number; assignmentOffset?: number; billRevision?: number },
@@ -66,6 +57,7 @@ async function reserveDelivery(
     .from('reminder_deliveries')
     .select('id, status, attempt_count, sent_channels, updated_at')
     .eq('delivery_key', input.deliveryKey)
+    .eq('user_id', input.userId)
     .maybeSingle();
 
   if (existingError) throw existingError;
@@ -104,7 +96,7 @@ async function reserveDelivery(
       last_error: null,
       attempt_count: attempts + 1,
     })
-    .eq('id', existing.id);
+    .eq('id', existing.id).eq('user_id', input.userId);
 
   if (existing.updated_at) claim = claim.eq('updated_at', existing.updated_at);
 
@@ -115,359 +107,270 @@ async function reserveDelivery(
   return { duplicate: false, id: claimed.id as string, priorSent, channelsToAttempt };
 }
 
-async function deliver(
-  admin: ReturnType<typeof createAdminClient>,
-  input: { userId: string; entityType: string; entityId: string; deliveryKey: string; scheduledFor: string; channels: string[]; payload: DeliveryPayload; assignmentVersion?: number; assignmentOffset?: number; billRevision?: number },
-) {
-  // Assignment claims re-read and lock the live schedule in one database transaction.
-  let reservation;
-  if (input.entityType === 'assignment') {
-    const { data: claim, error } = await admin.rpc('assignment_claim_reminder', { p_id: input.entityId, p_version: input.assignmentVersion, p_offset: input.assignmentOffset });
-    if (error) { console.error('Assignment reminder claim failed', { code: error.code }); return { duplicate: false, sent: [] as string[], failed: input.channels }; }
-    if (!claim) return { duplicate: true, sent: [] as string[], failed: [] as string[] };
-    input = { ...input, userId: claim.userId, payload: claim.payload, deliveryKey: claim.deliveryKey };
-    reservation = { duplicate: false, id: claim.id as string, priorSent: claim.priorSent as string[], channelsToAttempt: claim.channelsToAttempt as string[] };
-  } else if (input.entityType === 'bill') {
-    const { data: claim, error } = await admin.rpc('bill_claim_reminder', {
-      p_id: input.entityId, p_revision: input.billRevision,
-    });
-    if (error) {
-      console.error('Bill reminder claim not confirmed', { code: error.code });
-      return { duplicate: false, sent: [] as string[], failed: input.channels };
-    }
-    if (!claim) return { duplicate: true, sent: [] as string[], failed: [] as string[] };
-    input = { ...input, userId: claim.userId, payload: claim.payload, deliveryKey: claim.deliveryKey,
-      channels: claim.channelsToAttempt };
-    reservation = { duplicate: false, id: claim.id as string, priorSent: claim.priorSent as string[],
-      channelsToAttempt: claim.channelsToAttempt as string[] };
-  } else reservation = await reserveDelivery(admin, input);
-  if (reservation.duplicate || !reservation.id) {
-    return { duplicate: true, sent: reservation.priorSent, failed: [] as string[] };
-  }
-
-  const sent: string[] = [...reservation.priorSent];
-  const failed: string[] = [];
-  const errors: string[] = [];
-  const channelsToAttempt = reservation.channelsToAttempt;
-
-  if (channelsToAttempt.includes('push')) {
-    const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
-    const privateKey = process.env.VAPID_PRIVATE_KEY;
-    const subject = process.env.VAPID_SUBJECT;
-    if (!publicKey || !privateKey || !subject) {
-      failed.push('push');
-      errors.push('Push keys or VAPID subject are not configured');
-    } else {
-      webPush.setVapidDetails(subject, publicKey, privateKey);
-      const { data: subscriptions } = await admin
-        .from('push_subscriptions')
-        .select('id, endpoint, keys_p256dh, keys_auth')
-        .eq('user_id', input.userId)
-        .eq('is_active', true);
-
-      if (!subscriptions?.length) {
-        failed.push('push');
-        errors.push('No active push subscription');
-      } else {
-        let anyPush = false;
-        for (const subscription of subscriptions) {
-          try {
-            assertRealServicesAllowed();
-            await webPush.sendNotification({
-              endpoint: subscription.endpoint,
-              keys: { p256dh: subscription.keys_p256dh, auth: subscription.keys_auth },
-            }, JSON.stringify(input.payload));
-            anyPush = true;
-          } catch (error: any) {
-            if (error?.statusCode === 404 || error?.statusCode === 410) {
-              await admin.from('push_subscriptions').update({ is_active: false }).eq('id', subscription.id);
-            }
-            errors.push(`Push: ${error?.message || 'delivery failed'}`);
-          }
-        }
-        (anyPush ? sent : failed).push('push');
-      }
+async function candidatesFor(admin: Admin, userId: string, preferences: any, timezone: string, now: Date): Promise<Candidate[]> {
+  const policy = notificationPolicy(preferences?.reminder_defaults?.notifications);
+  const clock = localClock(now, timezone);
+  const candidates: Candidate[] = [];
+  const requireRows = (response: { data: any; error: any }) => { if (response.error) throw response.error; return response.data || []; };
+  if (policy.tasks) {
+    const tasks = requireRows(await admin.from('recurring_tasks').select('id, preferred_time, reminder_config, task_schedules(weekday)').eq('user_id', userId).eq('active', true).is('archived_at', null));
+    for (const task of tasks) {
+      const config = task.reminder_config;
+      const preferred = clockMinutes(task.preferred_time?.slice(0, 5));
+      const advance = Math.min(180, Math.max(0, Number(config?.beforeMinutes ?? 15) || 0));
+      if (config?.enabled !== true || preferred == null || clock.minuteOfDay < preferred - advance || clock.minuteOfDay > preferred
+        || !(task.task_schedules || []).some((item: any) => item.weekday === clock.weekday)) continue;
+      candidates.push({ entityType: 'task', id: task.id });
     }
   }
+  if (policy.assignments) {
+    const assignments = requireRows(await admin.from('assignments').select('id, deadline, reminder_config, reminder_version').eq('user_id', userId).neq('status', 'completed'));
+    for (const assignment of assignments) {
+      const offset = quietAssignmentOffset(assignment.reminder_config?.offsetMinutes);
+      const diff = (new Date(assignment.deadline).getTime() - now.getTime()) / 60_000;
+      if (assignment.reminder_config?.enabled === false || offset === null || !Number.isFinite(diff)) continue;
+      if ((offset > 0 && dueAssignmentOffset(diff, offset)) || (offset === 0 && diff <= 0 && diff > -5)) candidates.push({ entityType: 'assignment', id: assignment.id, version: assignment.reminder_version, offset });
+    }
+  }
+  if (policy.classes) {
+    const classes = requireRows(await admin.from('timetable_entries').select('id, start_time').eq('user_id', userId).eq('weekday', clock.weekday));
+    for (const lesson of classes) {
+      const start = clockMinutes(lesson.start_time?.slice(0, 5));
+      if (start != null && start > clock.minuteOfDay && start - clock.minuteOfDay <= 30) candidates.push({ entityType: 'class', id: lesson.id });
+    }
+  }
+  if (policy.bills) {
+    const bills = requireRows(await admin.rpc('bill_reminder_candidates', { p_user: userId }));
+    for (const bill of bills) candidates.push({ entityType: 'bill', id: bill.id, version: bill.revision });
+  }
+  if (policy.goals) {
+    const goals = requireRows(await admin.from('goals').select('id, deadline, deadline_reminder_config').eq('user_id', userId).eq('status', 'active'));
+    for (const goal of goals) {
+      const offset = quietAssignmentOffset(goal.deadline_reminder_config?.offsetMinutes);
+      const diff = goal.deadline ? (new Date(goal.deadline).getTime() - now.getTime()) / 60_000 : NaN;
+      if (goal.deadline_reminder_config?.enabled === true && offset != null && diff > 0 && diff <= offset) candidates.push({ entityType: 'goal', id: goal.id });
+    }
+  }
+  return candidates;
+}
 
-  if (channelsToAttempt.includes('telegram')) {
-    const token = process.env.TELEGRAM_BOT_TOKEN;
-    const { data: connection } = await admin
-      .from('telegram_connections')
-      .select('chat_id')
-      .eq('user_id', input.userId)
-      .eq('is_active', true)
-      .maybeSingle();
 
-    if (!token || !connection?.chat_id) {
-      failed.push('telegram');
-      errors.push(!token ? 'Telegram bot is not configured' : 'Telegram is not connected');
+const categoryFor = { task: 'tasks', assignment: 'assignments', class: 'classes', bill: 'bills', goal: 'goals' } as const;
+
+async function alreadyReminded(admin: Admin, userId: string, candidate: Candidate, prefixes: string[], exact: string) {
+  const { data, error } = await admin.from('reminder_deliveries').select('delivery_key, sent_channels')
+    .eq('user_id', userId).eq('entity_type', candidate.entityType).eq('entity_id', candidate.id);
+  if (error) throw error;
+  return (data || []).some(row => row.delivery_key !== exact
+    && prefixes.some(prefix => row.delivery_key.startsWith(prefix))
+    && Array.isArray(row.sent_channels) && row.sent_channels.length > 0);
+}
+
+// Preserve existing assignment/bill source-row locks and delivery identities.
+// For other categories, never claim if an owner/completion read fails.
+async function legacyClaim(admin: Admin, userId: string, candidate: Candidate, channels: NotificationChannel[], timezone: string, now: Date): Promise<Claim | null> {
+  const clock = localClock(now, timezone);
+  if (candidate.entityType === 'assignment' || candidate.entityType === 'bill') {
+    if (candidate.entityType === 'assignment') {
+      const prefix = 'assignment:' + candidate.id + ':v' + candidate.version + ':offset:';
+      const prefixes = candidate.version === 1 ? [prefix, 'assignment:' + candidate.id + ':offset:'] : [prefix];
+      if (await alreadyReminded(admin, userId, candidate, prefixes, prefix + candidate.offset)) return null;
+    }
+    const result = candidate.entityType === 'assignment'
+      ? await admin.rpc('assignment_claim_reminder', { p_id: candidate.id, p_version: candidate.version, p_offset: candidate.offset })
+      : await admin.rpc('bill_claim_reminder', { p_id: candidate.id, p_revision: candidate.version });
+    if (result.error) throw result.error;
+    const data = result.data;
+    if (!data || data.userId !== userId || !data.id || !data.payload) return null;
+    const priorSent = notificationChannels(data.priorSent);
+    // A legacy assignment may still contain the old per-item channel.
+    // Delivery must follow the owner's currently saved channel choice.
+    return { ...data, entityType: candidate.entityType, entityId: candidate.id, priorSent, channelsToAttempt: channels.filter(channel => !priorSent.includes(channel)) };
+  }
+
+  let deliveryKey: string, payload: ReminderPayload;
+  if (candidate.entityType === 'task') {
+    const { data: task, error } = await admin.from('recurring_tasks').select('id,title,preferred_time,reminder_config,task_schedules(weekday)')
+      .eq('id', candidate.id).eq('user_id', userId).eq('active', true).is('archived_at', null).maybeSingle();
+    if (error || !task || task.reminder_config?.enabled !== true
+      || !(task.task_schedules || []).some((item: any) => item.weekday === clock.weekday)) return null;
+    const preferred = clockMinutes(task.preferred_time?.slice(0,5));
+    const advance = Math.min(180, Math.max(0, Number(task.reminder_config?.beforeMinutes ?? 15) || 0));
+    if (preferred == null || clock.minuteOfDay < preferred - advance || clock.minuteOfDay > preferred) return null;
+    const daily = await admin.from('daily_routine_records').select('status').eq('user_id', userId)
+      .eq('routine_key', candidate.id).eq('day_key', clock.dateKey).maybeSingle();
+    if (daily.error) return null; // Fail closed when managed permissions forbid completion reads.
+    const start = clock.dateKey + 'T00:00:00.000Z', end = new Date(start);
+    end.setUTCDate(end.getUTCDate() + 1);
+    if (daily.data && daily.data.status !== 'pending') return null;
+    if (!daily.data) {
+      const occurrence = await admin.from('task_occurrences').select('status').eq('task_id', candidate.id)
+        .gte('date', start).lt('date', end.toISOString()).maybeSingle();
+      if (occurrence.error || (occurrence.data && occurrence.data.status !== 'pending')) return null;
+    }
+    const prefix = 'task:' + candidate.id + ':' + clock.dateKey + ':';
+    deliveryKey = prefix + 'quiet';
+    if (await alreadyReminded(admin, userId, candidate, [prefix], deliveryKey)) return null;
+    payload = { title: task.title, body: 'Your planned time is ' + task.preferred_time.slice(0,5) + '.', url: '/tasks', tag: deliveryKey };
+  } else if (candidate.entityType === 'class') {
+    const { data: lesson, error } = await admin.from('timetable_entries').select('id,course_id,weekday,start_time,venue')
+      .eq('id', candidate.id).eq('user_id', userId).maybeSingle();
+    if (error || !lesson || lesson.weekday !== clock.weekday) return null;
+    const start = clockMinutes(lesson.start_time?.slice(0,5));
+    if (start == null || start <= clock.minuteOfDay || start - clock.minuteOfDay > 30) return null;
+    const attendance = await admin.from('class_attendance').select('attended').eq('user_id', userId)
+      .eq('timetable_id', candidate.id).eq('day', clock.dateKey).maybeSingle();
+    if (attendance.error || attendance.data?.attended) return null;
+    const course = await admin.from('courses').select('code').eq('id', lesson.course_id).eq('user_id', userId).maybeSingle();
+    if (course.error || !course.data) return null;
+    deliveryKey = 'class:' + candidate.id + ':' + clock.dateKey + ':' + lesson.start_time;
+    payload = { title: course.data.code, body: 'Starts at ' + lesson.start_time.slice(0,5) + (lesson.venue ? ' · ' + lesson.venue : '') + '.', url: '/calendar', tag: deliveryKey };
+  } else {
+    const { data: goal, error } = await admin.from('goals').select('id,title,deadline,deadline_reminder_config')
+      .eq('id', candidate.id).eq('user_id', userId).eq('status','active').maybeSingle();
+    if (error || !goal || goal.deadline_reminder_config?.enabled !== true || !goal.deadline) return null;
+    const offset = quietAssignmentOffset(goal.deadline_reminder_config.offsetMinutes);
+    const diff = (new Date(goal.deadline).getTime() - now.getTime()) / 60000;
+    if (offset == null || diff <= 0 || diff > offset) return null;
+    deliveryKey = 'goal:' + candidate.id + ':deadline:' + offset;
+    if (await alreadyReminded(admin, userId, candidate, ['goal:' + candidate.id + ':deadline:'], deliveryKey)) return null;
+    payload = { title: goal.title, body: 'Your goal deadline is coming up.', url: '/goals', tag: deliveryKey };
+  }
+  const reservation = await reserveDelivery(admin, { userId, entityType: candidate.entityType,
+    entityId: candidate.id, deliveryKey, scheduledFor: now.toISOString(), channels, payload });
+  if (reservation.duplicate || !reservation.id) return null;
+  return { id: reservation.id, userId, entityType: candidate.entityType, entityId: candidate.id, deliveryKey, payload,
+    priorSent: notificationChannels(reservation.priorSent), channelsToAttempt: notificationChannels(reservation.channelsToAttempt) };
+}
+
+async function finishClaim(admin: Admin, claim: Claim, sent: NotificationChannel[], failed: NotificationChannel[]) {
+  const errorText = failed.length ? 'Selected destination did not acknowledge delivery.' : null;
+  if (claim.entityType === 'assignment' || claim.entityType === 'bill') {
+    const { error } = await admin.rpc(claim.entityType === 'assignment' ? 'assignment_finish_delivery' : 'bill_finish_delivery',
+      { p_delivery: claim.id, p_sent: sent, p_failed: failed, p_error: errorText });
+    if (error) throw error;
+    return;
+  }
+  const { error } = await admin.from('reminder_deliveries').update({ sent_channels: sent, failed_channels: failed,
+    status: !failed.length ? 'sent' : sent.length ? 'partial' : 'failed', last_error: errorText }).eq('id', claim.id).eq('user_id', claim.userId);
+  if (error) throw error;
+  const newlySent = sent.filter(channel => !claim.priorSent.includes(channel));
+  if (newlySent.length) {
+    const { error: eventError } = await admin.from('activity_events').insert({ user_id: claim.userId, type: 'reminder_sent',
+      entity_type: claim.entityType, entity_id: claim.entityId, metadata_json: { title: claim.payload.title, delivery_key: claim.deliveryKey, channels: newlySent } });
+    if (eventError) console.error('Reminder history could not be confirmed', { code: eventError.code });
+  }
+}
+
+// Do not burn a source's bounded delivery attempts while setup is incomplete.
+async function destinationsReady(admin: Admin, userId: string, channels: NotificationChannel[]) {
+  for (const channel of channels) {
+    if (channel === 'push') {
+      if (!process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || !process.env.VAPID_PRIVATE_KEY || !process.env.VAPID_SUBJECT) return false;
+      const { data, error } = await admin.from('push_subscriptions').select('endpoint').eq('user_id', userId).eq('is_active', true).limit(20);
+      if (error || !data?.some(subscription => isSupportedPushEndpoint(subscription.endpoint))) return false;
     } else {
+      if (!process.env.TELEGRAM_BOT_TOKEN) return false;
+      const { data, error } = await admin.from('telegram_connections').select('chat_id').eq('user_id', userId).eq('is_active', true).maybeSingle();
+      if (error || !/^[1-9]\d*$/.test(String(data?.chat_id || ''))) return false;
+    }
+  }
+  return channels.length > 0;
+}
+
+async function sendBatch(admin: Admin, userId: string, channel: NotificationChannel, payload: ReminderPayload): Promise<boolean> {
+  if (channel === 'push') {
+    const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY, privateKey = process.env.VAPID_PRIVATE_KEY, subject = process.env.VAPID_SUBJECT;
+    if (!publicKey || !privateKey || !subject) return false;
+    webPush.setVapidDetails(subject, publicKey, privateKey);
+    const { data: subscriptions, error } = await admin.from('push_subscriptions').select('id, endpoint, keys_p256dh, keys_auth').eq('user_id', userId).eq('is_active', true).limit(20);
+    if (error || !subscriptions?.length) return false;
+    const outcomes = await Promise.all(subscriptions.map(async subscription => {
+      if (!isSupportedPushEndpoint(subscription.endpoint)) return false;
       try {
         assertRealServicesAllowed();
-        const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            chat_id: connection.chat_id,
-            text: `⏰ ${input.payload.title}\n${input.payload.body}`,
-          }),
-        });
-        if (!response.ok) throw new Error(`Telegram returned ${response.status}`);
-        sent.push('telegram');
-      } catch (error: any) {
-        failed.push('telegram');
-        errors.push(`Telegram: ${error?.message || 'delivery failed'}`);
+        await webPush.sendNotification({ endpoint: subscription.endpoint, keys: { p256dh: subscription.keys_p256dh, auth: subscription.keys_auth } }, JSON.stringify({ ...payload, ownerId: userId }), { TTL: 300, urgency: 'normal', timeout: 5000 });
+        return true;
+      } catch (reason: any) {
+        if (reason?.statusCode === 404 || reason?.statusCode === 410) await admin.from('push_subscriptions').update({ is_active: false }).eq('id', subscription.id).eq('user_id', userId);
+        return false;
       }
-    }
+    }));
+    // One acknowledged browser is enough; retrying successful devices is noisy.
+    return outcomes.some(Boolean);
   }
-
-  const uniqueSent = Array.from(new Set(sent));
-  const uniqueFailed = Array.from(new Set(failed));
-  const requestedSatisfied = input.channels.every((channel) => uniqueSent.includes(channel));
-  const status = requestedSatisfied ? 'sent' : uniqueSent.length ? 'partial' : 'failed';
-
-  if (input.entityType === 'assignment') {
-    const { error } = await admin.rpc('assignment_finish_delivery', { p_delivery: reservation.id, p_sent: uniqueSent, p_failed: uniqueFailed, p_error: errors.join('; ') || null });
-    if (error) console.error('Assignment reminder result was not confirmed', { code: error.code });
-    return { duplicate: false, sent: uniqueSent, failed: uniqueFailed };
-  }
-
-  if (input.entityType === 'bill') {
-    const { error } = await admin.rpc('bill_finish_delivery', {
-      p_delivery: reservation.id, p_sent: uniqueSent, p_failed: uniqueFailed,
-      p_error: errors.join('; ') || null,
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  if (!token) return false;
+  const { data: connection, error } = await admin.from('telegram_connections').select('chat_id').eq('user_id', userId).eq('is_active', true).maybeSingle();
+  if (error || !connection?.chat_id || !/^[1-9]\d*$/.test(String(connection.chat_id))) return false;
+  try {
+    assertRealServicesAllowed();
+    const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(8000),
+      body: JSON.stringify({ chat_id: connection.chat_id, text: `${payload.title}\n${payload.body}`, disable_notification: true, link_preview_options: { is_disabled: true } }),
     });
-    if (error) console.error('Bill reminder result not confirmed', { code: error.code });
-    return { duplicate: false, sent: uniqueSent, failed: uniqueFailed };
-  }
-
-  await admin.from('reminder_deliveries').update({
-    sent_channels: uniqueSent,
-    failed_channels: uniqueFailed,
-    status,
-    last_error: errors.join('; ') || null,
-  }).eq('id', reservation.id);
-
-  const newlySent = uniqueSent.filter((channel) => !reservation.priorSent.includes(channel));
-  if (newlySent.length) {
-    await admin.from('activity_events').insert({
-      user_id: input.userId,
-      type: 'reminder_sent',
-      entity_type: input.entityType,
-      entity_id: input.entityId,
-      metadata_json: { title: input.payload.title, delivery_key: input.deliveryKey, channels: newlySent },
-    });
-  }
-
-  return { duplicate: false, sent: uniqueSent, failed: uniqueFailed };
+    const result = await response.json().catch(() => null);
+    return response.ok && result?.ok === true;
+  } catch { return false; }
 }
 
-async function occurrenceStatus(admin: ReturnType<typeof createAdminClient>, taskId: string, dateKey: string) {
-  const start = `${dateKey}T00:00:00.000Z`;
-  const next = new Date(start);
-  next.setUTCDate(next.getUTCDate() + 1);
-  const { data } = await admin
-    .from('task_occurrences')
-    .select('id, status')
-    .eq('task_id', taskId)
-    .gte('date', start)
-    .lt('date', next.toISOString())
-    .maybeSingle();
-  return data || null;
-}
-
-async function closeMissedTasks(admin: ReturnType<typeof createAdminClient>, userId: string) {
-  const {error} = await admin.rpc('recover_daily_records',{p_user_id:userId,p_limit:31});
-  if (error) console.error('Daily closure recovery failed', {code:error.code});
-}
 
 export async function POST(request: Request) {
   if (!authorised(request)) return NextResponse.json({ error: 'Unauthorized scheduler' }, { status: 401 });
-
-  const admin = createAdminClient();
-  const now = new Date();
-  const { data: profiles, error: profileError } = await admin
-    .from('profiles')
-    .select('user_id, timezone, scheduling_timezone, current_timezone, current_city');
-  if (profileError) return NextResponse.json({ error: profileError.message }, { status: 500 });
-
-  const summary = { users: 0, attempted: 0, sent: 0, failed: 0 };
-
+  assertRealServicesAllowed();
+  const admin = createAdminClient(), now = new Date();
+  const { data: profiles, error } = await admin.from('profiles').select('user_id, timezone, scheduling_timezone');
+  if (error) return NextResponse.json({ error: 'Could not read reminder owners' }, { status: 503 });
+  const summary = { users: 0, attempted: 0, sent: 0, failed: 0, batches: 0 };
   for (const profile of profiles || []) {
-    summary.users += 1;
-    const userId = profile.user_id;
-    const timezone = profile.current_timezone || profile.timezone || 'UTC';
-    const clock = localClock(now, timezone);
-    const { data: preferences } = await admin.from('user_preferences').select('*').eq('user_id', userId).maybeSingle();
-    const inDnd = isWithinDnd(clock.minuteOfDay, Boolean(preferences?.dnd_enabled), preferences?.dnd_start_time, preferences?.dnd_end_time);
-    const defaultChannels = normaliseChannels(preferences?.default_reminder_channels, ['push']);
-
-    await closeMissedTasks(admin, userId);
-
-    const { data: tasks } = await admin
-      .from('recurring_tasks')
-      .select('id, title, preferred_time, reminder_config, task_schedules(weekday)')
-      .eq('user_id', userId)
-      .eq('active', true)
-      .is('archived_at', null);
-
-    for (const task of tasks || []) {
-      if (!(task.task_schedules || []).some((item: any) => item.weekday === clock.weekday)) continue;
-      const occurrence = await occurrenceStatus(admin, task.id, clock.dateKey);
-      if (occurrence && ['completed', 'skipped', 'missed'].includes(occurrence.status)) continue;
-
-      const config = { ...defaultTaskConfig(), ...(task.reminder_config || {}) };
-      if (config.enabled === false || inDnd) continue;
-      const channels = normaliseChannels(config.channels, defaultChannels);
-      const preferred = clockMinutes(task.preferred_time);
-      const slots: Array<{ key: string; minute: number; body: string }> = [];
-
-      if (preferred != null) {
-        if (Number(config.beforeMinutes) > 0) slots.push({ key: `before-${config.beforeMinutes}`, minute: Math.max(0, preferred - Number(config.beforeMinutes)), body: `${task.title} is coming up at ${task.preferred_time}.` });
-        if (config.atPreferredTime !== false) slots.push({ key: 'preferred', minute: preferred, body: `${task.title} — ready when you are.` });
-        for (const follow of Array.isArray(config.followUpMinutes) ? config.followUpMinutes : []) {
-          const minute = preferred + Number(follow);
-          if (minute < 24 * 60) slots.push({ key: `follow-${follow}`, minute, body: `${task.title} is still open for today.` });
-        }
-      } else {
-        const untimed = clockMinutes(preferences?.untimed_task_reminder_time) ?? 10 * 60;
-        slots.push({ key: 'untimed', minute: untimed, body: `${task.title} is on your list for today.` });
+    const userId = profile.user_id, timezone = profile.scheduling_timezone || profile.timezone || 'Africa/Lagos';
+    const claims: Claim[] = [];
+    const acknowledged = new Map<string, Set<NotificationChannel>>();
+    try {
+      const { data: preferences, error: preferenceError } = await admin.from('user_preferences').select('*').eq('user_id', userId).maybeSingle();
+      if (preferenceError) throw preferenceError;
+      if (!remindersAllowed(preferences, now, timezone)) continue;
+      const channels = notificationChannels(preferences.default_reminder_channels);
+      if (!await destinationsReady(admin, userId, channels)) continue;
+      summary.users++;
+      for (const candidate of await candidatesFor(admin, userId, preferences, timezone, now)) {
+        const claim = await legacyClaim(admin, userId, candidate, channels, timezone, now);
+        if (claim) { claims.push(claim); acknowledged.set(claim.id, new Set()); }
       }
-
-      if (config.endOfDayReminder !== false) {
-        const evening = clockMinutes(preferences?.incomplete_task_reminder_time) ?? 19 * 60;
-        slots.push({ key: 'end-of-day', minute: evening, body: `${task.title} is still incomplete today.` });
+      for (const channel of channels) {
+        // Recheck the latest saved consent, categories and quiet hours before sending.
+        const { data: latest, error: latestError } = await admin.from('user_preferences').select('*').eq('user_id', userId).maybeSingle();
+        if (latestError || !remindersAllowed(latest, new Date(), timezone)) break;
+        if (!notificationChannels(latest.default_reminder_channels).includes(channel)) continue;
+        const policy = notificationPolicy(latest.reminder_defaults?.notifications);
+        const eligible = claims.filter(claim => claim.channelsToAttempt.includes(channel) && policy[categoryFor[claim.entityType]]);
+        if (!eligible.length) continue;
+        const payload = groupReminderPayloads(eligible.map(claim => claim.payload), 'crystrack-' + userId + '-' + Math.floor(now.getTime() / 300000));
+        summary.batches++;
+        try {
+          if (await sendBatch(admin, userId, channel, payload)) for (const claim of eligible) acknowledged.get(claim.id)?.add(channel);
+        } catch { /* Existing per-source reservations bound retries. */ }
       }
-
-      for (const slot of slots) {
-        if (!minuteMatches(clock.minuteOfDay, slot.minute)) continue;
-        summary.attempted += 1;
-        const result = await deliver(admin, {
-          userId,
-          entityType: 'task',
-          entityId: task.id,
-          deliveryKey: `task:${task.id}:${clock.dateKey}:${slot.key}`,
-          scheduledFor: now.toISOString(),
-          channels,
-          payload: { title: task.title, body: slot.body, url: '/tasks', tag: `task-${task.id}-${clock.dateKey}` },
-        });
-        summary.sent += result.sent.length ? 1 : 0;
-        summary.failed += !result.sent.length && !result.duplicate ? 1 : 0;
-      }
-    }
-
-    const assignmentClock = localClock(now, profile.scheduling_timezone || profile.timezone || 'UTC');
-    const assignmentDnd = isWithinDnd(assignmentClock.minuteOfDay, Boolean(preferences?.dnd_enabled), preferences?.dnd_start_time, preferences?.dnd_end_time);
-    const { data: assignments } = await admin
-      .from('assignments')
-      .select('id, title, deadline, priority, reminder_config, reminder_version')
-      .eq('user_id', userId)
-      .neq('status', 'completed');
-
-    for (const assignment of assignments || []) {
-      const config = assignment.reminder_config || { enabled: true, channels: defaultChannels, offsetMinutes: [1440, 120, 0] };
-      if (config.enabled === false) continue;
-      const channels = normaliseChannels(config.channels, defaultChannels);
-      const deadline = new Date(assignment.deadline);
-      const diffMinutes = (deadline.getTime() - now.getTime()) / 60_000;
-      const urgent = assignment.priority === 'urgent';
-
-      for (const rawOffset of Array.isArray(config.offsetMinutes) ? config.offsetMinutes : [1440, 120, 0]) {
-        const offset = Number(rawOffset);
-        if (!Number.isFinite(offset) || !dueAssignmentOffset(diffMinutes, offset)) continue;
-        if (assignmentDnd && !urgent) continue;
-        const label = offset === 0 ? 'due now' : offset >= 1440 ? `${Math.round(offset / 1440)} day${offset >= 2880 ? 's' : ''} remaining` : `${Math.round(offset / 60)} hours remaining`;
-        summary.attempted += 1;
-        const result = await deliver(admin, {
-          userId,
-          entityType: 'assignment',
-          entityId: assignment.id,
-          deliveryKey: `assignment:${assignment.id}:v${assignment.reminder_version}:offset:${offset}`,
-          assignmentVersion: assignment.reminder_version, assignmentOffset: offset,
-          scheduledFor: now.toISOString(),
-          channels,
-          payload: { title: assignment.title, body: `Assignment ${label}.`, url: '/assignments', tag: `assignment-${assignment.id}-${offset}` },
-        });
-        summary.sent += result.sent.length ? 1 : 0;
-        summary.failed += !result.sent.length && !result.duplicate ? 1 : 0;
-      }
-    }
-
-    // Same dispatcher; opt-in, saved-zone DND and live payment checks are revalidated in SQL.
-    const { data: billSlots, error: billError } = await admin.rpc('bill_reminder_candidates', {
-      p_user: userId,
-    });
-    if (billError) console.error('Bill reminders unavailable', { code: billError.code });
-    for (const slot of billSlots || []) {
-      summary.attempted += 1;
-      const result = await deliver(admin, {
-        userId, entityType: 'bill', entityId: slot.id, billRevision: slot.revision,
-        deliveryKey: 'bill:' + slot.id, scheduledFor: now.toISOString(), channels: defaultChannels,
-        payload: { title: 'Planned bill', body: 'Payment is not confirmed.', url: '/finance', tag: 'bill:' + slot.id },
-      });
-      summary.sent += result.sent.length ? 1 : 0;
-      summary.failed += !result.sent.length && !result.duplicate ? 1 : 0;
-    }
-
-    const { data: goals } = await admin
-      .from('goals')
-      .select('id, title, deadline, checkin_config, deadline_reminder_config')
-      .eq('user_id', userId)
-      .eq('status', 'active');
-
-    for (const goal of goals || []) {
-      const checkinConfig = goal.checkin_config || {};
-      const frequency = checkinConfig.frequency || 'weekly';
-      const days = Array.isArray(checkinConfig.days) ? checkinConfig.days.map(Number) : [];
-      const checkinDue = frequency === 'daily' || ((frequency === 'weekly' || frequency === 'specific') && days.includes(clock.weekday));
-      const checkinMinute = clockMinutes(checkinConfig.time) ?? 20 * 60;
-
-      if (checkinDue && minuteMatches(clock.minuteOfDay, checkinMinute) && !inDnd) {
-        const start = new Date(now.getTime() - 36 * 60 * 60 * 1000).toISOString();
-        const { data: recentCheckins } = await admin.from('goal_checkins').select('created_at').eq('goal_id', goal.id).gte('created_at', start).order('created_at', { ascending: false }).limit(5);
-        const alreadyDone = (recentCheckins || []).some((item: any) => dateKeyForInstant(new Date(item.created_at), timezone) === clock.dateKey);
-        if (!alreadyDone) {
-          summary.attempted += 1;
-          const result = await deliver(admin, {
-            userId,
-            entityType: 'goal',
-            entityId: goal.id,
-            deliveryKey: `goal:${goal.id}:checkin:${clock.dateKey}`,
-            scheduledFor: now.toISOString(),
-            channels: normaliseChannels(checkinConfig.channels, defaultChannels),
-            payload: { title: `Goal check-in: ${goal.title}`, body: 'What did you move forward today?', url: '/goals', tag: `goal-${goal.id}-${clock.dateKey}` },
-          });
-          summary.sent += result.sent.length ? 1 : 0;
-          summary.failed += !result.sent.length && !result.duplicate ? 1 : 0;
-        }
-      }
-
-      if (goal.deadline) {
-        const deadlineConfig = goal.deadline_reminder_config || {};
-        if (deadlineConfig.enabled !== false) {
-          const diffMinutes = (new Date(goal.deadline).getTime() - now.getTime()) / 60_000;
-          for (const rawOffset of Array.isArray(deadlineConfig.offsetMinutes) ? deadlineConfig.offsetMinutes : [10080, 4320, 1440]) {
-            const offset = Number(rawOffset);
-            if (!Number.isFinite(offset) || !dueAssignmentOffset(diffMinutes, offset) || inDnd) continue;
-            const days = Math.max(1, Math.round(offset / 1440));
-            summary.attempted += 1;
-            const result = await deliver(admin, {
-              userId,
-              entityType: 'goal',
-              entityId: goal.id,
-              deliveryKey: `goal:${goal.id}:deadline:${offset}`,
-              scheduledFor: now.toISOString(),
-              channels: normaliseChannels(deadlineConfig.channels, defaultChannels),
-              payload: { title: goal.title, body: `${days} day${days === 1 ? '' : 's'} until your goal deadline.`, url: '/goals', tag: `goal-deadline-${goal.id}-${offset}` },
-            });
-            summary.sent += result.sent.length ? 1 : 0;
-            summary.failed += !result.sent.length && !result.duplicate ? 1 : 0;
-          }
+    } catch (reason: any) {
+      console.error('Reminder batch could not be confirmed', { code: reason?.code || 'dispatch_failed' });
+      summary.failed++;
+    } finally {
+      // Finish every obtained claim even when a later candidate or transport fails.
+      for (const claim of claims) {
+        const delivered = acknowledged.get(claim.id) || new Set<NotificationChannel>();
+        const sent = [...new Set([...claim.priorSent, ...delivered])];
+        const failed = claim.channelsToAttempt.filter(channel => !delivered.has(channel));
+        summary.attempted++;
+        try {
+          await finishClaim(admin, claim, sent, failed);
+          if (sent.length) summary.sent++; else summary.failed++;
+        } catch (reason: any) {
+          summary.failed++;
+          console.error('Reminder delivery result could not be confirmed', { code: reason?.code || 'finish_failed' });
         }
       }
     }
   }
-
   return NextResponse.json({ ok: true, ...summary, at: now.toISOString() });
 }
+export const GET = POST;
