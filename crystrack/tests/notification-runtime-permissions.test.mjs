@@ -10,5 +10,5 @@ test('notification runtime permissions are narrowly scoped and repair snapshots 
     assert.match(sql, new RegExp('REVOKE ALL PRIVILEGES ON TABLE public\.' + table + '[\\s\\S]*?FROM PUBLIC, anon, authenticated', 'i'));
     assert.match(sql, new RegExp('ALTER TABLE public\.' + table + ' ENABLE ROW LEVEL SECURITY', 'i'));
   }
-  assert.doesNotMatch(sql, /\\b(DROP|DELETE|TRUNCATE|UPDATE|INSERT)\\b/i);
+  assert.doesNotMatch(sql, /\b(DROP|DELETE|TRUNCATE|UPDATE|INSERT)\b/i);
 });
