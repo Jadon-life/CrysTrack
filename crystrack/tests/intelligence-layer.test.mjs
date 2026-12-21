@@ -221,6 +221,6 @@ test('CI uses supported Node and verified OpenRouter models', () => {
 
   assert.equal(
     pkg.engines?.node,
-    '>=22.0.0',
+    '26.x',
   );
 });
