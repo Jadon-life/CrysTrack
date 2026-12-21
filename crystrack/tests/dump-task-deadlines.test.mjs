@@ -166,3 +166,38 @@ for (const [model, weights] of models) {
     });
   }
 }
+
+// Full proposal contracts, including cases where no day can safely be selected.
+const relativeCases = [
+  ['I need to have a Maths textbook by 7th of next month', 'Have Maths Textbook', '2027-01-07', 'confirmed', 'deadline'],
+  ['Call dentist by the 7th of next month', 'Call Dentist', '2027-01-07', 'confirmed', 'deadline'],
+  ['Call dentist latest on the seventh of next month', 'Call Dentist', '2027-01-07', 'confirmed', 'deadline'],
+  ['Call dentist on the 25th of this month', 'Call Dentist', '2026-12-25', 'confirmed', 'scheduled'],
+  ['Call dentist around the 10th of next month', 'Call Dentist', '2027-01-10', 'tentative', 'scheduled'],
+  ['Call dentist next month on the 15th', 'Call Dentist', '2027-01-15', 'confirmed', 'scheduled'],
+  ['Call dentist on the 30th of next month', 'Call Dentist', null, 'tentative', null, '2028-01-31'],
+  ['Call dentist by 31st of this month', 'Call Dentist', null, 'tentative', null, '2027-04-05'],
+  ['Call dentist by 29th of next month', 'Call Dentist', '2028-02-29', 'confirmed', 'deadline', '2028-01-31'],
+  ['Call dentist by 29th of next month', 'Call Dentist', null, 'tentative', null, '2027-01-31'],
+  ['Call dentist by 7th of next month or 9th of next month', 'Call Dentist', null, 'tentative', null],
+  ['Call dentist tomorrow or on the 12th of next month', 'Call Dentist', null, 'tentative', null],
+  ['Call dentist', 'Call Dentist', null, 'unknown', null],
+  ['Call dentist next month', 'Call Dentist', null, 'tentative', null],
+  ['Call dentist on the 1st of next month', 'Call Dentist', '2027-01-01', 'confirmed', 'scheduled', '2026-12-31T22:59:59Z'],
+  ['Call dentist on the 1st of next month', 'Call Dentist', '2027-02-01', 'confirmed', 'scheduled', '2026-12-31T23:00:00Z'],
+  // Additional natural-language probes written after the initial fixtures.
+  ['Please remind me to call the printer no later than the twenty-third of next month', 'Call Printer', '2027-01-23', 'confirmed', 'deadline'],
+  ['I must upload my portfolio next month on the second', 'Upload Portfolio', '2027-01-02', 'confirmed', 'scheduled'],
+  ['I need to check my mailbox roughly the eleventh of this month', 'Check Mailbox', '2026-12-11', 'tentative', 'scheduled'],
+  ['I need to send my CV before the third of next month', 'Send CV', '2027-01-02', 'confirmed', 'deadline'],
+];
+for (const [model, weights] of models) {
+  for (const [text, title, date, dateCertainty, dateRole, at = '2026-12-21'] of relativeCases) {
+    test(model + ' relative calendar ' + at + ' ' + text, () => {
+      const items = sortDump(text, new Date(at), [], { timezone: 'Africa/Lagos', model: weights });
+      assert.deepEqual(items.map(({type, title, date, dateCertainty, dateRole}) =>
+        ({type, title, date, dateCertainty, dateRole})), [{type: 'task', title, date, dateCertainty, dateRole}]);
+      if (date === null && dateCertainty === 'tentative') assert.ok(items[0].question);
+    });
+  }
+}
