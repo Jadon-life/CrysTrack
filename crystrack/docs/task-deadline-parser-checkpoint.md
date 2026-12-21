@@ -28,3 +28,11 @@ For a signed-in rehearsal, use the guarded local setup in local-supabase-free.md
 start the normal local app with synthetic credentials, and run
 `node scripts/test-deadlines-local.mjs http://127.0.0.1:3013` with the actual
 loopback port. This creates synthetic accounts and uses no hosted services.
+
+### Preview write review
+
+PATCH /api/tasks changes the authenticated owner's dated task and its history
+through set_dated_task. It requires a revision and desired completion state.
+The function uses invoker privileges, RLS, auth.uid() and a locked task row.
+The generic preview fence rejects this non-GET request before authentication
+or mutation. The preview writer inventory includes both POST and PATCH.
