@@ -185,6 +185,11 @@ const relativeCases = [
   ['Call dentist next month', 'Call Dentist', null, 'tentative', null],
   ['Call dentist on the 1st of next month', 'Call Dentist', '2027-01-01', 'confirmed', 'scheduled', '2026-12-31T22:59:59Z'],
   ['Call dentist on the 1st of next month', 'Call Dentist', '2027-02-01', 'confirmed', 'scheduled', '2026-12-31T23:00:00Z'],
+  // An ordinal modifying a noun is not an alternative calendar day.
+  ['Read the 1st chapter by the 7th of next month', 'Read 1st Chapter', '2027-01-07', 'confirmed', 'deadline'],
+  ['I need to have my 2nd textbook by 7th of next month', 'Have 2nd Textbook', '2027-01-07', 'confirmed', 'deadline'],
+  ['Read the 3rd chapter on the 25th of this month', 'Read 3rd Chapter', '2026-12-25', 'confirmed', 'scheduled'],
+  ['Call dentist on the 7th or the 9th of next month', 'Call Dentist', null, 'tentative', null],
   // Additional natural-language probes written after the initial fixtures.
   ['Please remind me to call the printer no later than the twenty-third of next month', 'Call Printer', '2027-01-23', 'confirmed', 'deadline'],
   ['I must upload my portfolio next month on the second', 'Upload Portfolio', '2027-01-02', 'confirmed', 'scheduled'],

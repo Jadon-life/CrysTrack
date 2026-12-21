@@ -357,10 +357,14 @@ export function extractDate(
   let named: ReturnType<typeof namedCalendarDate> = null;
   if (relative) {
     const rest = s.slice(0, relative.index) + ' ' + s.slice(relative.index + relative.text.length);
-    const competingDay = new RegExp('\\b' + ordinal + '\\s+(?:or|to)\\s*$|^\\s*(?:or|to)\\s+' + ordinal + '\\b', 'i');
-    if (namedCalendarDate(rest) || competingDay.test(s.slice(0, relative.index)) ||
+    // A standalone ordinal can compete with the date. An ordinal followed
+    // by a noun ("1st chapter") belongs to the task description.
+    const dayEnd = '\\b(?=\\s*(?:$|[,.;!?]|(?:or|and|to|instead|rather|at|by|on|before|after)\\b))';
+    const standaloneDay = new RegExp('\\b\\d{1,2}(?:st|nd|rd|th)' + dayEnd);
+    const competingDay = new RegExp('\\b' + ordinal + '\\s+(?:or|to)\\s*$|^\\s*(?:or|to)\\s+' + relativeDay + dayEnd);
+    if (namedCalendarDate(rest) || standaloneDay.test(rest) || competingDay.test(s.slice(0, relative.index)) ||
         competingDay.test(s.slice(relative.index + relative.text.length)) ||
-        /\b(?:this month|next month|today|tomorrow|yesterday|tonight|last night|this night|this week|next week|in \d+ days?|\d{4}-\d\d-\d\d|\d{1,2}(?:st|nd|rd|th|[/-]\d{1,2}))\b/.test(rest))
+        /\b(?:this month|next month|today|tomorrow|yesterday|tonight|last night|this night|this week|next week|in \d+ days?|\d{4}-\d\d-\d\d|\d{1,2}[/-]\d{1,2})\b/.test(rest))
       return { date: null, certainty: 'tentative', reason: 'conflicting calendar dates — check me' };
     const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + relative.offset, 1));
     named = { ...relative, month: month.getUTCMonth(), year: month.getUTCFullYear() };
