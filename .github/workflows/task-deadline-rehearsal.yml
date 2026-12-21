@@ -1,0 +1,49 @@
+name: Task deadline signed-in rehearsal
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'crystrack/src/db/migrations/0034_task_deadlines.sql'
+      - 'crystrack/scripts/test-deadlines-local.mjs'
+      - '.github/workflows/task-deadline-rehearsal.yml'
+permissions:
+  contents: read
+jobs:
+  signed-in:
+    if: github.event.pull_request.head.ref == 'experiment/dump-task-deadlines'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: crystrack
+    env:
+      SUPABASE_ACCESS_TOKEN: ''
+      DATABASE_URL: ''
+      NEXT_PUBLIC_SUPABASE_URL: ''
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ''
+      SUPABASE_SERVICE_ROLE_KEY: ''
+      SUPABASE_SECRET_KEY: ''
+      OPENROUTER_API_KEY: ''
+      CRON_SECRET: ''
+      TELEGRAM_BOT_TOKEN: ''
+      TELEGRAM_WEBHOOK_SECRET: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: crystrack/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Install existing pinned local Supabase CLI
+        run: npm run local:install
+      - name: Start isolated synthetic Supabase
+        run: npm run local:start
+      - name: Signed-in deadline and scheduled-task lifecycle
+        run: node scripts/run-deadline-rehearsal.mjs
+      - name: Stop isolated stack
+        if: always()
+        run: npm run local:stop || true
