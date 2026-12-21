@@ -43,6 +43,7 @@ type Item = {
     confidenceLabel?: string; amountApproximate?: boolean; category?: string | null;
     frequency?: string | null; counterparty?: string | null; debtKind?: string | null;
     direction?: string | null; wealthCategory?: string | null; venue?: string | null; durationHours?: number | null;
+    dateRole?: "deadline" | "scheduled" | null;
     question?: string | null;
   } | null;
   final_type?: string | null;
@@ -187,7 +188,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
   const [message, setMessage] = useState<string | null>(null);
   const [watchlist, setWatchlist] = useState<Item[]>([]);
   const [counterparties, setCounterparties] = useState<Record<string, string>>({});
-  const [fieldEdits, setFieldEdits] = useState<Record<string, { title?: string; amount?: string; eventDate?: string }>>({});
+  const [fieldEdits, setFieldEdits] = useState<Record<string, { title?: string; amount?: string; eventDate?: string; timing?: string }>>({});
   const [history, setHistory] = useState<Array<{ id: string; raw_text: string; created_at: string; items: Item[] }> | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -318,7 +319,11 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
           ? { title: fe.title.trim() } : {}),
         ...(fe.amount !== undefined && amountEdit !== (item.amount == null ? null : Number(item.amount))
           ? { amount: amountEdit } : {}),
-        ...(fe.eventDate !== undefined
+        ...((correctedType ?? item.proposed_type) === 'task' && fe.timing ? {
+          dateRole: fe.timing.includes('deadline') ? 'deadline' : 'scheduled',
+          eventDate: fe.eventDate ?? item.event_date,
+          dateCertainty: (fe.eventDate ?? item.event_date) ? (fe.timing.startsWith('tentative') ? 'tentative' : 'confirmed') : 'unknown',
+        } : fe.eventDate !== undefined
           ? { eventDate: fe.eventDate || null, dateCertainty: fe.eventDate ? 'confirmed' : 'unknown' } : {}),
       });
       removedIds.current.add(item.id);
@@ -506,7 +511,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                   </p>
                   <ul className="mt-1 space-y-0.5">
                     {dump.items.map((item) => {
-                      const meta = typeMeta(item, item.final_type ?? item.proposed_type);
+                const meta = typeMeta(item, item.final_type ?? item.proposed_type);
                       const fate =
                         item.status === 'confirmed'
                           ? `filed → ${meta.destination}`
@@ -566,6 +571,8 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
               {reviewItems.map((item, itemIndex) => {
                 const notSure = isNotSure(item);
                 const effectiveType = edits[item.id] ?? item.proposed_type;
+                const timing = fieldEdits[item.id]?.timing ?? ((item.date_certainty === 'tentative' && item.event_date ? 'tentative-' : '') + (item.extracted?.dateRole ?? 'scheduled'));
+                const datedTask = effectiveType === 'task' && !item.extracted?.frequency;
                 const meta = typeMeta(item, effectiveType);
                 const TypeIcon = meta.icon;
                 return (
@@ -590,7 +597,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                       </p>
                       <p className="mt-0.5 text-xs text-[var(--theme-text-muted)]">
                         {`→ ${meta.destination}`}
-                        {item.amount != null
+                        {effectiveType !== 'task' && item.amount != null
                           ? ` · ${item.extracted?.amountApproximate ? 'about ' : ''}${CURRENCY_SYMBOL[item.currency ?? 'NGN'] ?? '₦'}${Number(item.amount).toLocaleString('en-NG')}`
                           : ''}
                         {item.course_code ? ` · ${item.course_code}` : ''}
@@ -600,7 +607,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                         {item.extracted?.venue ? ` · ${item.extracted.venue}` : ''}
                         {item.extracted?.durationHours != null ? ` · ${item.extracted.durationHours}h` : ''}
                         {(fieldEdits[item.id]?.eventDate ?? item.event_date)
-                          ? ` · ${fieldEdits[item.id]?.eventDate ?? item.event_date}${fieldEdits[item.id]?.eventDate === undefined && item.date_certainty !== 'confirmed' ? ' (tentative)' : ''}`
+                          ? ` · ${fieldEdits[item.id]?.eventDate ?? item.event_date}${(datedTask ? timing.startsWith('tentative') : fieldEdits[item.id]?.eventDate === undefined && item.date_certainty !== 'confirmed') ? ' (tentative)' : ''}`
                           : ' · no date stated'}
                         {` · ${confidenceLabel(item)}`}
                       </p>
@@ -626,6 +633,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                           onChange={(e) => setFieldEdits((prev) => ({ ...prev, [item.id]: { ...prev[item.id], title: e.target.value } }))}
                           className="min-h-10 min-w-36 flex-1 rounded-lg border border-white/10 bg-black/30 px-2 text-xs text-white"
                         />
+                        {effectiveType !== 'task' && <>
                         <label className="sr-only" htmlFor={`dump-amount-${item.id}`}>Correct amount for {item.title}</label>
                         <input
                           id={`dump-amount-${item.id}`}
@@ -635,12 +643,19 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                           placeholder="Amount"
                           className="min-h-10 w-24 rounded-lg border border-white/10 bg-black/30 px-2 text-xs text-white placeholder:text-white/40"
                         />
+                        </>}
+                        {datedTask && <select aria-label={'Date meaning for ' + item.title} value={timing}
+                          className="min-h-10 rounded-lg bg-black/30 px-2 text-xs text-white"
+                          onChange={e => setFieldEdits(prev => ({...prev, [item.id]: {...prev[item.id], timing:e.target.value}}))}>
+                          <option value="deadline">Due by</option><option value="scheduled">Scheduled for</option>
+                          <option value="tentative-deadline">Tentative deadline</option><option value="tentative-scheduled">Tentative plan</option>
+                        </select>}
                         <label className="sr-only" htmlFor={`dump-date-${item.id}`}>Correct date for {item.title}</label>
                         <input
                           id={`dump-date-${item.id}`}
                           type="date"
                           value={fieldEdits[item.id]?.eventDate ?? item.event_date ?? ''}
-                          onChange={(e) => setFieldEdits((prev) => ({ ...prev, [item.id]: { ...prev[item.id], eventDate: e.target.value } }))}
+                          onChange={(e) => setFieldEdits((prev) => ({ ...prev, [item.id]: { ...prev[item.id], eventDate: e.target.value, ...(datedTask ? { timing } : {}) } }))}
                           className="min-h-10 rounded-lg border border-white/10 bg-black/30 px-2 text-xs text-white"
                         />
                       </div>

@@ -149,9 +149,10 @@ export default function CalendarPage() {
     const deadlineEvents=(assignmentMonth===monthKey?assignments:[]).filter(item=>eventDay(item.deadline)===key&&item.status!=='archived');
     const recorded=dayRead?.day===key?dayRead.items:key===todayKey?tasks:null;
     const taskEvents=(recorded??tasks).filter(task=>
+      (task.task_date===key&&!task.task_tentative)||
       (recorded&&task.scheduled_today&&(key===todayKey||!isRestrictedPreview()))||
       (key!==todayKey&&scheduledFor(task,key,weekday))
-    ).map(task=>({...task,calendarStatus:recorded&&task.scheduled_today&&(key===todayKey||!isRestrictedPreview())?task.today_status:'planned'}));
+    ).map(task=>({...task,calendarStatus:task.task_date?task.today_status:recorded&&task.scheduled_today&&(key===todayKey||!isRestrictedPreview())?task.today_status:'planned'}));
     return {classes:classEvents,assignments:deadlineEvents,tasks:taskEvents};
   };
   const selectedDate=new Date(`${selected}T12:00:00`);
@@ -160,12 +161,14 @@ export default function CalendarPage() {
   const monthLabel=cursor.toLocaleDateString('en-GB',{month:'long',year:'numeric'});
   const readOnly=isRestrictedPreview();
   const toggleTask=async(task:any)=>{
-    if(readOnly||selected!==todayKey||busy||!task.daily_revision||task.calendarStatus==='skipped'||task.calendarStatus==='missed')return;
+    if(!task.task_date && (readOnly||selected!==todayKey||!task.daily_revision))return;
+    if(readOnly||busy||task.calendarStatus==='skipped'||task.calendarStatus==='missed')return;
     setBusy(task.id);setError('');
     try{
-      await post(`/api/tasks/${task.id}/occurrences/${selected}/toggle`,{desiredStatus:task.calendarStatus==='completed'?'pending':'completed',expectedRevision:task.daily_revision,requestId:crypto.randomUUID()});
+      if(task.task_date) await patch('/api/tasks',{id:task.id,revision:task.task_revision,done:task.calendarStatus!=='completed'});
+      else await post(`/api/tasks/${task.id}/occurrences/${selected}/toggle`,{desiredStatus:task.calendarStatus==='completed'?'pending':'completed',expectedRevision:task.daily_revision,requestId:crypto.randomUUID()});
       const items=await fetcher(`/api/tasks?date=${selected}`);
-      if(Array.isArray(items)){setTasks(items);setDayRead({day:selected,items});}
+      if(Array.isArray(items)){if(selected===todayKey)setTasks(items);else setTasks(prev=>prev.map(t=>t.id===task.id?items.find((x:any)=>x.id===task.id)??t:t));setDayRead({day:selected,items});}
       window.dispatchEvent(new Event('crystrack-activity-updated'));
     }catch(e){setError(e instanceof Error?e.message:'Task update was not confirmed.');}finally{setBusy(null);}
   };
@@ -231,7 +234,7 @@ export default function CalendarPage() {
             return <article key={entry.id} className="agenda-class"><div className="agenda-time"><strong>{shortClock(entry.start_time)}</strong><span>{shortClock(entry.end_time)}</span></div><div className="agenda-copy"><h3>{course?.code??'Class'}</h3><p>{course?.title||'Class'}</p>{entry.venue&&<span className="meta"><MapPin size={12}/>{entry.venue}</span>}</div>{overlaps&&<span className="agenda-overlap">Overlap</span>}</article>;
           })}</section>}
           {q.assignments.length>0&&<section className="agenda-section"><h3 className="proto-eyebrow">Deadlines · {q.assignments.length}</h3>{q.assignments.map(item=><article key={item.id} className={`agenda-item${item.status==='completed'?' is-done':''}`}><button type="button" className={`agenda-check${item.status==='completed'?' is-done':''}`} disabled={readOnly||Boolean(busy)||!item.revision||item.status==='completed'} aria-label={item.status==='completed'?item.title+' submitted':'Submit '+item.title} aria-pressed={item.status==='completed'} onClick={()=>void submitAssignment(item)}>{item.status==='completed'?<Check size={14}/>:<ClipboardList size={15}/>}</button><div><strong>{item.title}</strong><span className="meta">{item.course_code||item.category||'General'} · {item.status==='completed'?'Submitted':'Due this day'}</span></div></article>)}</section>}
-          {q.tasks.length>0&&<section className="agenda-section"><h3 className="proto-eyebrow">Tasks · {q.tasks.length}</h3>{q.tasks.map(task=><article key={task.id} className={`agenda-item${task.calendarStatus==='completed'?' is-done':''}`}><button type="button" className={`agenda-check${task.calendarStatus==='completed'?' is-done':''}`} disabled={readOnly||Boolean(busy)||selected!==todayKey||!task.daily_revision||['skipped','missed'].includes(task.calendarStatus)} aria-label={(task.calendarStatus==='completed'?'Reopen ':'Complete ')+task.title} aria-pressed={task.calendarStatus==='completed'} onClick={()=>void toggleTask(task)}>{task.calendarStatus==='completed'&&<Check size={14}/>}</button><div><strong>{task.title}</strong><span className="meta">{task.calendarStatus==='completed'?'Complete':task.calendarStatus==='skipped'?'Skipped':task.calendarStatus==='missed'?'Missed':'Planned for this day'}</span></div></article>)}</section>}
+          {q.tasks.length>0&&<section className="agenda-section"><h3 className="proto-eyebrow">Tasks · {q.tasks.length}</h3>{q.tasks.map(task=><article key={task.id} className={`agenda-item${task.calendarStatus==='completed'?' is-done':''}`}><button type="button" className={`agenda-check${task.calendarStatus==='completed'?' is-done':''}`} disabled={readOnly||Boolean(busy)||(!task.task_date&&(selected!==todayKey||!task.daily_revision))||['skipped','missed'].includes(task.calendarStatus)} aria-label={(task.calendarStatus==='completed'?'Reopen ':'Complete ')+task.title} aria-pressed={task.calendarStatus==='completed'} onClick={()=>void toggleTask(task)}>{task.calendarStatus==='completed'&&<Check size={14}/>}</button><div><strong>{task.title}</strong><span className="meta">{task.calendarStatus==='completed'?'Complete':task.task_date?task.due_label:task.calendarStatus==='skipped'?'Skipped':task.calendarStatus==='missed'?'Missed':'Planned for this day'}</span></div></article>)}</section>}
           {assignmentMonth!==monthKey&&<p className="sub mt-4" role="status">Checking firm deadlines…</p>}
           {assignmentMonth===monthKey&&!q.classes.length&&!q.assignments.length&&!q.tasks.length&&<div className="calendar-empty"><h3>A little open space.</h3><p className="sub">Nothing is scheduled for this day.</p></div>}
         </section>

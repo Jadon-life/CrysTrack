@@ -28,6 +28,11 @@ function load(f) {
 const { sortDump } = load('src/lib/dump-sorter.ts');
 const models = [['live', load('src/lib/dump-model-live.ts').default], ['candidate', load('src/lib/dump-model.ts').default]];
 const cases = [
+  {text:"Call dentist by Jan 7",type:"task",role:"deadline",date:"2027-01-07"},
+  {text:"Call dentist before Friday",type:"task",role:"deadline",date:"2026-12-24"},
+  {text:"Call dentist due tomorrow",type:"task",role:"deadline",date:"2026-12-22"},
+  {text:"Call dentist by Friday or Saturday",type:"task",cert:"tentative",date:null},
+  {text:"PHY 101 assignment due tomorrow",type:"assignment",role:null},
   {
     "text": "I need to get a Mathematics textbook latest on the 7th of January",
     "at": "2026-12-21T12:00:00Z",

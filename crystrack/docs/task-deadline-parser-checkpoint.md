@@ -10,3 +10,21 @@ This checkpoint fixes full named calendar-date precedence, day/month order, year
 Complete the end-to-end task deadline lifecycle: preserve date role and certainty from the capture through review and explicit confirmation; distinguish due-only tasks from scheduled execution and daily recurring tasks; allow one-off completion any time before or after the due date, overdue display, stable idempotency and owner isolation; no invented deadline times, no daily missed records for an unscheduled task, no unsolicited reminders. Use existing storage/contracts where genuinely suitable; if a narrow schema migration is needed, prepare and test in isolation, not production. Keep pre-existing schedules and records unchanged. Review date parsing limits including common abbreviated months, conflicting dates, and the exclusive meaning of "before"; avoid guessing. Verify current type classification does not turn an ordinary task into an assignment solely because of a deadline cue.
 
 Use one bounded implementation pass and comprehensive focused tests before opening a release PR. No retraining, redesign, production mutation, or unrelated V3 migrations.
+
+## Lifecycle continuation
+
+The parser-only warning above describes the original checkpoint. Migration
+0034_task_deadlines.sql is required before enabling the new confirmation path.
+It adds nullable civil dates and one-off completion state on recurring_tasks.
+No existing schedules are converted. Apply only to an isolated test stack for
+review. The normal hosted migration and backup gates still apply.
+
+A confirmed deadline appears on its civil day and remains actionable earlier
+and later. Tentative dates stay off the calendar. Scheduled tasks keep the
+bounded occurrence path. The one-off revision prevents a stale completion
+from undoing a later change. Completion and its history event commit together.
+
+For a signed-in rehearsal, use the guarded local setup in local-supabase-free.md,
+start the normal local app with synthetic credentials, and run
+`node scripts/test-deadlines-local.mjs http://127.0.0.1:3013` with the actual
+loopback port. This creates synthetic accounts and uses no hosted services.

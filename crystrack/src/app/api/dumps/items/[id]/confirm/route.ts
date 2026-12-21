@@ -21,6 +21,7 @@ const schema = z
     amount: z.number().positive().max(100_000_000).nullable().optional(),
     courseCode: z.string().trim().min(1).max(20).optional(),
     eventDate: z.string().date().nullable().optional(),
+    dateRole: z.enum(['deadline','scheduled']).optional(),
     dateCertainty: z.enum(['confirmed', 'tentative', 'unknown']).optional(),
     category: z.string().trim().min(1).max(80).optional(),
     frequency: z.enum(['one_off', 'daily', 'weekly', 'monthly', 'quarterly', 'yearly', 'irregular']).optional(),
@@ -119,6 +120,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     ...(parsed.data.venue ? { venue: parsed.data.venue } : {}),
   };
 
+  let filedTask: typeof item | undefined;
+  const separateTask = finalType === 'task' && item.event_date &&
+    (!item.extracted.frequency || item.extracted.frequency === 'one_off') &&
+    ((parsed.data.dateRole ?? item.extracted.dateRole) === 'deadline' || item.date_certainty === 'tentative');
+  if (finalType === 'task') item.extracted.dateRole = parsed.data.dateRole ?? item.extracted.dateRole ?? 'scheduled';
   let createdRecordType: string | null = null;
   let createdRecordId: string | null = null;
   let note: string | null = null;
@@ -252,6 +258,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (error) return NextResponse.json({ error: 'Assignment was not created. Try again.' }, { status: 503, ...noStore });
     createdRecordType = 'assignment';
     createdRecordId = item.id;
+  } else if (separateTask) {
+    const result = await supabase.rpc('file_dated_task', { p_item: id, p_review: {
+      title, course_code: item.course_code, event_date: item.event_date, date_certainty: item.date_certainty,
+      dateRole: item.extracted.dateRole, answered: parsed.data.correctedType === 'task',
+    } }).single();
+    if (result.error) return NextResponse.json({ error: 'Task confirmation failed. Refresh and check the reading.' }, { status: 409, ...noStore });
+    filedTask = result.data as typeof item;
+    createdRecordId = item.id;
+    createdRecordType = 'task';
+    note = item.date_certainty === 'tentative' ? 'Kept as tentative.' : 'Due ' + item.event_date + '.';
   } else if (finalType === 'task') {
     // Frequency preservation: task_schedules supports daily (all seven
     // weekdays) and weekly on a named weekday. A weekly/monthly repeat
@@ -453,7 +469,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     });
   }
 
-  const { data: updated, error: updateError } = await supabase
+  const { data: updated, error: updateError } = filedTask ? { data: filedTask, error: null } : await supabase
     .from('dump_items')
     .update({
       status: 'confirmed',

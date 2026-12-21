@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { GlassCard } from '@/components/shared/glass-card';
 import { Button } from '@/components/ui/button';
 import { CreateModal } from '@/components/shared/create-modal';
-import { fetcher, post } from '@/lib/api';
+import { fetcher, patch, post } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { Plus, Calendar, Loader2, Archive } from 'lucide-react';
 
@@ -96,7 +96,8 @@ export default function TasksPage() {
     setTasks(current=>current.map(x=>x.id===taskId?{...x,today_status:local==='completed'?'pending':'completed'}:x));
     try {
       const task = tasks.find(item => item.id === taskId);
-      await post(`/api/tasks/${taskId}/occurrences/${schedulingDay}/toggle`, {desiredStatus:task?.today_status === 'completed' ? 'pending' : 'completed',expectedRevision:task?.daily_revision,requestId:crypto.randomUUID()});
+      if (task?.task_date) await patch('/api/tasks', {id: taskId, revision: task.task_revision, done: local !== 'completed'});
+      else await post(`/api/tasks/${taskId}/occurrences/${schedulingDay}/toggle`, {desiredStatus:task?.today_status === 'completed' ? 'pending' : 'completed',expectedRevision:task?.daily_revision,requestId:crypto.randomUUID()});
       await loadTasks();
     } catch (e: any) {
       await loadTasks();
@@ -147,10 +148,10 @@ export default function TasksPage() {
 
   const openList = tasks.filter((t: any) => t.today_status !== 'completed');
   const doneList = tasks.filter((t: any) => t.today_status === 'completed');
-  const watchList = tasks.filter((t: any) => !t.scheduled_today && !(t.task_schedules || []).length);
+  const watchList = tasks.filter((t: any) => (!t.task_date || t.task_tentative) && !t.scheduled_today && !(t.task_schedules || []).length);
   const focusTask = tasks.find((t: any) => t.id === focusId) || openList.find((t: any) => t.scheduled_today) || openList[0] || tasks[0] || null;
   const listedTasks = listFilter === 'open' ? openList : listFilter === 'done' ? doneList : listFilter === 'watchlist' ? watchList : tasks;
-  const taskLabel = (t: any) => t.today_status === 'completed' ? 'Complete' : t.today_status === 'skipped' ? 'Skipped today' : t.due_label || (t.scheduled_today ? 'Today' : 'Upcoming');
+  const taskLabel = (t: any) => t.today_status === 'completed' ? (t.task_date ? 'Complete · ' + t.due_label : 'Complete') : t.today_status === 'skipped' ? 'Skipped today' : t.due_label || (t.scheduled_today ? 'Today' : 'Upcoming');
   const nextFocus = () => { if (!openList.length) return; const i = openList.findIndex((t: any) => t.id === focusTask?.id); setFocusId(openList[(i + 1) % openList.length].id); };
   return (
     <div className="arctic-secondary arctic-tasks space-y-5">
@@ -177,7 +178,7 @@ export default function TasksPage() {
           {focusTask ? <>
             <h2 className="focus-title">{focusTask.title}</h2>
             <p className="focus-date sub"><Calendar className="inline h-4 w-4 mr-1" />{taskLabel(focusTask)}</p>
-            <button type="button" disabled={!focusTask.scheduled_today || focusTask.today_status==='skipped'}
+            <button type="button" disabled={(!focusTask.task_date && !focusTask.scheduled_today) || focusTask.today_status==='skipped'}
               onClick={() => void toggleTaskCompletion(focusTask.id)}
               className="focus-complete flex min-h-11 w-full items-center justify-center gap-2 text-sm font-medium disabled:opacity-50"
               style={{background:'var(--accent)',color:'var(--accent-ink)'}}>
@@ -203,7 +204,7 @@ export default function TasksPage() {
             {listedTasks.map((task: any) => (
               <div key={task.id} className={`task-row${focusTask?.id===task.id?' is-selected':''}`}>
                 <button type="button" className={`task-check${task.today_status==='completed'?' done':''}`}
-                  disabled={!task.scheduled_today || task.today_status==='skipped'}
+                  disabled={!task.scheduled_today && !task.task_date || task.today_status==='skipped'}
                   aria-label={task.today_status==='completed' ? `Mark ${task.title} incomplete` : `Complete ${task.title}`}
                   aria-pressed={task.today_status==='completed'}
                   onClick={() => void toggleTaskCompletion(task.id)}>{task.today_status==='completed' ? '✓' : ''}</button>
