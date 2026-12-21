@@ -202,7 +202,7 @@ test('CI uses supported Node and verified OpenRouter models', () => {
   const ci = read('../.github/workflows/ci.yml');
   const pkg = JSON.parse(read('package.json'));
 
-  assert.match(ci, /node-version:\s*22/);
+  assert.match(ci, /node-version:\s*26/);
 
   assert.match(
     ci,
