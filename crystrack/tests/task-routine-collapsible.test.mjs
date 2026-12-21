@@ -21,7 +21,7 @@ test('Task focus, creation, completion, skipping and archive stay connected to r
  assert.match(source,/toggleTaskCompletion\(task\.id\)/);
  assert.match(source,/toggleTaskSkip\(focusTask\.id\)/);
  assert.match(source,/expectedRevision:task\?\.daily_revision/);
- assert.match(source,/disabled=\{!task\.scheduled_today/);
+ assert.match(source,/disabled=\{\(!task\.scheduled_today && !task\.can_complete_dated\) \|\| task\.today_status==='skipped'\}/);
  assert.match(source,/aria-pressed=\{task\.today_status==='completed'\}/);
  assert.match(source,/fetcher\('\/api\/daily-records\/context'\)/);
 });

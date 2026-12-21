@@ -31,7 +31,7 @@ const ownContext = async () => {
   const page = await context.newPage();
   page.setDefaultTimeout(45000);
   await page.goto(new URL('/auth', origin).href);
-  await page.getByLabel('Email', { exact: true }).fill(email);
+  await page.getByLabel('Email address', { exact: true }).fill(email);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.waitForURL(origin.href);
@@ -55,7 +55,7 @@ try {
   const day = offset => new Date(Date.parse(today) + offset*86400000).toISOString().slice(0,10);
   const due = day(1);
   await page.locator('#arctic-dump-trigger').click();
-  await page.getByRole('textbox',{name:'Dump it here.',exact:true}).fill('Call dentist by ' + due);
+  await page.getByRole('dialog').getByRole('textbox',{name:'Dump it here.',exact:true}).fill('Call dentist by ' + due);
   const reading = page.waitForResponse(r=>r.url().endsWith('/api/dumps') && r.request().method()==='POST');
   await page.getByRole('dialog').getByRole('button',{name:'Check my reading',exact:true}).click();
   const [card] = (await json(await reading,201)).items;
