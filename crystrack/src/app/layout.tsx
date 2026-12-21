@@ -20,6 +20,7 @@ const instrumentSerif = Instrument_Serif({ subsets: ['latin'], weight: '400', di
 
 export const metadata: Metadata = {
   title: 'CrysTrack · Today, as it is.',
+  manifest: '/manifest.webmanifest?v=2',
   icons: {
     icon: [
       { url: '/arctic/ct-emblem.webp?v=2', type: 'image/webp' },
