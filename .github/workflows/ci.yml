@@ -66,6 +66,7 @@ jobs:
     name: Synthetic boundary tests (local Chromium)
     # Playwright 1.57 Chromium installation is not supported on ubuntu-26.04.
     runs-on: ubuntu-24.04
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: crystrack
@@ -77,7 +78,7 @@ jobs:
           cache: npm
           cache-dependency-path: crystrack/package-lock.json
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - run: PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT=120000 timeout 12m npx playwright install chromium
       # Local loopback build/browser only: no Vercel action, environment or secrets.
       - run: npm run test:preview
       - name: Retain synthetic visual evidence

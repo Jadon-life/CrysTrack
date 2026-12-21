@@ -46,7 +46,7 @@ jobs:
           cache: npm
           cache-dependency-path: crystrack/package-lock.json
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - run: PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT=120000 timeout 12m npx playwright install chromium
       - name: Install existing pinned local Supabase CLI
         run: npm run local:install
       - name: Start isolated synthetic Supabase
