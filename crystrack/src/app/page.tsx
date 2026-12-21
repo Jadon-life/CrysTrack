@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/components/layout/auth-provider';
 import { useTheme } from '@/components/layout/theme-provider';
-import { fetcher, isQueued, post } from '@/lib/api';
+import { fetcher, isQueued, patch, post } from '@/lib/api';
 import { reportSchema, type WealthReport } from '@/lib/wealth-report';
 import { decimal, kobo } from '@/lib/budget-money';
 import { useWealthCurrency } from '@/lib/wealth-currency';
@@ -247,7 +247,7 @@ export default function DashboardPage() {
     setTaskError('');
 
     try {
-      const occurrence = await post(
+      const occurrence = task.task_date ? await patch('/api/tasks', {id:task.id,revision:task.task_revision,done:next==='completed'}) : await post(
         `/api/tasks/${encodeURIComponent(task.id)}/occurrences/${date}/${action}`, {desiredStatus:next,expectedRevision:task.daily_revision,requestId:crypto.randomUUID()},
       );
       if (isQueued(occurrence)) {
@@ -257,7 +257,7 @@ export default function DashboardPage() {
         return;
       }
       setTasks((current) => current.map((entry) =>
-        entry.id === task.id ? { ...entry, today_status: occurrence?.status || next, daily_revision:occurrence.revision } : entry));
+        entry.id === task.id ? { ...entry, today_status: occurrence?.status || next, ...(task.task_date ? {task_revision:task.task_revision+1} : {daily_revision:occurrence.revision}) } : entry));
       const refreshed = await fetcher(
         `/api/tasks?date=${dayContext.dateKey}&weekday=${dayContext.weekday}`,
       ).catch(() => null);
@@ -410,7 +410,7 @@ export default function DashboardPage() {
               {todayTasks.slice(0, 3).map((task: any) => (
                 <div key={task.id} className="next-row">
                   <button type="button" aria-label={task.today_status === 'completed' ? `Mark ${task.title} incomplete` : `Complete ${task.title}`} aria-pressed={task.today_status === 'completed'}
-                    disabled={busyTaskId !== null || !task.scheduled_today || task.today_status === 'skipped' || task.today_status === 'missed'}
+                    disabled={busyTaskId !== null || (!task.scheduled_today && !task.can_complete_dated) || task.today_status === 'skipped' || task.today_status === 'missed'}
                     onClick={() => void changeTask(task, 'toggle')} className={`next-check${task.today_status === 'completed' ? ' done' : ''}`}>
                     {busyTaskId === task.id ? <Loader2 className="h-4 w-4 animate-spin" /> : task.today_status === 'completed' ? <Check className="h-4 w-4" /> : null}
                   </button>

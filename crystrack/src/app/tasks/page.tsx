@@ -178,7 +178,7 @@ export default function TasksPage() {
           {focusTask ? <>
             <h2 className="focus-title">{focusTask.title}</h2>
             <p className="focus-date sub"><Calendar className="inline h-4 w-4 mr-1" />{taskLabel(focusTask)}</p>
-            <button type="button" disabled={(!focusTask.task_date && !focusTask.scheduled_today) || focusTask.today_status==='skipped'}
+            <button type="button" disabled={(!focusTask.can_complete_dated && !focusTask.scheduled_today) || focusTask.today_status==='skipped'}
               onClick={() => void toggleTaskCompletion(focusTask.id)}
               className="focus-complete flex min-h-11 w-full items-center justify-center gap-2 text-sm font-medium disabled:opacity-50"
               style={{background:'var(--accent)',color:'var(--accent-ink)'}}>
@@ -204,7 +204,7 @@ export default function TasksPage() {
             {listedTasks.map((task: any) => (
               <div key={task.id} className={`task-row${focusTask?.id===task.id?' is-selected':''}`}>
                 <button type="button" className={`task-check${task.today_status==='completed'?' done':''}`}
-                  disabled={!task.scheduled_today && !task.task_date || task.today_status==='skipped'}
+                  disabled={(!task.scheduled_today && !task.can_complete_dated) || task.today_status==='skipped'}
                   aria-label={task.today_status==='completed' ? `Mark ${task.title} incomplete` : `Complete ${task.title}`}
                   aria-pressed={task.today_status==='completed'}
                   onClick={() => void toggleTaskCompletion(task.id)}>{task.today_status==='completed' ? '✓' : ''}</button>

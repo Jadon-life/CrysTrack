@@ -112,7 +112,7 @@ export async function GET(request: Request) {
     const weekdays = (task.task_schedules || []).map((schedule: any) => schedule.weekday);
     const todayOccurrence = taskOccurrences.find((occurrence: any) => occurrenceDateKey(occurrence.date) === todayKey);
     const daily = frozen.find(row => row.routine_key === task.id);
-    const scheduledToday = Boolean(daily) || Boolean(todayOccurrence); // One-off dated dump tasks surface via their occurrence.
+    const scheduledToday = !task.task_date && (Boolean(daily) || Boolean(todayOccurrence)); // One-off dates do not alter daily routine evidence.
     const snapshot = daily ? {title:daily.title,description:daily.description,preferred_time:daily.preferred_time,category:daily.category} : {};
     return {
       ...task, ...snapshot,
@@ -120,8 +120,9 @@ export async function GET(request: Request) {
       daily_day: context.day,
       scheduling_timezone: context.timezone,
       scheduled_today: scheduledToday,
+      can_complete_dated: Boolean(task.task_date && (task.task_tentative || task.task_date_role === 'deadline' || task.task_date <= context.day || task.task_completed_at)),
       due_label: task.task_date ? (task.task_tentative ? 'Tentative ' + (task.task_date_role === 'deadline' ? 'deadline' : 'plan')
-        : task.task_date < context.day && !task.task_completed_at ? 'Overdue' : 'Due') + ' · ' + task.task_date
+        : task.task_date_role === 'scheduled' ? 'Scheduled' : task.task_date < context.day && !task.task_completed_at ? 'Overdue' : 'Due') + ' · ' + task.task_date
         : task.task_schedules?.find((s:any)=>s.start_date && s.start_date===s.end_date)?.start_date?.slice(0,10),
       today_status: task.task_date ? (task.task_completed_at ? 'completed' : 'pending') : scheduledToday ? (daily?.status || todayOccurrence?.status || 'pending') : 'not_scheduled',
       today_occurrence_id: daily?.compatibility_occurrence_id || todayOccurrence?.id || null,

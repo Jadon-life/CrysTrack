@@ -20,8 +20,7 @@ No existing schedules are converted. Apply only to an isolated test stack for
 review. The normal hosted migration and backup gates still apply.
 
 A confirmed deadline appears on its civil day and remains actionable earlier
-and later. Tentative dates stay off the calendar. Scheduled tasks keep the
-bounded occurrence path. The one-off revision prevents a stale completion
+and later. Tentative dates stay off the calendar. New scheduled one-off tasks use the same atomic civil-date filing path as deadlines, but cannot be completed before their scheduled day. Existing recurring schedules and historical occurrences remain unchanged. The one-off revision prevents a stale completion
 from undoing a later change. Completion and its history event commit together.
 
 For a signed-in rehearsal, use the guarded local setup in local-supabase-free.md,
@@ -36,3 +35,7 @@ through set_dated_task. It requires a revision and desired completion state.
 The function uses invoker privileges, RLS, auth.uid() and a locked task row.
 The generic preview fence rejects this non-GET request before authentication
 or mutation. The preview writer inventory includes both POST and PATCH.
+
+### Release compatibility correction
+
+Production revokes direct task_occurrences writes and enforces daily_occurrence_guard. New dated one-offs never write to that table or create synthetic daily evidence. Today, Tasks and Calendar use the existing authenticated set_dated_task RPC and the owner-local day eligibility check. Firm scheduled tasks are eligible on or after the named day; deadlines can be completed early. No permissions are widened. A cleared review date is sent as null. A signed-in CI rehearsal is still mandatory before release; do not interpret a mock-only pass as hosted verification.

@@ -123,7 +123,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   let filedTask: typeof item | undefined;
   const separateTask = finalType === 'task' && item.event_date &&
     (!item.extracted.frequency || item.extracted.frequency === 'one_off') &&
-    ((parsed.data.dateRole ?? item.extracted.dateRole) === 'deadline' || item.date_certainty === 'tentative');
+    (item.date_certainty === 'confirmed' || item.date_certainty === 'tentative');
   if (finalType === 'task') item.extracted.dateRole = parsed.data.dateRole ?? item.extracted.dateRole ?? 'scheduled';
   let createdRecordType: string | null = null;
   let createdRecordId: string | null = null;
@@ -267,7 +267,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     filedTask = result.data as typeof item;
     createdRecordId = item.id;
     createdRecordType = 'task';
-    note = item.date_certainty === 'tentative' ? 'Kept as tentative.' : 'Due ' + item.event_date + '.';
+    note = item.date_certainty === 'tentative' ? 'Kept as tentative.' : (item.extracted.dateRole === 'deadline' ? 'Due ' : 'Scheduled for ') + item.event_date + '.';
   } else if (finalType === 'task') {
     // Frequency preservation: task_schedules supports daily (all seven
     // weekdays) and weekly on a named weekday. A weekly/monthly repeat
@@ -282,7 +282,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const { error } = await supabase.from('recurring_tasks').upsert(
       {
         id: item.id, user_id: user.id, title,
-        description: frequency && !scheduleDays ? `Repeats ${frequency} — from a dump.` : null,
+        description: frequency && !scheduleDays ? `Repeats ${frequency} — from a dump.${item.event_date ? ' Stated date: ' + item.event_date + ' (not scheduled).' : ''}` : null,
         category: item.extracted?.category ?? item.course_code ?? null, active: true,
       },
       { onConflict: 'id', ignoreDuplicates: true },
@@ -295,21 +295,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       );
       if (scheduleError) return NextResponse.json({ error: 'Task created but its repeat schedule was not saved. Try again.' }, { status: 503, ...noStore });
       note = frequency === 'daily' ? 'Scheduled every day.' : 'Scheduled weekly on the day you named.';
-    } else if (item.event_date && item.date_certainty === 'confirmed') {
-      // Dated one-off: bounded schedule + occurrence on that date so it
-      // surfaces on Today/calendar that day only, not every week.
-      const eventWeekday = new Date(`${item.event_date}T12:00:00Z`).getUTCDay();
-      const { error: scheduleError } = await supabase.from('task_schedules').upsert(
-        { id: item.id, task_id: item.id, weekday: eventWeekday, start_date: `${item.event_date}T12:00:00Z`, end_date: `${item.event_date}T12:00:00Z` },
-        { onConflict: 'id', ignoreDuplicates: true },
-      );
-      if (scheduleError) return NextResponse.json({ error: 'Task created but its date was not scheduled. Try again.' }, { status: 503, ...noStore });
-      const { error: occError } = await supabase.from('task_occurrences').upsert(
-        { id: item.id, task_id: item.id, date: `${item.event_date}T12:00:00Z`, status: 'pending' },
-        { onConflict: 'id', ignoreDuplicates: true },
-      );
-      if (occError) return NextResponse.json({ error: 'Task created but its date was not scheduled. Try again.' }, { status: 503, ...noStore });
-      note = `Scheduled for ${item.event_date}.`;
     }
     if (item.event_date && item.date_certainty !== 'confirmed' && !note) note = 'Filed as a task without a firm scheduled day. Your tentative date stays in the dump history.';
     if (frequency && !scheduleDays && !note) note = `Filed as a task — ${frequency} repeat kept on the task.`;

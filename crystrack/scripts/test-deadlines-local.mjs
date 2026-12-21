@@ -98,9 +98,28 @@ try {
       assert.match(row.due_label,/Overdue/);
       await json(await page.request.patch(origin.origin+'/api/tasks',{data:{id:item.id,done:true,revision:0}}));
       assert.equal((await task(item.id)).today_status,'completed');
-    } else if(kind==='schedule') assert.equal(row.task_schedules.length,1);
+    } else if(kind==='schedule') {
+      assert.equal(row.task_date_role,'scheduled');
+      assert.equal(row.task_date,due);
+      assert.equal(row.can_complete_dated,false);
+      assert.deepEqual(row.task_schedules,[]);
+      await json(await page.request.patch(origin.origin+'/api/tasks',{data:{id:item.id,done:true,revision:0}}),409);
+      assert.equal((await task(item.id)).today_status,'pending');
+      assert.equal(localSql("SELECT count(*) FROM public.task_occurrences WHERE task_id='"+item.id+"'"),'0');
+    }
     else assert.match(row.due_label,/Tentative deadline/);
   }
+  const [scheduledToday] = (await dump(a,'Call doctor on '+today)).items;
+  await file(a,scheduledToday.id,{action:'confirm'});
+  const todayRow=await task(scheduledToday.id);
+  assert.equal(todayRow.task_date_role,'scheduled');
+  assert.equal(todayRow.can_complete_dated,true);
+  await json(await page.request.patch(origin.origin+'/api/tasks',{data:{id:scheduledToday.id,done:true,revision:0}}));
+  assert.equal((await task(scheduledToday.id)).today_status,'completed');
+  const [cancelled] = (await dump(a,'Call dentist by '+due)).items;
+  await file(a,cancelled.id,{action:'dismiss'});
+  await file(a,cancelled.id,{action:'confirm'},409);
+  assert.ok(!(await task(cancelled.id)));
   assert.equal(localSql("SELECT count(*) FROM public.task_occurrences WHERE task_id='"+card.id+"'"),'0');
   console.log('PASS signed-in review, filing, Tasks, Calendar, early and late completion, replay, isolation and tentative dates');
 } finally { await browser.close(); }

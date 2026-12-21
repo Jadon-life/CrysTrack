@@ -321,7 +321,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
           ? { amount: amountEdit } : {}),
         ...((correctedType ?? item.proposed_type) === 'task' && fe.timing ? {
           dateRole: fe.timing.includes('deadline') ? 'deadline' : 'scheduled',
-          eventDate: fe.eventDate ?? item.event_date,
+          eventDate: (fe.eventDate ?? item.event_date) || null,
           dateCertainty: (fe.eventDate ?? item.event_date) ? (fe.timing.startsWith('tentative') ? 'tentative' : 'confirmed') : 'unknown',
         } : fe.eventDate !== undefined
           ? { eventDate: fe.eventDate || null, dateCertainty: fe.eventDate ? 'confirmed' : 'unknown' } : {}),
@@ -572,7 +572,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                 const notSure = isNotSure(item);
                 const effectiveType = edits[item.id] ?? item.proposed_type;
                 const timing = fieldEdits[item.id]?.timing ?? ((item.date_certainty === 'tentative' && item.event_date ? 'tentative-' : '') + (item.extracted?.dateRole ?? 'scheduled'));
-                const datedTask = effectiveType === 'task' && !item.extracted?.frequency;
+                const datedTask = effectiveType === 'task' && (!item.extracted?.frequency || item.extracted.frequency === 'one_off');
                 const meta = typeMeta(item, effectiveType);
                 const TypeIcon = meta.icon;
                 return (
