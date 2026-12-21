@@ -321,10 +321,31 @@ function namedCalendarDate(s: string): { index: number; text: string; day: numbe
   };
 }
 
+// One shared span for extraction, timing cues and title removal. Anchor the
+// month on day one so a capture on the 31st cannot skip February.
+const ORDINALS = [
+  'first','second','third','fourth','fifth','sixth','seventh','eighth','ninth','tenth',
+  'eleventh','twelfth','thirteenth','fourteenth','fifteenth','sixteenth','seventeenth','eighteenth','nineteenth','twentieth',
+];
+ORDINALS.push(...ORDINALS.slice(0, 9).map(word => 'twenty-' + word), 'thirtieth', 'thirty-first');
+const ordinal = '(?:\\d{1,2}(?:st|nd|rd|th)?|' + ORDINALS.join('|').replace(/-/g, '[- ]') + ')';
+const relativeMonth = '(this|next)\\s+month';
+const relativeDay = '(?:the\\s+)?(' + ordinal + ')';
+const relativePattern = new RegExp('\\b(?:' + relativeDay + '\\s+of\\s+' + relativeMonth +
+  '|' + relativeMonth + '\\s+on\\s+' + relativeDay + ')\\b', 'i');
+
+function relativeCalendarDate(s: string) {
+  const match = relativePattern.exec(s);
+  if (!match) return null;
+  const word = (match[1] ?? match[4]).toLowerCase().replace(' ', '-');
+  const day = /^\d/.test(word) ? parseInt(word, 10) : ORDINALS.indexOf(word) + 1;
+  return { index: match.index, text: match[0], day, offset: (match[2] ?? match[3]).toLowerCase() === 'next' ? 1 : 0 };
+}
+
 export function extractDate(
   segment: string,
   now: Date,
-): { date: string | null; certainty: DateCertainty; reason: string | null } {
+): { date: string | null; certainty: DateCertainty; reason: string | null; monthOnly?: boolean } {
   const s = segment.toLowerCase();
   const uncertain = UNCERTAIN.test(s);
   const wrap = (date: string, firm: boolean, reason: string) => ({
@@ -332,6 +353,22 @@ export function extractDate(
     certainty: (uncertain || !firm ? 'tentative' : 'confirmed') as DateCertainty,
     reason,
   });
+  const relative = relativeCalendarDate(s);
+  let named: ReturnType<typeof namedCalendarDate> = null;
+  if (relative) {
+    const rest = s.slice(0, relative.index) + ' ' + s.slice(relative.index + relative.text.length);
+    // A standalone ordinal can compete with the date. An ordinal followed
+    // by a noun ("1st chapter") belongs to the task description.
+    const dayEnd = '\\b(?=\\s*(?:$|[,.;!?]|(?:or|and|to|instead|rather|at|by|on|before|after)\\b))';
+    const standaloneDay = new RegExp('\\b\\d{1,2}(?:st|nd|rd|th)' + dayEnd);
+    const competingDay = new RegExp('\\b' + ordinal + '\\s+(?:or|to)\\s*$|^\\s*(?:or|to)\\s+' + relativeDay + dayEnd);
+    if (namedCalendarDate(rest) || standaloneDay.test(rest) || competingDay.test(s.slice(0, relative.index)) ||
+        competingDay.test(s.slice(relative.index + relative.text.length)) ||
+        /\b(?:this month|next month|today|tomorrow|yesterday|tonight|last night|this night|this week|next week|in \d+ days?|\d{4}-\d\d-\d\d|\d{1,2}[/-]\d{1,2})\b/.test(rest))
+      return { date: null, certainty: 'tentative', reason: 'conflicting calendar dates — check me' };
+    const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + relative.offset, 1));
+    named = { ...relative, month: month.getUTCMonth(), year: month.getUTCFullYear() };
+  }
   const iso = s.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
   if (iso) {
     const d = new Date(Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3])));
@@ -344,11 +381,10 @@ export function extractDate(
   if (/\btomorrow\b/.test(s)) return wrap(isoDay(addDays(now, 1)), true, 'date: tomorrow');
   if (/\bnext week\b/.test(s)) return wrap(isoDay(addDays(now, 7)), false, 'date: next week (approx)');
   if (/\bthis week\b/.test(s)) return wrap(isoDay(addDays(now, (7 - now.getUTCDay()) % 7)), false, 'date: this week (approx, end of week)');
-  if (/\bnext month\b/.test(s)) return wrap(isoDay(addDays(now, 30)), false, 'date: next month (approx)');
+  if (!relative && /\bnext month\b/.test(s)) return { ...wrap(isoDay(addDays(now, 30)), false, 'date: next month (approx)'), monthOnly: true };
   const inDays = s.match(/\bin (\d{1,3}) days?\b/);
   if (inDays) return wrap(isoDay(addDays(now, Number(inDays[1]))), true, `date: in ${inDays[1]} days`);
-  // A complete named day/month must outrank an inferred ordinal date.
-  const named = namedCalendarDate(s);
+  named ??= namedCalendarDate(s);
   if (named) {
     const invalid = () => ({ date: null, certainty: 'tentative' as DateCertainty, reason: 'invalid calendar date — check me, not invented' });
     let year = named.year ?? now.getUTCFullYear();
@@ -361,7 +397,7 @@ export function extractDate(
     const weekday = /\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\s+(?:the\s+)?$/.exec(preceding);
     if (weekday && weekday[1] !== WEEKDAY_NAMES[d.getUTCDay()].toLowerCase())
       return { date: null, certainty: 'tentative', reason: 'weekday and calendar date disagree — check me' };
-    return wrap(isoDay(d), !approximate, 'date: complete named calendar day');
+    return wrap(isoDay(d), !approximate, relative ? 'date: relative calendar day' : 'date: complete named calendar day');
   }
   const weekdays = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
   for (let i = 0; i < 7; i++) {
@@ -518,7 +554,7 @@ function titleCaseWords(text: string): string {
 function taskDateRole(segment: string, date: string | null): 'deadline' | 'scheduled' | null {
   if (!date) return null;
   const s = segment.toLowerCase();
-  const named = namedCalendarDate(s);
+  const named = relativeCalendarDate(s) ?? namedCalendarDate(s);
   const cue = /\b(?:by|no later than|not later than|latest(?:\s+(?:on|by))?)\s+(?:the\s+)?$/;
   if (/\b(?:deadline|due|before)\b/.test(s)) return 'deadline';
   if (named && (cue.test(s.slice(0, named.index)) || /^\s+at the latest\b/.test(s.slice(named.index + named.text.length)))) return 'deadline';
@@ -564,6 +600,12 @@ export function cleanDumpTitle(segment: string, ctx: CleanTitleContext): string 
   }
   // Frequency phrases are metadata, not title words.
   s = s.replace(/\b(?:daily|weekly|monthly|quarterly|yearly|annually|every ?day|each day|every (?:morning|night|evening|week|month|year|sunday|monday|tuesday|wednesday|thursday|friday|saturday)|per (?:day|week|month|year|quarter|annum))\b/gi, ' ');
+  if ((ctx.type === 'task' || ctx.type === 'assignment') && relativePattern.test(s)) {
+    // Invalid or competing days remain in the raw review text, never as a partial title.
+    s = s.replace(new RegExp('\\b(?:(?:by|on|before|latest(?: on| by)?|no later than|not later than|around|approximately|roughly|about|circa|due(?: on| by)?|for)\\s+)?' +
+      relativePattern.source + '(?: at the latest)?', 'gi'), ' ');
+    s = s.replace(new RegExp('\\b(?:today|tomorrow|yesterday|' + ordinal + ')\\s+(?:or|to)\\s*$|\\bor\\s*$', 'i'), ' ');
+  }
   // Remove the whole named date, including its attached timing phrase,
   // only when the parser actually resolved a calendar date.
   if (ctx.date && (ctx.type === 'task' || ctx.type === 'assignment')) {
@@ -902,10 +944,11 @@ export function classifySegment(segment: string, now: Date = new Date(), correct
     : habitGoal ? 'goal'
     : /\b(goal|target|aim)\b/.test(low) ? 'goal'
     : null;
+  // An invalid relative day must not let ML turn an explicit task into a bill.
   if (strong) {
     if (strong !== type) reasons.push(`strong signal: ${strong}`);
     type = strong; confidence = Math.max(confidence, 0.85);
-  } else if (confidence < 0.8) {
+  } else if (confidence < 0.8 && !(type === 'task' && relativePattern.test(segment))) {
     const ml = mlClassify(segment, options.model);
     if (ml.confidence >= 0.55) {
       reasons.push(`trained sorter: ${ml.type} (${confidenceLabel(ml.confidence).toLowerCase()})`);
@@ -1013,8 +1056,15 @@ export function classifySegment(segment: string, now: Date = new Date(), correct
 
   let taskDate = date;
   let taskCertainty = certainty;
-  if (finalType === 'task' && date && !finalFrequency) {
-    const named = namedCalendarDate(segment);
+  if (finalType === 'task' && !finalFrequency && (
+    (!date && relativePattern.test(segment)) ||
+    extracted.monthOnly || (!date && /\bthis month\b/i.test(segment))
+  )) {
+    taskDate = null;
+    taskCertainty = 'tentative';
+    question ??= 'Which date applies? Choose a date and type before confirming.';
+  } else if (finalType === 'task' && date && !finalFrequency) {
+    const named = relativeCalendarDate(segment) ?? namedCalendarDate(segment);
     const remainder = named ? segment.slice(0,named.index) + segment.slice(named.index + named.text.length) : segment;
     const otherDates = remainder.match(/\b(?:\d{4}-\d\d-\d\d|today|tomorrow|yesterday|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b/gi) ?? [];
     if ((named && (namedCalendarDate(remainder) || otherDates.some(d => !/day$/i.test(d) || /^(today|yesterday)$/i.test(d)))) ||
@@ -1022,7 +1072,8 @@ export function classifySegment(segment: string, now: Date = new Date(), correct
       taskDate = null;
       taskCertainty = 'tentative';
       question = 'Which date applies? Choose a date and type before confirming.';
-    } else if (/\bbefore\s+(?:the\s+)?(?:\d|tomorrow|today|(?:next\s+)?\w+day|[a-z]+\s+\d)/i.test(segment)) {
+    } else if (/\bbefore\s+(?:the\s+)?(?:\d|tomorrow|today|(?:next\s+)?\w+day|[a-z]+\s+\d)/i.test(segment) ||
+        (named && /\bbefore\s+$/i.test(segment.slice(0, named.index)))) {
       taskDate = isoDay(addDays(new Date(date + 'T12:00:00Z'), -1));
       reasons.push('Before excludes the named day. Due by the previous calendar day.');
     }
