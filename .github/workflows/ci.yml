@@ -78,7 +78,7 @@ jobs:
           cache: npm
           cache-dependency-path: crystrack/package-lock.json
       - run: npm ci
-      - run: PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT=120000 timeout 12m npx playwright install chromium
+      - run: timeout 6m npx playwright install --only-shell chromium
       # Local loopback build/browser only: no Vercel action, environment or secrets.
       - run: npm run test:preview
       - name: Retain synthetic visual evidence
