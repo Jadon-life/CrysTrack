@@ -20,7 +20,15 @@ const instrumentSerif = Instrument_Serif({ subsets: ['latin'], weight: '400', di
 
 export const metadata: Metadata = {
   title: 'CrysTrack · Today, as it is.',
-  icons: { icon: '/arctic/ct-emblem.webp' },
+  manifest: '/manifest.webmanifest?v=2',
+  icons: {
+    icon: [
+      { url: '/arctic/ct-emblem.webp?v=2', type: 'image/webp' },
+      { url: '/icons/arctic-icon-192-v2.png', sizes: '192x192', type: 'image/png' },
+    ],
+    shortcut: '/arctic/ct-emblem.webp?v=2',
+    apple: '/icons/arctic-icon-192-v2.png',
+  },
   description: 'A private adaptive personal command centre for tasks, goals, assignments, Wealth and progress intelligence.',
   keywords: ['productivity', 'goals', 'tasks', 'wealth', 'personal finance', 'tracking'],
   authors: [{ name: 'CrysTrack' }],
