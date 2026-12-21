@@ -1,11 +1,14 @@
-# Migration-free reminder candidate (production main 4237efa)
+# Quiet reminders production release
 
-Reuses PR #122's policy, explicit device consent, owner authorization, private Telegram linking, and grouped transport. Existing assignment and bill claim/finish functions and reminder_deliveries keys are retained. No SQL, migrations, provider settings, scheduled jobs, finance routes or production aliases change.
+This migration-backed release reuses the existing Push and Telegram infrastructure, explicit per-owner consent, notification preferences, quiet hours, and grouped transport. The Supabase scheduler already runs every minute and targets the production CrysTrack URL through Vault; no new scheduler or provider credential is required.
 
-This is a draft, not a delivery attestation. Grouping is per owner/channel/dispatcher invocation; concurrent invocations can divide a group. Existing unique claim keys suppress duplicate acknowledged occurrences, but external provider acknowledgment cannot be made exactly-once. Legacy assignment claim windows remain unchanged; missed windows are not replayed after quiet hours. The current owner's channel overrides old per-assignment channel selection; legacy partial retry behavior remains limited by old claim semantics. Read failures for daily task completion or class attendance suppress that reminder. Repository migrations restrict service-role reads of those tables; hosted access must be verified before calling those categories operational. The stronger PR #122 database claims and structured USD storage remain separate.
+Database prerequisites:
+- Migration 0031 creates owner-scoped class attendance and its authenticated write RPC. The enum addition is applied and committed separately before the transactional remainder.
+- Migration 0033 grants the service role only the columns needed to suppress completed task/class reminders.
+- Migration 0033 also revokes anon/authenticated access to two historical repair snapshots and enables RLS without deleting their contents. The service role remains available for owner-controlled recovery.
 
-Opt-in defaults to Off; existing subscriptions and bot connections alone do not authorize scheduled notifications. The dispatcher no longer invokes daily recovery, including for opted-in owners. Existing daily_context calls on normal app access still recover elapsed days and apply pending scheduling-timezone transitions; this notification route no longer performs those operations in the background. Off and quiet-hours paths invoke no database RPCs.
+The dispatcher no longer invokes daily recovery. Off and quiet-hour paths perform no database RPCs. Task/class completion checks fail closed if the required read is unavailable. Assignment and bill claims use existing owner-scoped database functions. Reminder delivery remains opt-in; production preference inventory showed no enabled Push or Telegram opt-ins at release preparation, so deployment does not broadcast alerts to existing accounts.
 
-Hosted schema access, scheduler configuration and actual provider delivery are separate release checks and have not been attested by this branch. Do not send synthetic alerts to real users or expose provider credentials. This backport contains no database migration.
+Grouping is per owner/channel/dispatcher invocation; concurrent invocations can divide a group. Existing unique delivery keys suppress duplicate acknowledged occurrences, but external provider acknowledgement cannot guarantee exactly-once delivery. Legacy assignment claim windows and retry semantics remain unchanged.
 
-Required verification: focused mock and owner-bound service worker tests, full CI, signed-in browser and actual device testing. This branch has not run hosted delivery tests.
+No finance schema, structured USD storage, V3 migration bundle, or unrelated daily-record repair is included. No user data rows are deleted or rewritten by migrations 0031 or 0033.
