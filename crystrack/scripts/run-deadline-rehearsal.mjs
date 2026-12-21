@@ -11,7 +11,7 @@ console.log('Verified isolated Supabase database: PostgreSQL ' + postgresVersion
 const blank = Object.fromEntries(fs.readFileSync(ROOT+'/.env.example','utf8').split('\n')
   .filter(line => /^[A-Z][A-Z0-9_]*=/.test(line)).map(line => [line.split('=')[0], '']));
 const env = { ...localEnvironment(process.env), ...blank, ...keys, NEXT_PUBLIC_APP_URL: origin,
-  NEXT_TELEMETRY_DISABLED: '1', NODE_ENV: 'production', CI: 'true' };
+  NEXT_TELEMETRY_DISABLED: '1', NODE_ENV: 'production', CI: 'true', CRYSTRACK_CHROMIUM_PATH: process.env.CRYSTRACK_CHROMIUM_PATH || '' };
 const next = ROOT+'/node_modules/next/dist/bin/next';
 const built = spawnSync(process.execPath, [next,'build'], {cwd:ROOT,env,stdio:'inherit'});
 if(built.status!==0) throw new Error('Normal local build failed');

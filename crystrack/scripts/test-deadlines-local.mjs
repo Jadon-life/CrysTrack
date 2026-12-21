@@ -111,11 +111,24 @@ try {
   }
   const [scheduledToday] = (await dump(a,'Call doctor on '+today)).items;
   await file(a,scheduledToday.id,{action:'confirm'});
+  assert.equal((await file(a,scheduledToday.id,{action:'confirm'})).replayed,true);
+  await file(a,scheduledToday.id,{action:'confirm',eventDate:due},409);
   const todayRow=await task(scheduledToday.id);
   assert.equal(todayRow.task_date_role,'scheduled');
   assert.equal(todayRow.can_complete_dated,true);
   await json(await page.request.patch(origin.origin+'/api/tasks',{data:{id:scheduledToday.id,done:true,revision:0}}));
   assert.equal((await task(scheduledToday.id)).today_status,'completed');
+  const scheduledChange = (done,revision,status=200) => page.request.patch(origin.origin+'/api/tasks',
+    {data:{id:scheduledToday.id,done,revision}}).then(r=>json(r,status));
+  await scheduledChange(true,0);
+  await scheduledChange(false,1);
+  await scheduledChange(false,1);
+  await scheduledChange(true,0,409);
+  assert.equal((await task(scheduledToday.id)).today_status,'pending');
+  const [abandoned] = (await dump(a,'Call clinic on '+today)).items;
+  await post(a,'/api/dumps/cancel',{itemIds:[abandoned.id]});
+  await file(a,abandoned.id,{action:'confirm'},409);
+  assert.ok(!(await task(abandoned.id)));
   const [cancelled] = (await dump(a,'Call dentist by '+due)).items;
   await file(a,cancelled.id,{action:'dismiss'});
   await file(a,cancelled.id,{action:'confirm'},409);

@@ -69,7 +69,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: 'This item was cancelled and cannot be filed.' }, { status: 409, ...noStore });
   }
   if (!recordingFirmDate && (item.status === 'confirmed' || item.status === 'dismissed')) {
-    return NextResponse.json({ item, replayed: true }, noStore);
+    if (item.final_type === 'task' && item.event_date && item.extracted?.dateRole && (
+      parsed.data.action !== 'confirm' || (parsed.data.correctedType && parsed.data.correctedType !== 'task') ||
+      (parsed.data.title !== undefined && parsed.data.title !== item.title) ||
+      (parsed.data.eventDate !== undefined && parsed.data.eventDate !== item.event_date) ||
+      (parsed.data.dateRole && parsed.data.dateRole !== item.extracted.dateRole) ||
+      (parsed.data.dateCertainty && parsed.data.dateCertainty !== item.date_certainty)
+    )) return NextResponse.json({ error: 'Task already filed with different details.' }, { status: 409, ...noStore });
+    const extracted = { ...item.extracted };
+    delete extracted.shadow;
+    return NextResponse.json({ item: { ...item, extracted }, replayed: true }, noStore);
   }
 
   if (parsed.data.action === 'dismiss') {

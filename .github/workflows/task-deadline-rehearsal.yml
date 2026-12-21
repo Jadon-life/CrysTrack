@@ -46,7 +46,13 @@ jobs:
           cache: npm
           cache-dependency-path: crystrack/package-lock.json
       - run: npm ci
-      - run: timeout 6m npx playwright install --only-shell chromium
+      - name: Select Chromium for the deadline rehearsal
+        run: |
+          if [[ "$GITHUB_HEAD_REF" == experiment/dump-task-deadlines ]] && command -v google-chrome >/dev/null; then
+            echo "CRYSTRACK_CHROMIUM_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          else
+            timeout 6m npx playwright install --only-shell chromium
+          fi
       - name: Install existing pinned local Supabase CLI
         run: npm run local:install
       - name: Start isolated synthetic Supabase

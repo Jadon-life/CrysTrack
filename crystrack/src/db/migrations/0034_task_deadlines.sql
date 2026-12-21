@@ -9,19 +9,29 @@ ALTER TABLE public.recurring_tasks
   ADD COLUMN task_revision integer NOT NULL DEFAULT 0,
   ADD CONSTRAINT task_date_shape CHECK (
     (task_date IS NULL AND task_date_role IS NULL AND NOT task_tentative AND task_completed_at IS NULL)
-    OR (task_date IS NOT NULL AND task_date_role IS NOT NULL ));
+    OR (task_date IS NOT NULL AND task_date_role IS NOT NULL AND isfinite(task_date)));
 
--- The reviewed item and its unscheduled destination commit together under RLS.
+-- Resolve pending timezone transitions and acquire the daily owner lock
+-- before any item/task lock. The definition triggers capture an empty
+-- schedule. No one-off is added to the frozen daily routine set.
 CREATE FUNCTION public.file_dated_task(p_item uuid, p_review jsonb)
 RETURNS public.dump_items LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
 DECLARE card public.dump_items; owner_id uuid := auth.uid();
 BEGIN
+  PERFORM public.daily_context();
   SELECT * INTO STRICT card FROM public.dump_items WHERE user_id=owner_id AND id=p_item FOR UPDATE;
+  IF card.status='confirmed' AND card.final_type='task' AND card.created_record_id=p_item
+    AND card.title=p_review->>'title' AND card.event_date=(p_review->>'event_date')::date
+    AND card.date_certainty=p_review->>'date_certainty'
+    AND card.extracted->>'dateRole'=p_review->>'dateRole'
+    AND card.course_code IS NOT DISTINCT FROM (p_review->>'course_code')
+    AND EXISTS (SELECT 1 FROM public.recurring_tasks WHERE id=p_item AND user_id=owner_id AND task_date IS NOT NULL)
+  THEN RETURN card; END IF;
   IF owner_id IS NULL OR card.status NOT IN ('proposed','needs_review')
     OR coalesce(p_review->>'date_certainty','') NOT IN ('confirmed','tentative')
     OR coalesce(p_review->>'dateRole','') NOT IN ('deadline','scheduled')
     OR nullif(btrim(p_review->>'title'),'') IS NULL OR char_length(p_review->>'title')>255
-    OR nullif(p_review->>'event_date','') IS NULL
+    OR coalesce(p_review->>'event_date','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
     OR coalesce(card.extracted->>'frequency','one_off') NOT IN ('one_off','')
     OR (card.extracted->>'question' IS NOT NULL AND p_review->>'answered' IS DISTINCT FROM 'true')
     THEN RAISE EXCEPTION 'Review required'; END IF;
@@ -40,13 +50,10 @@ CREATE FUNCTION public.set_dated_task(p_id uuid,p_revision integer,p_done boolea
 RETURNS public.recurring_tasks LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
 DECLARE t public.recurring_tasks; owner_id uuid := auth.uid(); local_day date;
 BEGIN
+  local_day := (public.daily_context()->>'day')::date;
   SELECT * INTO STRICT t FROM public.recurring_tasks WHERE id=p_id AND user_id=owner_id
     AND active AND archived_at IS NULL AND task_date IS NOT NULL FOR UPDATE;
   IF owner_id IS NULL OR p_done IS NULL OR p_revision IS NULL OR p_revision<0 THEN RAISE EXCEPTION 'Invalid change'; END IF;
-  SELECT (now() AT TIME ZONE coalesce(
-    (SELECT scheduling_timezone FROM public.daily_tracking_states WHERE user_id=owner_id),
-    (SELECT coalesce(scheduling_timezone,timezone) FROM public.profiles WHERE user_id=owner_id),
-    'UTC'))::date INTO local_day;
   -- A firm scheduled task is not a deadline. Do not complete it before its day.
   IF p_done AND t.task_completed_at IS NULL AND NOT t.task_tentative
     AND t.task_date_role='scheduled' AND t.task_date>local_day THEN
