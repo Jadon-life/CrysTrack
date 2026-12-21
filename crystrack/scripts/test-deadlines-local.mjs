@@ -73,6 +73,59 @@ try {
   assert.equal(first.task_date,due);
   assert.deepEqual(first.task_schedules,[]);
   assert.equal(first.reminder_config.enabled,false);
+
+  // Two simultaneous confirmations of the same Dump card must create one task.
+  const [raceCard] = (await dump(a,'Call dentist by '+day(2))).items;
+  const raceResults = await Promise.all([
+    file(a,raceCard.id,{action:'confirm'}),
+    file(a,raceCard.id,{action:'confirm'}),
+  ]);
+  assert.equal(raceResults.length,2);
+  const raceTask = await task(raceCard.id);
+  assert.equal(raceTask.task_date,day(2));
+  assert.equal(localSql("SELECT count(*) FROM public.recurring_tasks WHERE id='"+raceCard.id+"' AND user_id='"+a.owner+"'"),'1');
+  assert.equal(localSql("SELECT count(*) FROM public.dump_items WHERE id='"+raceCard.id+"' AND status='confirmed' AND created_record_id='"+raceCard.id+"'"),'1');
+  assert.equal(localSql("SELECT count(*) FROM public.task_occurrences WHERE task_id='"+raceCard.id+"'"),'0');
+  assert.equal((await file(a,raceCard.id,{action:'confirm'})).replayed,true);
+  // Concurrent completion requests with the same revision are idempotent.
+  const raceCompletion = () => a.page.request.patch(origin.origin+'/api/tasks',{data:{id:raceCard.id,revision:0,done:true}});
+  const completionResponses = await Promise.all([raceCompletion(),raceCompletion()]);
+  for (const response of completionResponses) assert.equal(response.status(),200);
+  assert.equal((await task(raceCard.id)).task_revision,1);
+  assert.equal((await task(raceCard.id)).today_status,'completed');
+  const staleCompletion = await a.page.request.patch(origin.origin+'/api/tasks',{data:{id:raceCard.id,revision:0,done:false}});
+  assert.equal(staleCompletion.status(),409);
+  assert.equal((await task(raceCard.id)).today_status,'completed');
+
+  // Force a failure after dump_items is updated but before the task insert
+  // commits. The function transaction must roll back both writes.
+  const [rollbackCard] = (await dump(a,'Call clinic by '+day(3))).items;
+  localSql(`
+    DROP TRIGGER IF EXISTS crystrack_deadline_test_fail_insert ON public.recurring_tasks;
+    CREATE OR REPLACE FUNCTION public.crystrack_deadline_test_fail_insert_fn()
+    RETURNS trigger LANGUAGE plpgsql AS $
+    BEGIN
+      IF NEW.title='__crystrack_rollback_probe__' THEN
+        RAISE EXCEPTION 'intentional deadline rollback test';
+      END IF;
+      RETURN NEW;
+    END $;
+    CREATE TRIGGER crystrack_deadline_test_fail_insert
+      BEFORE INSERT ON public.recurring_tasks
+      FOR EACH ROW EXECUTE FUNCTION public.crystrack_deadline_test_fail_insert_fn();
+  `);
+  try {
+    await file(a,rollbackCard.id,{action:'confirm',title:'__crystrack_rollback_probe__'},409);
+    const state = localSql("SELECT status || ':' || coalesce(final_type,'') || ':' || coalesce(created_record_id::text,'') FROM public.dump_items WHERE id='"+rollbackCard.id+"' AND user_id='"+a.owner+"'");
+    assert.match(state,/^(proposed|needs_review)::$/);
+    assert.equal(localSql("SELECT count(*) FROM public.recurring_tasks WHERE id='"+rollbackCard.id+"' AND user_id='"+a.owner+"'"),'0');
+    assert.equal(localSql("SELECT count(*) FROM public.task_occurrences WHERE task_id='"+rollbackCard.id+"'"),'0');
+  } finally {
+    localSql(`
+      DROP TRIGGER IF EXISTS crystrack_deadline_test_fail_insert ON public.recurring_tasks;
+      DROP FUNCTION IF EXISTS public.crystrack_deadline_test_fail_insert_fn();
+    `);
+  }
   await page.goto(origin.origin+'/tasks');
   await page.getByText('Due · '+due,{exact:true}).first().waitFor();
   const changed = page.waitForResponse(r=>r.request().method()==='PATCH' && r.url().endsWith('/api/tasks'));
