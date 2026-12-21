@@ -17,7 +17,7 @@
  *   network path above keeps working regardless.
  * - Push handlers only display notifications; they never alter navigation caching.
  */
-const VERSION = 'v4';
+const VERSION = 'v5';
 const SHELL_CACHE = `crystrack-shell-${VERSION}`;
 const STATIC_CACHE = `crystrack-static-${VERSION}`;
 const KNOWN_CACHES = [SHELL_CACHE, STATIC_CACHE];

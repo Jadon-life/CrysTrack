@@ -16,8 +16,8 @@ export default function manifest(): MetadataRoute.Manifest {
       { name: 'Wealth', short_name: 'Wealth', url: '/finance', description: 'Open your finance overview' },
     ],
     icons: [
-      { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
-      { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
+      { src: '/icons/arctic-icon-192-v2.png', sizes: '192x192', type: 'image/png' },
+      { src: '/icons/arctic-icon-512-v2.png', sizes: '512x512', type: 'image/png' },
     ],
   };
 }
