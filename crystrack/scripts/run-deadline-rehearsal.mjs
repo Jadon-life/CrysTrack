@@ -6,7 +6,7 @@ import { localEnvironment } from './local-supabase-policy.mjs';
 const origin = 'http://127.0.0.1:3013';
 const keys = readLocalKeys();
 const postgresVersion = localSql('SHOW server_version;');
-if (!/^17\\./.test(postgresVersion)) throw new Error('Deadline rehearsal requires PostgreSQL 17; found ' + postgresVersion);
+if (!/^17\./.test(postgresVersion)) throw new Error('Deadline rehearsal requires PostgreSQL 17; found ' + postgresVersion);
 console.log('Verified isolated Supabase database: PostgreSQL ' + postgresVersion);
 const blank = Object.fromEntries(fs.readFileSync(ROOT+'/.env.example','utf8').split('\n')
   .filter(line => /^[A-Z][A-Z0-9_]*=/.test(line)).map(line => [line.split('=')[0], '']));

@@ -5,6 +5,15 @@ on:
     paths:
       - 'crystrack/src/db/migrations/0034_task_deadlines.sql'
       - 'crystrack/scripts/test-deadlines-local.mjs'
+      - 'crystrack/scripts/run-deadline-rehearsal.mjs'
+      - 'crystrack/scripts/local-supabase.mjs'
+      - 'crystrack/scripts/local-supabase-policy.mjs'
+      - 'crystrack/scripts/install-local-supabase.py'
+      - 'crystrack/scripts/prepare-local-vfs-image.py'
+      - 'crystrack/supabase/config.toml'
+      - 'crystrack/package.json'
+      - 'crystrack/package-lock.json'
+      - 'crystrack/tests/postgres-major-version.test.mjs'
       - '.github/workflows/task-deadline-rehearsal.yml'
 permissions:
   contents: read

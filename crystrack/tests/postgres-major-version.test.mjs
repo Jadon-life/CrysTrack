@@ -13,7 +13,7 @@ test('local Supabase rehearsal matches production PostgreSQL major version 17', 
   assert.match(runtime, /supabase\/postgres:17\.12\.0\.009/);
   assert.match(installer, /VERSION\s*=\s*"3\.7\.0"/);
   assert.match(imageFallback, /supabase\/postgres:17\.12\.0\.009/);
-  assert.match(rehearsal, /SHOW server_version/);
+  assert.ok(rehearsal.includes("if (!/^17\\./.test(postgresVersion))"));
   assert.match(rehearsal, /\^17\\\./);
   assert.doesNotMatch(imageFallback, /15\.8\.1\.085/);
 });
