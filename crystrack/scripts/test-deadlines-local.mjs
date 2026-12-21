@@ -103,13 +103,13 @@ try {
   localSql(`
     DROP TRIGGER IF EXISTS crystrack_deadline_test_fail_insert ON public.recurring_tasks;
     CREATE OR REPLACE FUNCTION public.crystrack_deadline_test_fail_insert_fn()
-    RETURNS trigger LANGUAGE plpgsql AS $
+    RETURNS trigger LANGUAGE plpgsql AS $fn$
     BEGIN
       IF NEW.title='__crystrack_rollback_probe__' THEN
         RAISE EXCEPTION 'intentional deadline rollback test';
       END IF;
       RETURN NEW;
-    END $;
+    END $fn$;
     CREATE TRIGGER crystrack_deadline_test_fail_insert
       BEFORE INSERT ON public.recurring_tasks
       FOR EACH ROW EXECUTE FUNCTION public.crystrack_deadline_test_fail_insert_fn();
