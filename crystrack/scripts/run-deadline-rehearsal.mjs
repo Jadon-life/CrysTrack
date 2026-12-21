@@ -1,10 +1,13 @@
 /** Run the existing browser suite on a disposable local-only stack. */
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import { readLocalKeys, ROOT } from './local-supabase.mjs';
+import { localSql, readLocalKeys, ROOT } from './local-supabase.mjs';
 import { localEnvironment } from './local-supabase-policy.mjs';
 const origin = 'http://127.0.0.1:3013';
 const keys = readLocalKeys();
+const postgresVersion = localSql('SHOW server_version;');
+if (!/^17\\./.test(postgresVersion)) throw new Error('Deadline rehearsal requires PostgreSQL 17; found ' + postgresVersion);
+console.log('Verified isolated Supabase database: PostgreSQL ' + postgresVersion);
 const blank = Object.fromEntries(fs.readFileSync(ROOT+'/.env.example','utf8').split('\n')
   .filter(line => /^[A-Z][A-Z0-9_]*=/.test(line)).map(line => [line.split('=')[0], '']));
 const env = { ...localEnvironment(process.env), ...blank, ...keys, NEXT_PUBLIC_APP_URL: origin,
