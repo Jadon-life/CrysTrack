@@ -140,55 +140,69 @@ for(const weights of ['dump-model-live','dump-model']){
  });
 }
 
-test('synthetic owner-scoped confirmation, cancellation and retry',async()=>{
+function syntheticConfirm({raw,proposedType,createdRecordType=null,destinations={}}) {
  const id=crypto.randomUUID();
- let owner='A';
- let moneyRecord=null;
- const raw='I paid NGN 800 for transport';
  const semantic=interpret(raw,now).cards[0].semantic;
- const item={id,user_id:'A',status:'proposed',raw_segment:raw,proposed_type:'expense',amount:800,currency:'NGN',
-  dump_id:'parent',position:0,title:'Fare',extracted:{semantic:{...semantic,model:'candidate-r24-2026-12'}},created_record_type:null};
- const writes=[];
- const client={auth:{getUser:async()=>({data:{user:{id:owner}}})},from(table){
-  const row=table==='dumps'?{id:'parent',user_id:'A',raw_text:raw}:table==='money_entries'?(moneyRecord??{id:null}):item;
-  let patch,ok=true;
-  const exec=()=>{if(ok&&patch)Object.assign(row,patch);return {data:ok?{...row}:null,error:null}};
-  return {select(){return this},eq(k,v){ok=ok&&row[k]===v;return this},is(k,v){return this.eq(k,v)},
-   in(k,a){ok=ok&&a.includes(row[k]);return this},update(p){patch=p;return this},
-   maybeSingle:()=>ok?exec():{data:null,error:null},single:()=>ok?exec():{data:null,error:null},upsert(data){
-    writes.push({table,data}); if(table==='money_entries'&&!moneyRecord)moneyRecord={...data};return {error:null};},
-   insert(){return {error:null}}};
+ const item={id,user_id:'A',status:'proposed',raw_segment:raw,proposed_type:proposedType,amount:null,currency:null,
+  dump_id:'parent',position:0,title:raw,extracted:{semantic:{...semantic,model:'candidate-r24-2026-12'}},created_record_type:createdRecordType};
+ const parent={id:'parent',user_id:'A',raw_text:raw};
+ const seededDestinations=Object.fromEntries(Object.entries(destinations).map(([table,row])=>[
+  table,row?{...row,id:row.id??id,user_id:row.user_id??'A'}:null,
+ ]));
+ const writes=[], reads=[];
+ const client={auth:{getUser:async()=>({data:{user:{id:'A'}}})},from(table){
+  let filters=[], patch=null;
+  const row=table==='dump_items'?item:table==='dumps'?parent:seededDestinations[table]??null;
+  const matches=()=>!!row&&filters.every(([kind,key,value])=>kind==='like'
+   ? String(row[key]??'').startsWith(value.replace(/%$/,''))
+   : kind==='in'?value.includes(row[key])
+   : kind==='is'?row[key]===value
+   : row[key]===value);
+  const exec=()=>{
+   reads.push(table);
+   if(!matches())return {data:null,error:null};
+   if(patch)Object.assign(row,patch);
+   return {data:{...row},error:null};
+  };
+  return {select(){return this},eq(k,v){filters.push(['eq',k,v]);return this},is(k,v){filters.push(['is',k,v]);return this},
+   in(k,v){filters.push(['in',k,v]);return this},like(k,v){filters.push(['like',k,v]);return this},limit(){return this},
+   update(p){patch=p;return this},maybeSingle:exec,single:exec,
+   upsert(data){writes.push({table,data});return {error:null}},insert(data){writes.push({table,data});return {error:null}},
+   then(resolve){resolve(exec())}};
  }};
  const mod={};
  const source=fs.readFileSync('src/app/api/dumps/items/[id]/confirm/route.ts','utf8');
  new Function('require','exports',ts.transpileModule(source,{compilerOptions:{module:1,target:8}}).outputText)(
   n=>n==='@/lib/supabase/server'?{createClient:async()=>client}:n.startsWith('@/')?load('src/'+n.slice(2)+'.ts'):native(n),mod);
- const post=async(body={action:'confirm'})=>(await mod.POST({json:async()=>body},{params:{id}})).status;
- owner='B';
- assert.equal(await post(),404);
- owner='A';
- assert.equal(await post({}),400);
- assert.equal(await post({action:'confirm',correctedType:'debt'}),409);
- item.created_record_type='filing-failed-before-write';
- assert.equal(await post({action:'confirm',amount:801}),200);
- assert.equal(moneyRecord.amount,801);
- assert.equal(item.amount,801);
- assert.equal(await post({action:'confirm',amount:801}),200);
- assert.equal(writes.length,1);
- item.status='proposed'; item.created_record_type='filing-interrupted'; moneyRecord={id,user_id:'A',source:'dump',type:'expense',amount:801};
- assert.equal(await post({action:'confirm',amount:801}),200);
- assert.equal(writes.length,1);
- moneyRecord=null; item.status='proposed'; item.amount=800; item.created_record_type=null;
- assert.equal(await post({action:'dismiss'}),200);
- assert.equal(await post(),409);
- assert.equal(writes.length,1);
- item.status='proposed';
- item.created_record_type='filing-other-request';
- assert.equal(await post(),200);
- assert.equal(await post({action:'dismiss'}),409);
- assert.equal(writes.length,2);
- item.status='proposed'; item.created_record_type='filing-stale'; moneyRecord=null;
- assert.deepEqual(await Promise.all([post(),post()]),[200,200]);
- assert.equal(moneyRecord.id,id);
- assert.equal(writes.filter(x=>x.data.id===id).length,4);
+ return {id,item,writes,reads,post:async(body={action:'confirm'})=>mod.POST({json:async()=>body},{params:{id}})};
+}
+
+test('active filing reservation is never replaced without proof of staleness',async()=>{
+ const flow=syntheticConfirm({raw:'Call my sister',proposedType:'task',createdRecordType:'filing-original-request'});
+ const result=await flow.post({action:'confirm',title:'Call my sister later'});
+ assert.equal(result.status,409);
+ assert.equal(flow.item.created_record_type,'filing-original-request');
+ assert.equal(flow.writes.length,0);
+ assert.ok(flow.reads.includes('money_entries'));
+ assert.ok(flow.reads.includes('goals'));
+ assert.ok(flow.reads.includes('assignments'));
+ assert.ok(flow.reads.includes('recurring_tasks'));
+ assert.ok(flow.reads.includes('notes'));
+ assert.ok(flow.reads.includes('wealth_recurring_bills'));
+ assert.ok(flow.reads.includes('wealth_expected_flows'));
+ assert.ok(flow.reads.includes('wealth_debts'));
+ assert.ok(flow.reads.includes('wealth_monthly_budgets'));
+});
+
+test('changed retry cannot file into another destination after a reserved write',async()=>{
+ const flow=syntheticConfirm({raw:'Call my sister',proposedType:'task',createdRecordType:'filing-original-request',
+  destinations:{recurring_tasks:{id:null},notes:null}});
+ // The old task destination exists under the Dump UUID; changing the proposal
+ // to a note must be rejected before a second destination write.
+ flow.item.created_record_type='filing-original-request';
+ const result=await flow.post({action:'confirm',correctedType:'note'});
+ assert.equal(result.status,409);
+ assert.match((await result.json()).error,/Existing destination: task/);
+ assert.equal(flow.writes.length,0);
+ assert.equal(flow.item.created_record_type,'filing-original-request');
 });

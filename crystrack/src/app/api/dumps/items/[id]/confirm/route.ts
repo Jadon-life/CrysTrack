@@ -15,6 +15,41 @@ import { resolveLocalDeadline } from '@/lib/assignments';
 // double-create a money record. Corrections are logged as training data.
 const noStore = { headers: { 'Cache-Control': 'private, no-store' } };
 
+type DumpSupabaseClient = Awaited<ReturnType<typeof createClient>>;
+
+// A filing marker has no lease owner or expiry in the existing schema. A
+// timestamp alone cannot prove that a slow request is no longer active, so
+// these checks only reconcile visible destinations; they never clear a marker.
+async function reservedDestinations(
+  supabase: DumpSupabaseClient,
+  userId: string,
+  itemId: string,
+  categories: string[],
+) {
+  const checks = await Promise.all([
+    supabase.from('money_entries').select('id').eq('id', itemId).eq('user_id', userId).maybeSingle(),
+    supabase.from('goals').select('id').eq('id', itemId).eq('user_id', userId).maybeSingle(),
+    supabase.from('assignments').select('id').eq('id', itemId).eq('user_id', userId).maybeSingle(),
+    supabase.from('recurring_tasks').select('id').eq('id', itemId).eq('user_id', userId).maybeSingle(),
+    supabase.from('notes').select('id').eq('id', itemId).eq('user_id', userId).maybeSingle(),
+    supabase.from('wealth_recurring_bills').select('id').eq('id', itemId).eq('user_id', userId).maybeSingle(),
+    supabase.from('wealth_expected_flows').select('id').eq('id', itemId).eq('user_id', userId).maybeSingle(),
+    supabase.from('wealth_debts').select('id').eq('user_id', userId).like('note', `From dump ${itemId}%`).maybeSingle(),
+    ...categories.map(category => supabase.from('wealth_monthly_budgets').select('id')
+      .eq('user_id', userId).eq('month', `${new Date().toISOString().slice(0, 7)}-01`)
+      .eq('category', category).maybeSingle()),
+  ]);
+  const failed = checks.find(check => check.error);
+  if (failed?.error) return { destinations: [] as string[], error: failed.error };
+  return {
+    destinations: checks.flatMap((check, index) => check.data ? [
+      ['money entry', 'goal', 'assignment', 'task', 'note', 'recurring bill', 'expected flow', 'debt'][index]
+        ?? `budget (${categories[index - 8]})`,
+    ] : []),
+    error: null,
+  };
+}
+
 const schema = z
   .object({
     action: z.enum(['confirm', 'dismiss']),
@@ -171,37 +206,35 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: 'Add a valid positive amount before confirming money.' }, { status: 400, ...noStore });
   }
 
-  // Reserve the pending card across all destinations, including edits to a dated task. An identical retry
-  // can resume a lost response using the same destination id.
+  // Reserve the pending card once across every destination. Existing markers
+  // cannot be reclaimed: this schema has no lease/expiry that proves the
+  // previous request is no longer active.
   if (semantic && !recordingFirmDate) {
     const claim = 'filing-' + createHash('sha256').update(JSON.stringify(parsed.data)).digest('hex');
-    if (item.created_record_type !== claim) {
-      // A stale reservation is recoverable only when no destination exists.
-      // All current destinations are owner scoped and use this Dump UUID as
-      // their idempotency key. Debt origination stays blocked by the resolver.
-      const {data:existingMoney,error:reconcileError} = await supabase.from('money_entries')
-        .select('id,type,amount,source').eq('id',id).eq('user_id',user.id).maybeSingle();
-      if (reconcileError) return NextResponse.json({error:'Could not reconcile the previous filing. Refresh and retry.'},{status:503,...noStore});
-      if (existingMoney) {
-        const expectedType = finalType === 'goal' ? 'saving' : finalType;
-        if (existingMoney.source !== 'dump' || existingMoney.type !== expectedType || Number(existingMoney.amount) !== amount)
-          return NextResponse.json({error:'A previous filing exists with different details. It was not duplicated.'},{status:409,...noStore});
-        createdRecordType = finalType === 'goal' ? 'savings_contribution' : 'money_entry';
-        createdRecordId = id;
+    const categories = [...new Set([item.extracted?.wealthCategory ?? 'Other', parsed.data.wealthCategory ?? 'Other'])];
+    if (item.created_record_type !== null) {
+      const { destinations, error } = await reservedDestinations(supabase, user.id, id, categories);
+      if (error) return NextResponse.json({error:'Could not reconcile the previous filing. Refresh and retry.'},{status:503,...noStore});
+      const detail = destinations.length
+        ? ` Existing destination: ${destinations.join(', ')}.`
+        : ' No destination record is visible.';
+      return NextResponse.json({error:`A filing reservation already exists and cannot be safely reclaimed without an expiry record.${detail}`},{status:409,...noStore});
+    }
+    const {data:reserved,error:reserveError} = await supabase.from('dump_items').update({created_record_type:claim})
+      .eq('id',id).eq('user_id',user.id).in('status',['proposed','needs_review'])
+      .is('created_record_type',null).select('id').maybeSingle();
+    if (reserveError) return NextResponse.json({error:'Could not reserve this filing. Refresh and retry.'},{status:503,...noStore});
+    if (!reserved) {
+      const {data:latest,error:readError} = await supabase.from('dump_items').select('status,created_record_type')
+        .eq('id',id).eq('user_id',user.id).maybeSingle();
+      if (readError) return NextResponse.json({error:'Could not verify the filing reservation. Refresh and retry.'},{status:503,...noStore});
+      if (latest?.created_record_type) {
+        const {destinations,error} = await reservedDestinations(supabase,user.id,id,categories);
+        if (error) return NextResponse.json({error:'Could not reconcile the previous filing. Refresh and retry.'},{status:503,...noStore});
+        const detail = destinations.length ? ` Existing destination: ${destinations.join(', ')}.` : ' No destination record is visible.';
+        return NextResponse.json({error:`Another filing reservation won the compare-and-swap and is protected.${detail}`},{status:409,...noStore});
       }
-      const reserve = supabase.from('dump_items').update({created_record_type:claim})
-        .eq('id',id).eq('user_id',user.id).in('status',['proposed','needs_review']);
-      if (item.created_record_type) reserve.eq('created_record_type',item.created_record_type);
-      else reserve.is('created_record_type',null);
-      const {data:reserved} = await reserve.select('id').maybeSingle();
-      if (!reserved) {
-        const {data:latest,error:readError} = await supabase.from('dump_items').select('status,created_record_type')
-          .eq('id',id).eq('user_id',user.id).maybeSingle();
-        // Another identical request may have won the CAS. Its destination
-        // writes are keyed by this item UUID, so sharing that claim is safe.
-        if (readError || latest?.status !== 'proposed' && latest?.status !== 'needs_review' || latest?.created_record_type !== claim)
-          return NextResponse.json({error:'Already cancelled or filing. Refresh before retrying.'},{status:409});
-      }
+      return NextResponse.json({error:'The item was cancelled or changed before filing could be reserved.'},{status:409,...noStore});
     }
   }
   if (createdRecordType) {
