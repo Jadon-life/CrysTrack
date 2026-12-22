@@ -1,3 +1,4 @@
+import { interpret } from '@/lib/dump/decide';
 import { createClient } from '@/lib/supabase/server';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -21,6 +22,7 @@ const createSchema = z
   .object({
     text: z.string().trim().min(1).max(10000),
     idempotencyKey: z.string().uuid().optional(),
+    capturedAt: z.string().datetime().optional(),
     timezone: z.string().trim().min(1).max(100).optional(),
     source: z.enum(['manual_dump', 'whatsapp_export', 'share', 'voice']).default('manual_dump'),
   })
@@ -155,15 +157,18 @@ export async function POST(request: Request) {
       await supabase.from('dump_model_state').upsert(stateToRow(shadowState), { onConflict: 'user_id' });
     }
   } catch { /* shadow storage not set up yet — live sorting continues */ }
-  const now = new Date();
+  const now = parsed.data.capturedAt ? new Date(parsed.data.capturedAt) : new Date();
   // Manual relative dates mean the calendar day at capture, not UTC midnight.
   // Do not overwrite the owner's saved home or scheduling timezone.
   const { data: profile } = await supabase.from('profiles').select('timezone,scheduling_timezone').eq('user_id', user.id).maybeSingle();
   const timezone = resolveDumpTimezone(parsed.data.timezone, profile?.scheduling_timezone, profile?.timezone);
   const liveWeights = modelWeights(shadowState.liveVersion) ?? undefined;
-  const proposals = sortDump(text, now, corrections, { model: liveWeights, timezone });
+  const semantic = process.env.DUMP_LEGACY_PARSER !== '1'
+    ? interpret(text, now, corrections, { model: liveWeights, timezone }) : null;
+  const proposals = semantic?.cards ?? sortDump(text, now, corrections, { model: liveWeights, timezone });
   const shadowProposals = shadowState.status === 'shadowing' && shadowState.shadowVersion
-    ? sortDump(text, now, corrections, { model: modelWeights(shadowState.shadowVersion) ?? undefined, timezone })
+    ? (semantic ? interpret(text, now, corrections, {model:modelWeights(shadowState.shadowVersion) ?? undefined, timezone}).cards
+      : sortDump(text, now, corrections, { model: modelWeights(shadowState.shadowVersion) ?? undefined, timezone }))
     : null;
   const { data: dump, error: dumpError } = await supabase
     .from('dumps')
@@ -172,6 +177,8 @@ export async function POST(request: Request) {
     .single();
   if (dumpError || !dump) return unavailable();
 
+  const notice = semantic?.held.join(' ') || (proposals.length ? undefined : 'Saved in history. No action to confirm.');
+  if (!proposals.length) return NextResponse.json({ dump, items: [], notice }, noStore);
   const rows = proposals.map((p, position) => {
     const sp = shadowProposals?.[position] ?? null;
     return {
@@ -192,7 +199,7 @@ export async function POST(request: Request) {
       dateRole: p.dateRole, needsReview: p.needsReview, confidenceLabel: p.confidenceLabel, amountApproximate: p.amountApproximate,
       category: p.category, frequency: p.frequency, weekday: p.weekday, counterparty: p.counterparty, debtKind: p.debtKind,
       direction: p.direction, wealthCategory: p.wealthCategory, venue: p.venue, durationHours: p.durationHours,
-      question: p.question,
+      question: p.question, semantic: semantic ? {...semantic.cards[position].semantic, model:shadowState.liveVersion} : undefined,
       // Hidden shadow proposal: scored on confirm, stripped from responses.
       shadow: sp ? {
         liveVersion: shadowState.liveVersion, shadowVersion: shadowState.shadowVersion,
@@ -212,7 +219,7 @@ export async function POST(request: Request) {
   const { data: items, error: itemsError } = await supabase.from('dump_items').insert(rows).select('*');
   if (itemsError) return unavailable();
   return NextResponse.json(
-    { dump, items: (items ?? []).map(stripShadow), model: { live: shadowState.liveVersion, shadow: shadowState.shadowVersion, status: shadowState.status } },
+    { dump, notice, items: (items ?? []).map(stripShadow), model: { live: shadowState.liveVersion, shadow: shadowState.shadowVersion, status: shadowState.status } },
     { status: 201, ...noStore },
   );
 }

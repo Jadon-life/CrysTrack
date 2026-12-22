@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { interpret, filingError } from '@/lib/dump/decide';
+import { modelWeights } from '@/lib/dump-shadow';
 import { createClient } from '@/lib/supabase/server';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -14,7 +17,7 @@ const noStore = { headers: { 'Cache-Control': 'private, no-store' } };
 
 const schema = z
   .object({
-    action: z.enum(['confirm', 'dismiss']).default('confirm'),
+    action: z.enum(['confirm', 'dismiss']),
     correctedType: z.enum(['task', 'assignment', 'expense', 'income', 'goal', 'note', 'bill', 'budget', 'expected', 'debt']).optional(),
     counterparty: z.string().trim().min(1).max(255).optional(),
     title: z.string().trim().min(1).max(255).optional(),
@@ -87,6 +90,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       .update({ status: 'dismissed', reviewed_at: new Date().toISOString() })
       .eq('id', id)
       .eq('user_id', user.id)
+      .is('created_record_type', null)
       .in('status', ['proposed', 'needs_review'])
       .select('*')
       .maybeSingle();
@@ -97,6 +101,21 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   // Always-ask cards must be answered explicitly; no default filing.
   if (item.extracted?.question && !parsed.data.correctedType && !recordingFirmDate) {
     return NextResponse.json({ error: item.extracted.question }, { status: 400 });
+  }
+  const semantic = item.extracted?.semantic;
+  if (semantic && !recordingFirmDate) {
+    const {data: parent} = await supabase.from('dumps').select('raw_text')
+      .eq('id', item.dump_id).eq('user_id', user.id).maybeSingle();
+    const capture = new Date(semantic.capturedAt);
+    if (!parent || !Number.isFinite(capture.getTime())) return NextResponse.json({error:'Cannot verify capture.'},{status:409});
+    const original = interpret(parent.raw_text, capture, [], {
+      timezone:semantic.timezone, model:modelWeights(semantic.model) ?? undefined,
+    }).cards[item.position];
+    if (!original || original.raw !== item.raw_segment || original.semantic.role !== semantic.role ||
+        original.currency !== item.currency || original.amount !== (item.amount == null ? null : Number(item.amount)))
+      return NextResponse.json({error:'The original capture no longer matches this card.'},{status:409});
+    const reason = filingError(original, {...parsed.data, correctedType:parsed.data.correctedType ?? item.proposed_type});
+    if (reason) return NextResponse.json({error:reason},{status:409,...noStore});
   }
   const finalType = recordingFirmDate ? 'assignment' : parsed.data.correctedType ?? item.proposed_type;
   const title = parsed.data.title ?? item.title;
@@ -149,6 +168,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: 'Add a valid positive amount before confirming money.' }, { status: 400, ...noStore });
   }
 
+  // Reserve the pending card across all destinations, including edits to a dated task. An identical retry
+  // can resume a lost response using the same destination id.
+  if (semantic && !recordingFirmDate) {
+    const claim = 'filing-' + createHash('sha256').update(JSON.stringify(parsed.data)).digest('hex');
+    if (item.created_record_type !== claim) {
+      const {data:reserved} = await supabase.from('dump_items').update({created_record_type:claim})
+        .eq('id',id).eq('user_id',user.id).in('status',['proposed','needs_review'])
+        .is('created_record_type',null).select('id').maybeSingle();
+      if (!reserved) return NextResponse.json({error:'Already cancelled or filing. Refresh before retrying.'},{status:409});
+    }
+  }
   if (finalType === 'expense' || finalType === 'income') {
     if (!amount) return NextResponse.json({ error: 'Add the amount before confirming money.' }, { status: 400 });
     const { error } = await supabase.from('money_entries').upsert(
@@ -157,7 +187,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         user_id: user.id,
         type: finalType,
         amount,
-        date: item.event_date ? `${item.event_date}T12:00:00Z` : new Date().toISOString(),
+        date: item.event_date ? `${item.event_date}T12:00:00Z` : semantic?.capturedAt ?? new Date().toISOString(),
         source: 'dump',
         category: item.extracted?.category ?? null,
         note: item.course_code ? `${title} (${item.course_code})` : title,
@@ -192,7 +222,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       }
       const { error } = await supabase.from('money_entries').insert({
         id: item.id, user_id: user.id, type: 'saving', flow_kind: 'saving', amount,
-        date: item.event_date ? `${item.event_date}T12:00:00Z` : new Date().toISOString(),
+        date: item.event_date ? `${item.event_date}T12:00:00Z` : semantic?.capturedAt ?? new Date().toISOString(),
         source: 'dump', category: 'Savings', note: title, target_id: target.id,
       });
       if (error) return NextResponse.json({ error: 'Savings record was not created. Try again.' }, { status: 503, ...noStore });
@@ -486,8 +516,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   // Automatic shadow scoring: the user's final filing is ground truth.
   // Both live and shadow proposals are scored, the running per-user score
-  // updates, and the winner decision runs immediately (auto-promote /
-  // auto-discard per src/lib/dump-shadow.ts). Best-effort: shadow storage
+  // updates. Promotion recommendations are never persisted. Shadow storage
   // problems never fail a confirm the user already completed.
   let modelDecision: { action: string; reason: string; live: string } | null = null;
   const shadow = item.extracted?.shadow;
@@ -531,9 +560,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
           && state.liveVersion === shadow.liveVersion
           && state.shadowVersion === shadow.shadowVersion) {
           const result = applyScoredDump(state, { userId: user.id, live: liveScore, shadow: shadowScore });
-          await supabase.from('dump_model_state')
+          if (result.decision.action !== 'promote') await supabase.from('dump_model_state')
             .upsert(stateToRow(result.state), { onConflict: 'user_id' });
-          if (result.decision.action !== 'continue') {
+          if (result.decision.action === 'discard') {
             modelDecision = {
               action: result.decision.action,
               reason: result.decision.reason,

@@ -45,6 +45,7 @@ type Item = {
     direction?: string | null; wealthCategory?: string | null; venue?: string | null; durationHours?: number | null;
     dateRole?: "deadline" | "scheduled" | null;
     question?: string | null;
+    semantic?: { disposition: string; role: string };
   } | null;
   final_type?: string | null;
   created_record_type?: string | null;
@@ -227,6 +228,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
       const data = await post('/api/dumps', {
         text: text.trim(),
         idempotencyKey: crypto.randomUUID(),
+        capturedAt: new Date().toISOString(),
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Africa/Lagos',
       });
       if (isQueued(data)) {
@@ -238,12 +240,13 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
       }
       const fresh: Item[] = (data.items ?? []).filter((item: Item) => ['proposed', 'needs_review'].includes(item.status) && !removedIds.current.has(item.id));
       if (fresh.length === 0) {
+        if (data.notice) { setMessage(data.notice); setText(''); return; }
         setMessage('No reviewable items were returned. Your input is still here; try again.');
         return;
       }
       setItems(prev => [...fresh, ...prev.filter(item => !fresh.some(created => created.id === item.id))]);
       setReviewIds(fresh.map(item => item.id));
-      setReviewMessage(null);
+      setReviewMessage(data.notice ?? null);
       setText('');
       onCompactOpenChange?.(false);
       setSheetOpen(true);
@@ -286,6 +289,10 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
     const correctedType = edits[item.id];
     // Always-ask cards (e.g. bare "collected 3k from Faith") cannot file
     // on a default: the owner must choose the type first.
+    if (action === 'confirm' && item.extracted?.semantic?.disposition === 'blocked') {
+      setReviewMessage(item.extracted.question ?? 'This operation requires manual review.');
+      return 'failed';
+    }
     if (action === 'confirm' && item.extracted?.question && !correctedType) {
       setReviewMessage(item.extracted.question);
       return 'failed';
@@ -705,7 +712,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                     <button
                       type="button"
                       onClick={() => void actOne(item, 'confirm')}
-                      disabled={Boolean(item.extracted?.question && !edits[item.id]) || confirmingAll || actingId !== null}
+                      disabled={item.extracted?.semantic?.disposition === 'blocked' || Boolean(item.extracted?.question && !edits[item.id]) || confirmingAll || actingId !== null}
                       aria-label={`Confirm ${item.title}`}
                       className="inline-flex min-h-10 items-center gap-1 rounded-lg bg-[#1E7EA0]/20 px-3 text-xs font-semibold text-[#E6F8FF] disabled:opacity-40"
                     >

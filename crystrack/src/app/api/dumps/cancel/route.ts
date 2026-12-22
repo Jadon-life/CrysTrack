@@ -17,8 +17,12 @@ export async function POST(request: Request) {
   const { error } = await supabase.from('dump_items')
     .update({ status: 'dismissed', reviewed_at: new Date().toISOString() })
     .eq('user_id', user.id)
+    .is('created_record_type', null)
     .in('id', itemIds)
     .in('status', ['proposed', 'needs_review']);
   if (error) return NextResponse.json({ error: 'Could not cancel the dump. Please retry.' }, { status: 503, headers });
+  const {data: busy,error: checkError} = await supabase.from('dump_items').select('id')
+    .eq('user_id',user.id).in('id',itemIds).like('created_record_type','filing-%').limit(1);
+  if (checkError || busy?.length) return NextResponse.json({error:'Filing in progress. Refresh to check the remaining items.'},{status:409,headers});
   return NextResponse.json({ cancelled: true }, { headers });
 }

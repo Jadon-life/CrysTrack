@@ -1,0 +1,164 @@
+import { classifySegment, type DumpCorrection, type DumpItemType, type SortDumpOptions } from '../dump-sorter';
+import type { Frame } from './frames';
+
+export const moneyTypes = new Set<DumpItemType>(['income','expense','bill','budget','expected','debt']);
+
+function education(text: string): DumpItemType | undefined {
+  if (/\b(assignment|homework|exam|test|quiz|coursework)\b/i.test(text) ||
+      /\b(submit|submission|due)\b/i.test(text) && /\b(report|essay|project)\b/i.test(text)) return 'assignment';
+  if (/\b(learn|master|become|improve|develop proficiency)\b/i.test(text) &&
+      !/\b(tonight|today|tomorrow|minutes?|hours?|chapter|lesson)\b/i.test(text)) return 'goal';
+  if (/^(?:i (?:need to|must|will) )?(study|revise|practice|learn|read)\b/i.test(text) &&
+      /\b(tonight|today|tomorrow|minutes?|hours?|chapter|lesson)\b/i.test(text)) return 'task';
+}
+
+function debt(f: Frame) {
+  const repayment = /\b(repaid|repay|paid .{0,40}back|paid back|repayment|returned .{0,40}lent)\b/i.test(f.raw);
+  const declaration = /\bowes?\b/i.test(f.raw);
+  const borrowing = /\b(borrowed|borrow|loan)\b/i.test(f.raw);
+  const lending = /\b(lent|lend|loaned)\b/i.test(f.raw);
+  if (!repayment && !declaration && !borrowing && !lending) return;
+  const owner = f.actor==='owner';
+  const party = owner ? /\b(?:from|to|lent|lend|owe|repaid|paid)\s+([A-Za-z][\w'-]*)/i.exec(f.raw)?.[1] : f.actor;
+  const named = party && !/^(?:me|him|her|them|my|the|a|an|back|NGN|USD|money|cash|lender|creditor|unidentified lender|a lender|the lender)$/i.test(party);
+  return {
+    operation:repayment ? 'repayment' : declaration ? 'balance' : 'origination',
+    liability:owner ? !lending || repayment : lending && !repayment,
+    party:named ? party : null,
+  };
+}
+
+export function resolve(f:Frame, now:Date, options:SortDumpOptions, memory:DumpCorrection[], elliptical:boolean) {
+  const reading = elliptical ? 'paid '+f.raw : f.raw;
+  const p = classifySegment(reading,now,[],options);
+  p.raw = f.raw;
+  const loan = debt(f);
+  const amount = f.money[0];
+  const academic = education(f.raw);
+  const salary = /\b(salary|wages|paycheck)\b/i.test(f.raw);
+  const deposit = /\b(deposited|contributed)\b/i.test(f.raw) && /\b(savings|toward|target)\b/i.test(f.raw);
+  const bill = /\b(bill|subscription)\b/i.test(f.raw) && !!p.frequency;
+  const budget = /\b(budget|limit|cap|below|at most)\b/i.test(f.raw) && !!amount;
+  const paid = /\b(spent|paid|bought|purchased)\b/i.test(f.raw) || elliptical;
+  const toOwner = f.recipient==='owner' || /\bpaid my (?:\w+ ){0,3}invoice\b/i.test(f.raw);
+  let block: string | null = null;
+  let ask: string | null = null;
+  let role = 'none';
+  if (amount) {
+    p.amount = amount.invalid ? null : Number(amount.value);
+    p.currency = amount.currency;
+  }
+  if (f.attributed || (f.actor!=='owner' && !toOwner && !budget && !bill && !academic &&
+      (paid || loan || amount || salary))) {
+    p.type='note';
+    p.title=f.raw;
+    role='reported';
+  } else if (loan) {
+    p.type='debt';
+    p.debtKind=loan.liability ? 'liability' : 'receivable';
+    p.counterparty=loan.party;
+    role=loan.operation;
+    if (loan.operation!=='origination') block='Match the existing debt in Wealth. This must not create another loan.';
+    else if (!loan.party) ask='Who is the loan with?';
+    else block='Record this loan in Wealth. Dump cannot guarantee a single cash movement on concurrent retries.';
+  } else if (!amount && /^(?:collect|pick up|fetch|bring|return)\s+(?:the|my|a|an)\b/i.test(f.raw)) {
+    p.type='task';
+  } else if (amount && /\brefund(?:ed)?\b/i.test(f.raw)) {
+    role='refund';
+    p.type='note';
+    p.title=f.raw;
+    block='Match this refund to the original expense in Wealth.';
+  } else if (amount && /\b(?:fee|dues|bill|rent)\b/i.test(f.raw) && /\bdue\b/i.test(f.raw) && !p.frequency && !paid) {
+    p.type='expected';
+    p.direction='expense';
+    p.frequency='one_off';
+    ask='Confirm this is a one-time upcoming payment.';
+  } else if (amount && !toOwner && /\b(sent|transferred|moved)\b/i.test(f.raw) && !/\bsavings\b/i.test(f.raw)) {
+    // A blocked display card has no writable transaction type.
+    p.type='note';
+    p.title=f.raw;
+    role='money_movement';
+    block='Was this spending, a loan, a repayment or a transfer? Clarify in Wealth.';
+  } else if (academic && !paid) {
+    p.type=academic;
+  } else if (deposit || /\bsave toward\b/i.test(f.raw) || (p.type==='goal' && p.category==='savings')) {
+    p.type='goal';
+    role=deposit || /\b(saved|moved|put|transferred)\b/i.test(f.raw) ? 'contribution' : 'target';
+    p.category=role==='contribution' ? 'savings' : null;
+    if (role==='target' && !amount) ask='What is the savings target?';
+    else block='Choose the intended savings target in Wealth.';
+  } else if (budget) {
+    p.type='budget';
+    role='cap';
+    block='Set this limit for the intended month in Wealth.';
+  } else if (bill && !paid) {
+    p.type='bill';
+    role='obligation';
+    if (!p.date) ask='When does this bill first fall due?';
+  } else if (toOwner && /\b(invoice|upkeep|gift|allowance|refund)\b/i.test(f.raw)) {
+    p.type='income';
+  } else if (salary && (toOwner || f.actor==='owner')) {
+    p.type='income';
+  } else if (paid && !toOwner) {
+    p.type='expense';
+  } else if (toOwner && amount && !/\b(client|invoice|refund|gift|allowance)\b/i.test(f.raw)) {
+    p.type='expected';
+    p.direction='income';
+    block='Is this a gift, a loan or a repayment? Clarify before recording money.';
+  } else if (!amount && !p.amount && !moneyTypes.has(p.type) && memory.length) {
+    const learned=classifySegment(reading,now,memory,options);
+    if (!moneyTypes.has(learned.type) && learned.category!=='savings') p.type=learned.type;
+  }
+  if (moneyTypes.has(p.type)) {
+    if (/\b(?:transfer(?:red)?|moved)\b/i.test(f.raw) && /\b(?:my own|between|own account)\b/i.test(f.raw))
+      block='Transfers between accounts must not be counted as income or spending.';
+    if (amount && /^i\s+(?:spend|pay|buy)\b/i.test(f.raw) && /\b(?:this morning|earlier|yesterday|last night)\b/i.test(f.raw)) {
+      p.type='expense';
+      ask='Confirm that you already made this payment.';
+    } else if (/\b(?:pay|buy|spend|send)\b/i.test(f.raw) && !paid && !budget && !bill && !loan && !toOwner) {
+      p.type='expected';
+      p.direction='expense';
+      block='Confirm this intended payment separately. No money has been recorded.';
+    }
+    if (p.type==='budget' && !budget) block='Check whether this is a spending limit or a transaction.';
+    if (p.type==='bill' && !p.date) block='Specify the first due date in Wealth.';
+    if (p.type==='expense' && /\b(sent|transferred|moved)\b/i.test(f.raw) && !paid)
+      block='Clarify the purpose of this transfer before recording an expense.';
+    if (p.type==='income' && !salary && !/\b(?:received|income|client|invoice|gift|refunded|refund|allowance|earned|credited|upkeep)\b/i.test(f.raw))
+      block='Clarify the source of this incoming money.';
+    if (p.type==='debt' && !loan) block='Clarify the debt and counterparty in Wealth.';
+    if (p.type==='expense' && !paid && f.actor!=='owner') block='Confirm who made this purchase.';
+    if (p.type==='expense' && /\b(?:tomorrow|next week|next month)\b/i.test(f.raw))
+      block='Check the future date before recording a completed payment.';
+    if (f.modality!=='actual' && !budget && !bill) {
+      if (p.type!=='debt') {
+        p.direction=toOwner || p.type==='income' ? 'income' : 'expense';
+        p.type='expected';
+      }
+      block='Confirm the condition or plan first. No completed transaction was stated.';
+    }
+    if (p.type==='expected' && !p.direction) block='Clarify the direction of this possible payment.';
+    if (!p.amount) ask='Enter the amount in NGN before confirming.';
+    if (p.currency && p.currency!=='NGN') block='Preserve the original currency and use Wealth for conversion.';
+    if (amount?.invalid || f.money.length>1 || p.amountApproximate) block='Check the exact amount and its purpose before filing.';
+    if (role==='none') role=p.type;
+  } else if (role!=='contribution' && role!=='money_movement' && role!=='refund') {
+    p.amount=null;
+    p.currency=null;
+    p.category=null;
+  }
+  if (p.type!=='debt') p.debtKind=p.counterparty=null;
+  if (p.type!=='expected') p.direction=null;
+  if (f.modality==='uncertain' && !moneyTypes.has(p.type)) {
+    p.dateCertainty='tentative';
+    ask='Is the date firm or still tentative?';
+  }
+  if (p.type==='assignment' && /\b(by|deadline|due)\b/i.test(f.raw)) p.dateRole='deadline';
+  if (f.modality==='conditional' && role!=='reported') block='This depends on a condition. Keep it for review.';
+  if (role==='reported') {
+    p.question=null;
+    p.date=null;
+    p.dateCertainty='unknown';
+  }
+  return {f,p,role,block,ask:ask ?? p.question};
+}
