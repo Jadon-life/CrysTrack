@@ -38,7 +38,14 @@ export function interpret(text:string, now:Date | null, corrections:DumpCorrecti
       continue;
     }
     if (f.negative && !f.attributed && !/\b(not sure|not confirmed|not yet decided)\b/i.test(f.raw)) continue;
-    if (prev && f.link==='continuation' && prev.f.attributed && !/^I\b/.test(f.raw)) f.attributed=true;
+    if (prev && f.link==='continuation' && /\b(?:said|says|reported|wrote)$/i.test(prev.f.raw)) {
+      f.attributed=true;
+      f.speaker=prev.f.actor;
+      f.actor='owner';
+      f.start=prev.f.start;
+      f.raw=text.slice(prev.f.start,f.end);
+      events.pop();
+    }
     const elliptical=!!prev && prev.p.type==='expense' && !!f.money.length &&
       /^(?:NGN\s*|[₦$£€])?\d[\d,.]*k?\s+(?:for|on)\b/i.test(f.raw);
     if (elliptical) f.predicate='pay';
@@ -90,6 +97,8 @@ export function filingError(card: ReturnType<typeof interpret>['cards'][number],
   const {semantic:s}=card;
   if (s.disposition==='blocked') return card.question || 'This operation cannot be filed here.';
   const type=edit.correctedType ?? card.type;
+  if (s.frame.actor !== 'owner' && ['task','goal','assignment'].includes(type))
+    return 'This action belongs to another person and cannot be filed as the owner’s record.';
   const financial=moneyTypes.has(card.type);
   if (type!==card.type && (financial || moneyTypes.has(type as typeof card.type) || s.frame.attributed))
     return 'This change would alter who moved money or its purpose. Review the original capture.';
@@ -101,7 +110,6 @@ export function filingError(card: ReturnType<typeof interpret>['cards'][number],
     if (!value || !Number.isFinite(value) || Number(value.toFixed(2))!==value || value>100000000)
       return 'Enter a positive amount with at most two decimal places.';
     if (card.currency && card.currency!=='NGN') return 'Use Wealth for foreign currency.';
-    if (card.amount!==null && value!==card.amount) return 'Amount differs from the capture. Submit the corrected amount as a new capture.';
     if (s.frame.negative || s.frame.attributed || s.frame.modality==='conditional') return 'No verified owner transaction.';
   }
   return null;

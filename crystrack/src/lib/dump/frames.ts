@@ -22,11 +22,14 @@ function mentions(c: Clause) {
 
 export function frame(c: Clause) {
   const text = c.raw.replace(/’/g,"'");
-  const speech = /\b(said|says|told me|reported|wrote)\b|["“]|^'/i.exec(text);
-  const predicate = /\b(paid|pay|spent|spend|buy|bought|deposited|saved?|received|sent|send|lent|lend|borrowed|borrow|repaid|repay|owe[sd]?|returned|submit|finish|learn|study|read|call|print|limit|keep)\b/i.exec(text);
+  // Quotation marks can mark a title. Attribution needs an actual reporting verb.
+  const speech = /\b(said|says|told me|reported|wrote)\b/i.exec(text);
+  const predicate = /\b(remind|reminded|reminds|paid|pay|spent|spend|buy|bought|deposited|saved?|received|sent|send|lent|lend|borrowed|borrow|repaid|repay|owe[sd]?|returned|submit|finish|learn|study|read|call|print|limit|keep|test)\b/i.exec(text);
   const subject = predicate ? text.slice(0,predicate.index).trim() : '';
   const other = subject && !/^(i\b|we\b|please\b|today\b|yesterday\b|tomorrow\b|don't\b|never\b|if\b|actually\b|and\b|but\b)/i.test(subject);
-  const actor = speech ? text.slice(0,speech.index).trim() || 'unknown' : other ? subject.replace(/\s+(may|might|will|has|just|did not)$/i,'') : 'owner';
+  const actor = speech ? text.slice(0,speech.index).trim() || 'unknown'
+    : /^(?:MTH|MATH|PHY|CSC|CHM|BIO|CPE|GST|ECO|ENG)\s*\d{2,4}$/i.test(subject) ? 'owner'
+    : other ? subject.replace(/\s+(may|might|will|has|just|did not)$/i,'') : 'owner';
   const object = predicate ? text.slice(predicate.index+predicate[0].length).trim() : text;
   const recipient = /^me\b|\bmy account\b/i.test(object) ? 'owner'
     : /^(?:to\s+)?([A-Z][a-z]+)\b/.exec(object)?.[1] ?? null;

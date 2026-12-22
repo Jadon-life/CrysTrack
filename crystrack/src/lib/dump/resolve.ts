@@ -4,8 +4,12 @@ import type { Frame } from './frames';
 export const moneyTypes = new Set<DumpItemType>(['income','expense','bill','budget','expected','debt']);
 
 function education(text: string): DumpItemType | undefined {
-  if (/\b(assignment|homework|exam|test|quiz|coursework)\b/i.test(text) ||
-      /\b(submit|submission|due)\b/i.test(text) && /\b(report|essay|project)\b/i.test(text)) return 'assignment';
+  if (/\b(test|check|try)\s+(?:my\s+)?(?:website|site|app|code|phone|wifi|device)\b/i.test(text)) return 'task';
+  if (/^(?:i\s+)?(?:study|revise|practice)\b/i.test(text) && /\b(exam|test|quiz|course|subject|paper)\b/i.test(text)) return 'task';
+  if (/\b(?:assignment|homework|exam|test|quiz|coursework)\b/i.test(text) &&
+      (/\b(?:MTH|MATH|PHY|CSC|CHM|BIO|CPE|GST|ECO|ENG)\s*\d{2,4}\b/i.test(text) ||
+       /\b(?:assignment|homework|coursework|exam|quiz)\b/i.test(text) || /\bsubmit(?:ted)?\b/i.test(text))) return 'assignment';
+  if (/\b(submit|submission|due)\b/i.test(text) && /\b(report|essay|project)\b/i.test(text)) return 'assignment';
   if (/\b(learn|master|become|improve|develop proficiency)\b/i.test(text) &&
       !/\b(tonight|today|tomorrow|minutes?|hours?|chapter|lesson)\b/i.test(text)) return 'goal';
   if (/^(?:i (?:need to|must|will) )?(study|revise|practice|learn|read)\b/i.test(text) &&
@@ -48,8 +52,7 @@ export function resolve(f:Frame, now:Date, options:SortDumpOptions, memory:DumpC
     p.amount = amount.invalid ? null : Number(amount.value);
     p.currency = amount.currency;
   }
-  if (f.attributed || (f.actor!=='owner' && !toOwner && !budget && !bill && !academic &&
-      (paid || loan || amount || salary))) {
+  if (f.attributed || (f.actor!=='owner' && !toOwner)) {
     p.type='note';
     p.title=f.raw;
     role='reported';

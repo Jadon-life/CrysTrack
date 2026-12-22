@@ -25,7 +25,7 @@ function load(f) {
   );
   return mod.exports;
 }
-const {interpret}=load('src/lib/dump/decide.ts');
+const {interpret,filingError}=load('src/lib/dump/decide.ts');
 const {sortDump}=load('src/lib/dump-sorter.ts');
 const read=name=>fs.readFileSync('tests/fixtures/'+name+'.jsonl','utf8').trim().split('\n').map(JSON.parse);
 const pilot=read('dump-development'), history=read('dump-intelligence-v3-development-seed');
@@ -88,6 +88,9 @@ for(const weights of ['dump-model-live','dump-model']){
   const first=t=>parse(t).cards[0];
   assert.equal(first('I need to learn web dev.').type,'goal');
   assert.equal(first('Study HTML for one hour tonight.').type,'task');
+  assert.equal(first('Study for my exam tonight.').type,'task');
+  assert.equal(first('MTH101 test tomorrow.').type,'assignment');
+  assert.equal(first('Test my website tonight.').type,'task');
   assert.equal(first('Finish my CSS assignment by Friday.').type,'assignment');
   assert.equal(first('PHY101 test might be next Friday').dateCertainty,'tentative');
   assert.equal(first('I need to have a Maths textbook by 7th of next month').date,'2027-01-07');
@@ -111,6 +114,13 @@ for(const weights of ['dump-model-live','dump-model']){
   const quote='Ada said “I paid 5k, then bought a hat.”';
   assert.equal(parse(quote,now,[{rawSegment:quote,proposedType:'note',correctedType:'expense'}]).cards[0].type,'note');
   assert.equal(parse('Call Ada and I repaid John 2k').decision,'partial_review');
+  assert.equal(first('Read Things Fall Apart tonight.').type,'task');
+  assert.equal(parse('Ada said I paid 5k.').cards[0].type,'note');
+  const sister=parse('My sister will submit her assignment Friday.').cards[0];
+  assert.equal(sister.type,'note');
+  assert.equal(sister.semantic.frame.actor,'My sister');
+  assert.equal(first('Remind me to call my sister.').type,'task');
+  assert.equal(filingError(sister,{correctedType:'assignment'}).includes('another person'),true);
  });
  if(process.env.DUMP_BENCH) test(weights+' warm latency',()=>{
   const sample=history.map(r=>r.input);
@@ -133,18 +143,20 @@ for(const weights of ['dump-model-live','dump-model']){
 test('synthetic owner-scoped confirmation, cancellation and retry',async()=>{
  const id=crypto.randomUUID();
  let owner='A';
+ let moneyRecord=null;
  const raw='I paid NGN 800 for transport';
  const semantic=interpret(raw,now).cards[0].semantic;
  const item={id,user_id:'A',status:'proposed',raw_segment:raw,proposed_type:'expense',amount:800,currency:'NGN',
   dump_id:'parent',position:0,title:'Fare',extracted:{semantic:{...semantic,model:'candidate-r24-2026-12'}},created_record_type:null};
  const writes=[];
  const client={auth:{getUser:async()=>({data:{user:{id:owner}}})},from(table){
-  const row=table==='dumps'?{id:'parent',user_id:'A',raw_text:raw}:item;
+  const row=table==='dumps'?{id:'parent',user_id:'A',raw_text:raw}:table==='money_entries'?(moneyRecord??{id:null}):item;
   let patch,ok=true;
   const exec=()=>{if(ok&&patch)Object.assign(row,patch);return {data:ok?{...row}:null,error:null}};
   return {select(){return this},eq(k,v){ok=ok&&row[k]===v;return this},is(k,v){return this.eq(k,v)},
    in(k,a){ok=ok&&a.includes(row[k]);return this},update(p){patch=p;return this},
-   maybeSingle:exec,single:exec,upsert(data){writes.push({table,data});return {error:null}},
+   maybeSingle:()=>ok?exec():{data:null,error:null},single:()=>ok?exec():{data:null,error:null},upsert(data){
+    writes.push({table,data}); if(table==='money_entries'&&!moneyRecord)moneyRecord={...data};return {error:null};},
    insert(){return {error:null}}};
  }};
  const mod={};
@@ -157,19 +169,26 @@ test('synthetic owner-scoped confirmation, cancellation and retry',async()=>{
  owner='A';
  assert.equal(await post({}),400);
  assert.equal(await post({action:'confirm',correctedType:'debt'}),409);
- assert.equal(await post({action:'confirm',amount:801}),409);
+ item.created_record_type='filing-failed-before-write';
+ assert.equal(await post({action:'confirm',amount:801}),200);
+ assert.equal(moneyRecord.amount,801);
+ assert.equal(item.amount,801);
+ assert.equal(await post({action:'confirm',amount:801}),200);
+ assert.equal(writes.length,1);
+ item.status='proposed'; item.created_record_type='filing-interrupted'; moneyRecord={id,user_id:'A',source:'dump',type:'expense',amount:801};
+ assert.equal(await post({action:'confirm',amount:801}),200);
+ assert.equal(writes.length,1);
+ moneyRecord=null; item.status='proposed'; item.amount=800; item.created_record_type=null;
  assert.equal(await post({action:'dismiss'}),200);
  assert.equal(await post(),409);
- assert.equal(writes.length,0);
+ assert.equal(writes.length,1);
  item.status='proposed';
  item.created_record_type='filing-other-request';
- assert.equal(await post(),409);
+ assert.equal(await post(),200);
  assert.equal(await post({action:'dismiss'}),409);
- assert.equal(writes.length,0);
- item.created_record_type=null;
- assert.equal(await post(),200);
- assert.equal(await post(),200);
- assert.equal(writes.length,1);
- assert.equal(writes[0].data.user_id,'A');
- assert.equal(writes[0].data.amount,800);
+ assert.equal(writes.length,2);
+ item.status='proposed'; item.created_record_type='filing-stale'; moneyRecord=null;
+ assert.deepEqual(await Promise.all([post(),post()]),[200,200]);
+ assert.equal(moneyRecord.id,id);
+ assert.equal(writes.filter(x=>x.data.id===id).length,4);
 });

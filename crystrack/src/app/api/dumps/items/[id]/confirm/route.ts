@@ -71,6 +71,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (item.status === 'dismissed' && parsed.data.action === 'confirm') {
     return NextResponse.json({ error: 'This item was cancelled and cannot be filed.' }, { status: 409, ...noStore });
   }
+  if (item.status === 'confirmed' && parsed.data.action === 'dismiss') {
+    return NextResponse.json({ error: 'This item was already confirmed and cannot be cancelled.' }, { status: 409, ...noStore });
+  }
   if (!recordingFirmDate && (item.status === 'confirmed' || item.status === 'dismissed')) {
     if (item.final_type === 'task' && item.event_date && item.extracted?.dateRole && (
       parsed.data.action !== 'confirm' || (parsed.data.correctedType && parsed.data.correctedType !== 'task') ||
@@ -112,7 +115,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       timezone:semantic.timezone, model:modelWeights(semantic.model) ?? undefined,
     }).cards[item.position];
     if (!original || original.raw !== item.raw_segment || original.semantic.role !== semantic.role ||
-        original.currency !== item.currency || original.amount !== (item.amount == null ? null : Number(item.amount)))
+        original.currency !== item.currency)
       return NextResponse.json({error:'The original capture no longer matches this card.'},{status:409});
     const reason = filingError(original, {...parsed.data, correctedType:parsed.data.correctedType ?? item.proposed_type});
     if (reason) return NextResponse.json({error:reason},{status:409,...noStore});
@@ -173,13 +176,37 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (semantic && !recordingFirmDate) {
     const claim = 'filing-' + createHash('sha256').update(JSON.stringify(parsed.data)).digest('hex');
     if (item.created_record_type !== claim) {
-      const {data:reserved} = await supabase.from('dump_items').update({created_record_type:claim})
-        .eq('id',id).eq('user_id',user.id).in('status',['proposed','needs_review'])
-        .is('created_record_type',null).select('id').maybeSingle();
-      if (!reserved) return NextResponse.json({error:'Already cancelled or filing. Refresh before retrying.'},{status:409});
+      // A stale reservation is recoverable only when no destination exists.
+      // All current destinations are owner scoped and use this Dump UUID as
+      // their idempotency key. Debt origination stays blocked by the resolver.
+      const {data:existingMoney,error:reconcileError} = await supabase.from('money_entries')
+        .select('id,type,amount,source').eq('id',id).eq('user_id',user.id).maybeSingle();
+      if (reconcileError) return NextResponse.json({error:'Could not reconcile the previous filing. Refresh and retry.'},{status:503,...noStore});
+      if (existingMoney) {
+        const expectedType = finalType === 'goal' ? 'saving' : finalType;
+        if (existingMoney.source !== 'dump' || existingMoney.type !== expectedType || Number(existingMoney.amount) !== amount)
+          return NextResponse.json({error:'A previous filing exists with different details. It was not duplicated.'},{status:409,...noStore});
+        createdRecordType = finalType === 'goal' ? 'savings_contribution' : 'money_entry';
+        createdRecordId = id;
+      }
+      const reserve = supabase.from('dump_items').update({created_record_type:claim})
+        .eq('id',id).eq('user_id',user.id).in('status',['proposed','needs_review']);
+      if (item.created_record_type) reserve.eq('created_record_type',item.created_record_type);
+      else reserve.is('created_record_type',null);
+      const {data:reserved} = await reserve.select('id').maybeSingle();
+      if (!reserved) {
+        const {data:latest,error:readError} = await supabase.from('dump_items').select('status,created_record_type')
+          .eq('id',id).eq('user_id',user.id).maybeSingle();
+        // Another identical request may have won the CAS. Its destination
+        // writes are keyed by this item UUID, so sharing that claim is safe.
+        if (readError || latest?.status !== 'proposed' && latest?.status !== 'needs_review' || latest?.created_record_type !== claim)
+          return NextResponse.json({error:'Already cancelled or filing. Refresh before retrying.'},{status:409});
+      }
     }
   }
-  if (finalType === 'expense' || finalType === 'income') {
+  if (createdRecordType) {
+    note = 'Recovered the existing filing — no duplicate was created.';
+  } else if (finalType === 'expense' || finalType === 'income') {
     if (!amount) return NextResponse.json({ error: 'Add the amount before confirming money.' }, { status: 400 });
     const { error } = await supabase.from('money_entries').upsert(
       {
@@ -195,6 +222,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       { onConflict: 'id', ignoreDuplicates: true },
     );
     if (error) return NextResponse.json({ error: 'Money record was not created. Try again.' }, { status: 503, ...noStore });
+    const {data:written} = await supabase.from('money_entries').select('type,amount,source')
+      .eq('id',item.id).eq('user_id',user.id).maybeSingle();
+    if (!written || written.source !== 'dump' || written.type !== finalType || Number(written.amount) !== amount)
+      return NextResponse.json({error:'A concurrent filing used different details. No second record was created.'},{status:409,...noStore});
     createdRecordType = 'money_entry';
     createdRecordId = item.id;
   } else if (finalType === 'goal' && item.extracted?.category === 'savings') {
@@ -226,6 +257,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         source: 'dump', category: 'Savings', note: title, target_id: target.id,
       });
       if (error) return NextResponse.json({ error: 'Savings record was not created. Try again.' }, { status: 503, ...noStore });
+      const {data:written} = await supabase.from('money_entries').select('type,amount,source')
+        .eq('id',item.id).eq('user_id',user.id).maybeSingle();
+      if (!written || written.type !== 'saving' || written.source !== 'dump' || Number(written.amount) !== amount)
+        return NextResponse.json({error:'A concurrent filing used different details. No second contribution was created.'},{status:409,...noStore});
       const { error: targetError } = await supabase.rpc('adjust_target', { target_uuid: target.id, amount_delta: amount });
       if (targetError) {
         await supabase.from('money_entries').delete().eq('id', item.id).eq('user_id', user.id);
