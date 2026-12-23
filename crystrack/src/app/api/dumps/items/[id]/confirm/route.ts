@@ -94,7 +94,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       const original = interpret(parent.raw_text, capture, [], {
         timezone: semantic.timezone, model: modelWeights(semantic.model) ?? undefined,
       }).cards[item.position];
-      if (!original || original.raw !== item.raw_segment || original.semantic.role !== semantic.role || original.currency !== item.currency) {
+      if (!original || original.raw !== item.raw_segment || original.semantic.role !== semantic.role || original.currency !== item.currency ||
+          (semantic.role === 'contribution' && (original.title !== item.title || (parsed.data.title && parsed.data.title !== original.title)))) {
         return NextResponse.json({ error: 'The original capture no longer matches this card.' }, { status: 409, ...noStore });
       }
       const reason = filingError(original, { ...parsed.data, correctedType: parsed.data.correctedType ?? item.proposed_type });
@@ -104,7 +105,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const finalType = recordingFirmDate ? 'assignment' : parsed.data.correctedType ?? item.proposed_type;
     const amount = parsed.data.amount !== undefined ? parsed.data.amount : (item.amount != null ? Number(item.amount) : null);
     const moneyFiling = ['expense', 'income', 'bill', 'budget', 'expected', 'debt'].includes(finalType)
-      || (finalType === 'goal' && item.extracted?.category === 'savings');
+      || (finalType === 'goal' && ['savings','savings_target'].includes(item.extracted?.category));
     if (moneyFiling && item.currency && item.currency !== 'NGN') {
       return NextResponse.json({ error: 'This amount is in a foreign currency. Keep it waiting and use the Wealth currency-aware entry flow; it cannot be safely filed as naira.' }, { status: 400, ...noStore });
     }

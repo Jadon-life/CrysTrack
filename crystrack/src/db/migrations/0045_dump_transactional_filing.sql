@@ -198,6 +198,15 @@ BEGIN
   END IF;
 
   kind := CASE WHEN transition_name = 'firm_date' THEN 'assignment' ELSE coalesce(p_input->>'correctedType', original.proposed_type) END;
+  -- Only the stored reading can select a savings destination. Older cards
+  -- without an explicit role must never post to an arbitrary first target.
+  IF p_input->>'category' IN ('savings','savings_target') OR
+    (original.extracted->>'category' IN ('savings','savings_target') AND
+      (p_input ? 'category' OR kind <> 'goal' OR original.proposed_type <> 'goal'
+       OR original.extracted #>> '{semantic,role}' IS DISTINCT FROM
+          (CASE original.extracted->>'category' WHEN 'savings' THEN 'contribution' ELSE 'target' END))) THEN
+    RAISE EXCEPTION 'Review the intended savings goal in Wealth.' USING ERRCODE='PT400';
+  END IF;
   -- Authorize the transition from the locked proposal, before merging edits.
   -- Only pre-semantic cards omit the key. A present but malformed frame
   -- cannot fall back to the legacy filing path.
@@ -228,7 +237,7 @@ BEGIN
       ) THEN
         RAISE EXCEPTION 'This correction changes the purpose or ownership of the capture.' USING ERRCODE = 'PT400';
       END IF;
-      IF kind = 'budget' OR original.extracted->>'category' = 'savings' OR p_input->>'category' = 'savings'
+      IF kind = 'budget'
         OR (p_input ? 'direction' AND p_input->>'direction' IS DISTINCT FROM original.extracted->>'direction') THEN
         RAISE EXCEPTION 'Review this financial operation in Wealth.' USING ERRCODE = 'PT400';
       END IF;
@@ -236,7 +245,15 @@ BEGIN
       -- person when the stored frame explicitly identifies the owner as recipient.
       IF kind <> 'note' AND (
         frame->'attributed' <> 'false'::jsonb OR frame->'negative' <> 'false'::jsonb
-        OR frame->>'modality' = 'conditional' OR (kind = ANY(personal_types) AND event_role <> 'none')
+        OR frame->>'modality' = 'conditional'
+        OR (kind = ANY(personal_types) AND event_role <> 'none' AND NOT (
+          kind = 'goal' AND (
+            (event_role='target' AND original.extracted->>'category' IS NOT DISTINCT FROM 'savings_target'
+              AND frame->>'modality' IN ('actual','planned'))
+            OR (event_role='contribution' AND original.extracted->>'category' IS NOT DISTINCT FROM 'savings'
+              AND frame->>'modality'='actual' AND original.amount IS NOT NULL
+              AND coalesce(p_input->>'title',original.title)=original.title)
+          )))
         OR (NOT owner_action AND NOT (kind = 'income' AND frame->>'recipient' IS NOT DISTINCT FROM 'owner'
           AND frame->>'ownership' IS NOT DISTINCT FROM 'recipient'))
       ) THEN
@@ -263,6 +280,9 @@ BEGIN
         END IF;
       ELSIF disposition = 'clarify' OR question IS NOT NULL THEN
         IF (CASE
+          WHEN question = 'Enter the savings goal amount in NGN before confirming.' THEN
+            kind = 'goal' AND event_role = 'target' AND original.amount IS NULL
+              AND jsonb_typeof(p_input->'amount') = 'number'
           WHEN question = 'Enter the amount in NGN before confirming.' THEN
             kind IN ('expense','income','bill','expected','debt') AND original.amount IS NULL
               AND jsonb_typeof(p_input->'amount') = 'number'
@@ -331,14 +351,23 @@ BEGIN
     WHEN item.event_date IS NULL OR item.event_date=(capture_time AT TIME ZONE capture_zone)::date THEN capture_time
     ELSE event_time END;
 
-  IF kind IN ('expense','income','bill','budget','expected','debt') OR (kind = 'goal' AND item.extracted->>'category' = 'savings') THEN
+  IF kind IN ('expense','income','bill','budget','expected','debt') OR (kind = 'goal' AND item.extracted->>'category' IN ('savings','savings_target')) THEN
     IF coalesce(item.currency, 'NGN') <> 'NGN' THEN
       RAISE EXCEPTION 'This amount is in a foreign currency. Use the currency-aware Wealth entry flow.' USING ERRCODE = '22023';
     END IF;
     IF amount IS NULL THEN RAISE EXCEPTION 'Add a valid positive amount before confirming money.' USING ERRCODE = '22023'; END IF;
   END IF;
 
-  IF kind IN ('expense','income') OR (kind = 'goal' AND item.extracted->>'category' = 'savings') THEN
+  IF kind = 'goal' AND item.extracted->>'category' = 'savings_target' THEN
+    PERFORM pg_advisory_xact_lock(hashtextextended('crystrack-finance-entry:' || owner_id::text, 0));
+    IF EXISTS (SELECT FROM public.finance_targets WHERE user_id=owner_id AND status='active'
+               AND lower(btrim(title))=lower(item.title)) THEN
+      RAISE EXCEPTION 'This savings goal already exists. Review it in Wealth.' USING ERRCODE='PT409';
+    END IF;
+    INSERT INTO public.finance_targets(id,user_id,title,target_amount,current_amount,deadline)
+      VALUES (p_id,owner_id,item.title,amount,0,event_time);
+    destination := 'finance_target'; message := 'Savings goal created. No money moved.';
+  ELSIF kind IN ('expense','income') OR (kind = 'goal' AND item.extracted->>'category' = 'savings') THEN
     IF movement_time IS NULL OR (item.event_date IS NOT NULL AND item.date_certainty <> 'confirmed') OR movement_time > now() THEN
       RAISE EXCEPTION 'Confirm the date this money actually moved.' USING ERRCODE='PT400';
     END IF;
@@ -348,11 +377,13 @@ BEGIN
       RAISE EXCEPTION 'An earlier filing needs reconciliation before retry' USING ERRCODE = 'PT409';
     END IF;
     IF kind = 'goal' THEN
-      SELECT id INTO target_id FROM public.finance_targets WHERE user_id = owner_id AND status = 'active' ORDER BY created_at, id LIMIT 1 FOR UPDATE;
-      IF NOT FOUND THEN
-        INSERT INTO public.finance_targets(user_id, title, target_amount, current_amount, description)
-          VALUES (owner_id, 'Savings', amount, 0, 'Default savings target created from a dump.') RETURNING id INTO target_id;
-      END IF;
+      BEGIN
+        SELECT id INTO STRICT target_id FROM public.finance_targets
+          WHERE user_id = owner_id AND status = 'active' AND lower(btrim(title))=lower(original.title)
+          FOR UPDATE;
+      EXCEPTION WHEN no_data_found OR too_many_rows THEN
+        RAISE EXCEPTION 'No unique active savings goal matches. Choose the intended goal in Wealth.' USING ERRCODE='PT400';
+      END;
       PERFORM crystrack_dump_filing.submit_money_entry(owner_id, p_id, 'saving', amount,
         movement_time, 'dump', 'Savings', item.title, target_id);
       destination := 'savings_contribution'; message := 'Filed as savings into your Wealth target.';

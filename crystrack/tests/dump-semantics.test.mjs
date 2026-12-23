@@ -84,6 +84,31 @@ for(const weights of ['dump-model-live','dump-model']){
   });
   assert.deepEqual(errors,[]);
  });
+ test(weights+' savings intentions, actual contributions and ownership',()=>{
+  const first=text=>parse(text).cards[0];
+  const ask=first('I want to save for an earpiece');
+  assert.deepEqual([ask.type,ask.category,ask.title,ask.amount,ask.semantic.disposition],
+    ['goal','savings_target','Earpiece',null,'clarify']);
+  assert.ok(filingError(ask,{}));
+  assert.equal(filingError(ask,{correctedType:'goal',amount:50000}),null);
+  const target=first('I want to save ₦50,000 for an earpiece');
+  const contribution=first('I saved ₦5,000 towards my earpiece');
+  for (const [card,role,category,amount] of [[target,'target','savings_target',50000],[contribution,'contribution','savings',5000]]) {
+    assert.deepEqual([card.title,card.semantic.role,card.category,card.amount,card.semantic.disposition],['Earpiece',role,category,amount,'confirm']);
+    assert.equal(filingError(card,{}),null);
+    assert.ok(filingError(card,{correctedType:'expense'}));
+  }
+  assert.equal(first('I might save ₦5,000 next week').semantic.disposition,'blocked');
+  assert.equal(parse("I don't want to save for an earpiece").cards.length,0);
+  for (const raw of ['I saved ₦5000','I saved ₦500 for it','I saved $5 for a phone',
+    'I saved 2k or 5k for a phone','I might have saved 5k for a phone','If I save 5k for a phone']) {
+    assert.ok(parse(raw).cards.every(c=>c.semantic.disposition==='blocked'),raw);
+  }
+  for (const raw of ['Ada saved ₦500 for a phone','Ada said “I saved 5k towards my phone”']) {
+    assert.equal(first(raw).type,'note');
+  }
+  assert.equal(first('I want to learn to cook').category,null);
+ });
  test(weights+' boundaries',()=>{
   const first=t=>parse(t).cards[0];
   assert.equal(first('I need to learn web dev.').type,'goal');

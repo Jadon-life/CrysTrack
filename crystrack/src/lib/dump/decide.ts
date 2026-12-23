@@ -69,7 +69,7 @@ export function interpret(text:string, now:Date | null, corrections:DumpCorrecti
   const seen=new Map<string,typeof events[number]>();
   const duplicateCue=/\b(?:duplicate|(?:typed|entered|recorded|sent) twice|same (?:trip|payment|purchase))\b/i.test(text);
   for (const event of events) {
-    if (!event.p.amount || !moneyTypes.has(event.p.type)) continue;
+    if (!event.p.amount || (!moneyTypes.has(event.p.type) && event.role!=='contribution')) continue;
     const key=JSON.stringify([event.p.type,event.p.amount,event.p.currency,event.p.date]);
     const prior=seen.get(key);
     if (prior && (duplicateCue || prior.f.raw.toLowerCase()===event.f.raw.toLowerCase())) {
@@ -113,10 +113,15 @@ export function filingError(card: ReturnType<typeof interpret>['cards'][number],
       return 'Confirm whether this is an existing debt or new money that has moved.';
     if (!(edit.counterparty ?? card.counterparty)?.trim()) return 'Add who this debt is with before confirming.';
   }
-  const financial=moneyTypes.has(card.type);
+  const savings=s.role==='target' || s.role==='contribution';
+  const financial=moneyTypes.has(card.type) || savings;
+  if (savings && (card.type!=='goal' || s.frame.actor!=='owner' ||
+    (s.role==='contribution' ? s.frame.modality!=='actual' : !['actual','planned'].includes(s.frame.modality))))
+    return 'Review the savings intention and target in Wealth.';
   if (type!==card.type && (financial || moneyTypes.has(type as typeof card.type) || s.frame.attributed))
     return 'This change would alter who moved money or its purpose. Review the original capture.';
-  if (type==='budget' || edit.category==='savings' || card.category==='savings')
+  if (type==='budget' || edit.category==='savings' || edit.category==='savings_target' ||
+    (!savings && (card.category==='savings' || card.category==='savings_target')))
     return 'Use Wealth to confirm the linked financial operation.';
   if (edit.direction && edit.direction!==card.direction) return 'The payment direction conflicts with the capture.';
   if (financial) {

@@ -1,4 +1,4 @@
-import { classifySegment, type DumpCorrection, type DumpItemType, type SortDumpOptions } from '../dump-sorter';
+import { classifySegment, cleanDumpTitle, type DumpCorrection, type DumpItemType, type SortDumpOptions } from '../dump-sorter';
 import type { Frame } from './frames';
 
 export const moneyTypes = new Set<DumpItemType>(['income','expense','bill','budget','expected','debt']);
@@ -40,7 +40,10 @@ export function resolve(f:Frame, now:Date, options:SortDumpOptions, memory:DumpC
   const amount = f.money[0];
   const academic = education(f.raw);
   const salary = /\b(salary|wages|paycheck)\b/i.test(f.raw);
-  const deposit = /\b(deposited|contributed)\b/i.test(f.raw) && /\b(savings|toward|target)\b/i.test(f.raw);
+  const purpose = /\b(?:for|towards?)\s+(?:(?:my|a|an|the)\s+)?(.+?)\s*[.!?]*$/i.exec(f.object)?.[1];
+  const saving = /\bsaved?\s+(?:up\b|(?:money\s+)?(?:for|towards?)\b)/i.test(f.raw)
+    || (amount && /\bsaved?\b/i.test(f.raw));
+  const deposit = /\b(deposited|contributed)\b/i.test(f.raw) && /\b(savings|towards?|target)\b/i.test(f.raw);
   const bill = /\b(bill|subscription)\b/i.test(f.raw) && !!p.frequency;
   const budget = /\b(budget|limit|cap|below|at most)\b/i.test(f.raw) && !!amount;
   const paid = /\b(spent|paid|bought|purchased)\b/i.test(f.raw) || elliptical;
@@ -82,14 +85,27 @@ export function resolve(f:Frame, now:Date, options:SortDumpOptions, memory:DumpC
     p.title=f.raw;
     role='money_movement';
     block='Was this spending, a loan, a repayment or a transfer? Clarify in Wealth.';
+  } else if (deposit || saving || (p.type==='goal' && p.category==='savings')) {
+    p.type='goal';
+    const completed = deposit || /\b(saved|put aside|set aside|kept aside)\b/i.test(f.raw);
+    role=completed && f.modality==='actual' ? 'contribution' : 'target';
+    p.category=role==='contribution' ? 'savings' : 'savings_target';
+    // A date or count elsewhere in the clause is never a target amount.
+    p.amount=amount && !amount.invalid ? Number(amount.value) : null;
+    p.currency=amount?.currency ?? null;
+    const named = purpose && !/^(?:it|that|this|them|savings|target|goal)$/i.test(purpose);
+    p.title=named ? cleanDumpTitle(purpose,{...p,category:null}) : 'Savings goal';
+    if (f.modality==='uncertain' || f.modality==='conditional' || (completed && f.modality!=='actual'))
+      block='Tentative savings plan. Confirm your intention before recording anything.';
+    else if (amount?.invalid || f.money.length>1 || p.amountApproximate || (p.currency && p.currency!=='NGN'))
+      block='Review the exact savings amount and currency in Wealth.';
+    else if (role==='contribution' && (!named || !p.amount || !purpose || purpose.split(/\s+/).length>8
+      || /\b(?:or|and|instead|between)\b/i.test(purpose)))
+      block='Choose the intended savings target and amount in Wealth.';
+    else if (role==='target' && !p.amount) ask='Enter the savings goal amount in NGN before confirming.';
+    else if (!named) block='Name the intended savings goal in Wealth.';
   } else if (academic && !paid) {
     p.type=academic;
-  } else if (deposit || /\bsave toward\b/i.test(f.raw) || (p.type==='goal' && p.category==='savings')) {
-    p.type='goal';
-    role=deposit || /\b(saved|moved|put|transferred)\b/i.test(f.raw) ? 'contribution' : 'target';
-    p.category=role==='contribution' ? 'savings' : null;
-    if (role==='target' && !amount) ask='What is the savings target?';
-    else block='Choose the intended savings target in Wealth.';
   } else if (budget) {
     p.type='budget';
     role='cap';
@@ -145,7 +161,7 @@ export function resolve(f:Frame, now:Date, options:SortDumpOptions, memory:DumpC
     if (p.currency && p.currency!=='NGN') block='Preserve the original currency and use Wealth for conversion.';
     if (amount?.invalid || f.money.length>1 || p.amountApproximate) block='Check the exact amount and its purpose before filing.';
     if (role==='none') role=p.type;
-  } else if (role!=='contribution' && role!=='money_movement' && role!=='refund') {
+  } else if (role!=='target' && role!=='contribution' && role!=='money_movement' && role!=='refund') {
     p.amount=null;
     p.currency=null;
     p.category=null;

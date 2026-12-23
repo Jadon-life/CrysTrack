@@ -17,12 +17,12 @@ test('authenticated PostgREST cannot override the locked Dump reading', async t 
   const owner = data.user.id;
   const dump = randomUUID();
   const cards = [];
-  function card(type, role, { frame, disposition = 'confirm', amount = null, ...fields } = {}) {
+  function card(type, role, { frame, disposition = 'confirm', amount = null, title = type, ...fields } = {}) {
     const id = randomUUID();
     const semantic = { version: 2, disposition, role, frame: {
       actor: 'owner', ownership: 'self', attributed: false, negative: false, modality: 'actual', ...frame,
     } };
-    cards.push({ id, position: cards.length, type, amount, extracted: { ...fields, semantic } });
+    cards.push({ id, position: cards.length, type, title, amount, extracted: { ...fields, semantic } });
     return id;
   }
   const other = { actor: 'Ada', ownership: 'other' };
@@ -42,14 +42,21 @@ test('authenticated PostgREST cannot override the locked Dump reading', async t 
   const balance = card('debt', 'balance', { ...blocked, question: 'Match the existing debt in Wealth. This must not create another loan.' });
   const loan = card('debt', 'origination', { ...blocked, question: 'Record this loan in Wealth. Dump cannot guarantee a single cash movement on concurrent retries.' });
   const unnamed = card('debt', 'origination', { amount: 20, disposition: 'clarify', question: 'Who is the loan with?' });
+  const target = card('goal', 'target', { title: 'Earpiece', category: 'savings_target', frame: { modality: 'planned' },
+    disposition: 'clarify', question: 'Enter the savings goal amount in NGN before confirming.' });
+  const named = card('goal', 'target', { title: 'Fees', category: 'savings_target', amount: 30000 });
+  const deposit = { title: 'Earpiece', category: 'savings', amount: 5000 };
+  const saved = card('goal', 'contribution', deposit);
+  const maybe = card('goal', 'contribution', { ...deposit, frame: { modality: 'uncertain' } });
+  const ambiguous = card('goal', 'contribution', { ...deposit, title: 'Fees' });
 
   // Only fixture setup and read-back use local SQL. Every filing uses the user's JWT.
   localSql(`BEGIN;
     INSERT INTO public.dumps(id,user_id,raw_text) VALUES ('${dump}','${owner}','Synthetic RPC checks');
     INSERT INTO public.dump_items(id,dump_id,user_id,position,raw_segment,title,proposed_type,confidence,amount,currency,extracted)
-      SELECT id,'${dump}','${owner}',position,type,type,type,0.9,amount,'NGN',extracted
+      SELECT id,'${dump}','${owner}',position,type,title,type,0.9,amount,'NGN',extracted
       FROM jsonb_to_recordset('${JSON.stringify(cards).replaceAll("'", "''")}'::jsonb)
-        AS x(id uuid, position int, type text, amount numeric, extracted jsonb);
+        AS x(id uuid, position int, type text, title text, amount numeric, extracted jsonb);
     COMMIT;`);
   const file = (id, edits) => client.rpc('dump_item_file', { p_id: id, p_input: { action: 'confirm', ...edits } });
   async function deny(id, edits) {
@@ -74,6 +81,11 @@ test('authenticated PostgREST cannot override the locked Dump reading', async t 
     await deny(pending, { direction: 'expense' });
   });
   await t.test('a type alone cannot resolve questions or override duplicate and debt safeguards', async () => {
+    await deny(target, { correctedType: 'goal' });
+    await deny(named, { category: 'savings' });
+    await deny(maybe, {});
+    await deny(saved, { title: 'Fees' });
+    await deny(saved, {});
     await deny(date, { correctedType: 'task' });
     await deny(missing, { correctedType: 'expense' });
     await deny(duplicate, { correctedType: 'expense', amount: 21 });
@@ -100,5 +112,26 @@ test('authenticated PostgREST cannot override the locked Dump reading', async t 
     assert.equal(localSql(`SELECT count(*), count(*) FILTER (WHERE id='${missing}' AND amount=12.34),
       count(*) FILTER (WHERE debt_id='${loan}' AND flow_kind='lend'), count(*) FILTER (WHERE debt_id='${unnamed}' AND flow_kind='borrow')
       FROM public.money_entries WHERE user_id='${owner}';`), '3|1|1|1');
+  });
+  await t.test('targets never move money and only a unique owner match receives a deposit once', async () => {
+    const answer = { correctedType: 'goal', amount: 50000 };
+    for (const [id, edits] of [[named, {}], [target, answer]]) {
+      const result = await file(id, edits);
+      assert.ifError(result.error);
+      assert.equal(result.data.item.created_record_type, 'finance_target');
+    }
+    assert.equal((await file(target, answer)).data.replayed, true);
+    assert.equal(localSql("SELECT count(*) FROM public.finance_targets WHERE user_id='" + owner +
+      "' AND current_amount=0 AND target_amount IN (30000,50000);"), '2');
+    localSql("INSERT INTO public.finance_targets(user_id,title,target_amount) VALUES ('" + owner + "','fees',123);");
+    await deny(ambiguous, {});
+    const results = await Promise.all([file(saved, {}), file(saved, {})]);
+    for (const result of results) assert.ifError(result.error);
+    assert.equal(results.filter(r => r.data.replayed).length, 1);
+    assert.equal((await file(saved, { amount: 6000 })).error?.code, 'PT409');
+    assert.equal(localSql("SELECT count(*),sum(amount),sum(t.current_amount) FROM public.money_entries m " +
+      "JOIN public.finance_targets t ON t.id=m.target_id WHERE m.user_id='" + owner + "' AND t.id='" + target + "';"),
+      '1|5000.00|5000.00');
+    assert.equal(localSql("SELECT count(*) FROM public.money_entries WHERE user_id='" + owner + "';"), '4');
   });
 });

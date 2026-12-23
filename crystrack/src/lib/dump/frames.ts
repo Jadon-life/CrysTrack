@@ -24,7 +24,7 @@ export function frame(c: Clause) {
   const text = c.raw.replace(/’/g,"'");
   // Quotation marks can mark a title. Attribution needs an actual reporting verb.
   const speech = /\b(said|says|told me|reported|wrote)\b/i.exec(text);
-  const predicate = /\b(remind|reminded|reminds|paid|pay|spent|spend|buy|bought|deposited|saved?|received|sent|send|lent|lend|borrowed|borrow|repaid|repay|owe[sd]?|returned|submit|finish|learn|study|read|call|print|limit|keep|test)\b/i.exec(text);
+  const predicate = /\b(remind|reminded|reminds|paid|pay|spent|spend|buy|bought|deposited|contributed|saved?|received|sent|send|lent|lend|borrowed|borrow|repaid|repay|owe[sd]?|returned|submit|finish|learn|study|read|call|print|limit|keep|test)\b/i.exec(text);
   const subject = predicate ? text.slice(0,predicate.index).trim() : '';
   const other = subject && !/^(i\b|we\b|please\b|today\b|yesterday\b|tomorrow\b|don't\b|never\b|if\b|actually\b|and\b|but\b)/i.test(subject);
   const actor = speech ? text.slice(0,speech.index).trim() || 'unknown'

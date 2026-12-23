@@ -137,10 +137,11 @@ const TYPE_META: Record<
 
 function typeMeta(item: Item, effectiveType: string) {
   const meta = TYPE_META[effectiveType] ?? TYPE_META.note;
-  // Savings is a goal contribution with its own face: piggy bank, and the
-  // destination says savings so it never reads as spending.
+  if (effectiveType === 'goal' && item.extracted?.category === 'savings_target') {
+    return { ...meta, label: 'Savings goal', destination: 'Wealth · goal only, no money moved', icon: PiggyBank };
+  }
   if (effectiveType === 'goal' && item.extracted?.category === 'savings') {
-    return { ...meta, label: 'Savings', destination: 'Wealth target · savings', icon: PiggyBank };
+    return { ...meta, label: 'Savings contribution', destination: 'Wealth · matching savings goal', icon: PiggyBank };
   }
   if (effectiveType === 'debt') {
     return {
@@ -287,15 +288,20 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
     }
   }
 
+  function needsAnswer(item: Item) {
+    return Boolean(item.extracted?.question && (item.extracted.category === 'savings_target'
+      ? !fieldEdits[item.id]?.amount?.trim() : !edits[item.id]));
+  }
+
   async function act(item: Item, action: 'confirm' | 'dismiss'): Promise<'filed' | 'queued' | 'failed'> {
-    const correctedType = edits[item.id];
+    const correctedType = item.extracted?.category === 'savings_target' ? 'goal' : edits[item.id];
     // Always-ask cards (e.g. bare "collected 3k from Faith") cannot file
     // on a default: the owner must choose the type first.
     if (action === 'confirm' && item.extracted?.semantic?.disposition === 'blocked') {
       setReviewMessage(item.extracted.question ?? 'This operation requires manual review.');
       return 'failed';
     }
-    if (action === 'confirm' && item.extracted?.question && !correctedType) {
+    if (action === 'confirm' && item.extracted?.question && needsAnswer(item)) {
       setReviewMessage(item.extracted.question);
       return 'failed';
     }
@@ -382,7 +388,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
 
   async function confirmAll() {
     if (actionLock.current || reviewItems.length === 0) return;
-    const unanswered = reviewItems.find((item) => item.extracted?.question && !edits[item.id]);
+    const unanswered = reviewItems.find(needsAnswer);
     if (unanswered) {
       setReviewMessage(unanswered.extracted?.question ?? 'Choose a type for the highlighted card first.');
       return;
@@ -585,6 +591,8 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
               {reviewItems.map((item, itemIndex) => {
                 const notSure = isNotSure(item);
                 const effectiveType = edits[item.id] ?? item.proposed_type;
+                const savingsTarget = item.extracted?.category === 'savings_target';
+                const contribution = item.extracted?.semantic?.role === 'contribution';
                 const timing = fieldEdits[item.id]?.timing ?? ((item.date_certainty === 'tentative' && item.event_date ? 'tentative-' : '') + (item.extracted?.dateRole ?? 'scheduled'));
                 const datedTask = effectiveType === 'task' && (!item.extracted?.frequency || item.extracted.frequency === 'one_off');
                 const meta = typeMeta(item, effectiveType);
@@ -643,6 +651,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                         <label className="sr-only" htmlFor={`dump-title-${item.id}`}>Correct title for {item.title}</label>
                         <input
                           id={`dump-title-${item.id}`}
+                          readOnly={contribution}
                           value={fieldEdits[item.id]?.title ?? item.title}
                           onChange={(e) => setFieldEdits((prev) => ({ ...prev, [item.id]: { ...prev[item.id], title: e.target.value } }))}
                           className="min-h-10 min-w-36 flex-1 rounded-lg border border-white/10 bg-black/30 px-2 text-xs text-white"
@@ -654,7 +663,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                           inputMode="decimal"
                           value={fieldEdits[item.id]?.amount ?? (item.amount != null ? String(item.amount) : '')}
                           onChange={(e) => setFieldEdits((prev) => ({ ...prev, [item.id]: { ...prev[item.id], amount: e.target.value } }))}
-                          placeholder="Amount"
+                          placeholder={savingsTarget ? 'Target ₦' : 'Amount'}
                           className="min-h-10 w-24 rounded-lg border border-white/10 bg-black/30 px-2 text-xs text-white placeholder:text-white/40"
                         />
                         </>}
@@ -713,7 +722,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                         </select>
                       </>
                     )}
-                    <label className="sr-only" htmlFor={`dump-type-${item.id}`}>
+                    {!savingsTarget && !contribution && <><label className="sr-only" htmlFor={`dump-type-${item.id}`}>
                       Correct type for {item.title}
                     </label>
                     <select
@@ -732,11 +741,11 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                           {TYPE_META[t].label}
                         </option>
                       ))}
-                    </select>
+                    </select></>}
                     <button
                       type="button"
                       onClick={() => void actOne(item, 'confirm')}
-                      disabled={item.extracted?.semantic?.disposition === 'blocked' || Boolean(item.extracted?.question && !edits[item.id]) || confirmingAll || actingId !== null}
+                      disabled={item.extracted?.semantic?.disposition === 'blocked' || needsAnswer(item) || confirmingAll || actingId !== null}
                       aria-label={`Confirm ${item.title}`}
                       className="inline-flex min-h-10 items-center gap-1 rounded-lg bg-[#1E7EA0]/20 px-3 text-xs font-semibold text-[#E6F8FF] disabled:opacity-40"
                     >
