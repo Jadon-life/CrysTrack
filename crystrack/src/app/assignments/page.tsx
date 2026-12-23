@@ -6,10 +6,11 @@ import { GlassCard } from '@/components/shared/glass-card';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { ConfirmRemoval } from '@/components/shared/arctic-dialog';
 import { AssignmentEditor } from '@/components/assignments/assignment-editor';
 import { fetcher, patch, post } from '@/lib/api';
 import { AssignmentList, AssignmentRow, assignmentDate } from '@/lib/assignments';
-import { cn } from '@/lib/utils';
+import { cn, formatDate } from '@/lib/utils';
 import { isRestrictedPreview } from '@/lib/preview/mode';
 
 const labels = {
@@ -29,9 +30,7 @@ const priorityColors = {
 };
 const filterClass =
   '[color-scheme:dark] min-h-10 min-w-0 rounded-lg border border-white/20 bg-[#0B2A3D]/40 px-3 py-2 text-sm text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]';
-const deadlineDay = (value: string, timeZone: string) => new Intl.DateTimeFormat('en-GB', {
-  timeZone, weekday: 'short', day: 'numeric', month: 'short',
-}).format(new Date(value));
+const deadlineDay = formatDate;
 
 export default function AssignmentsPage() {
   const searchParams = useSearchParams();
@@ -39,9 +38,10 @@ export default function AssignmentsPage() {
   const [loading, setLoading] = useState(true),
     [error, setError] = useState(''),
     [notice, setNotice] = useState('');
+  const [removing, setRemoving] = useState<AssignmentRow | null>(null);
   const [editor, setEditor] = useState<AssignmentRow | 'new' | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [channels, setChannels] = useState<string[]>(['push']);
+  const [channels, setChannels] = useState<string[]>([]);
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [watchlistOpen, setWatchlistOpen] = useState(false);
   const [watchlist, setWatchlist] = useState<{ id: string; title: string; course_code?: string }[] | null>(null);
@@ -163,12 +163,6 @@ export default function AssignmentsPage() {
     }
   };
   const remove = async (assignment: AssignmentRow) => {
-    if (
-      !window.confirm(
-        `Delete "${assignment.title}" permanently? This removes its assignment history and reminders and reverses any earned 30 shards. This cannot be undone.`,
-      )
-    )
-      return;
     setBusy(assignment.id);
     setError('');
     try {
@@ -179,8 +173,8 @@ export default function AssignmentsPage() {
       setNotice('Assignment removed, with its reminders, activity and any earned shards reconciled.');
       await reload();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Deletion was not confirmed. Refresh before trying again.');
       await reload();
+      throw e;
     } finally {
       setBusy(null);
     }
@@ -324,7 +318,7 @@ export default function AssignmentsPage() {
               <div className="flex flex-wrap items-center gap-2 mt-4">
                 {!finished&&<button type="button" className="arctic-btn assignment-submit" disabled={Boolean(busy)} onClick={()=>void complete(assignment)} aria-label={overdue?`Finish Late: ${assignment.title}`:`Complete ${assignment.title}`}>{overdue?'Finish Late':'Mark submitted'}</button>}
                 {!finished&&<button type="button" className="arctic-btn" disabled={Boolean(busy)} aria-label={`Edit ${assignment.title}`} onClick={()=>setEditor(assignment)}><Pencil className="h-4 w-4"/> Edit deadline</button>}
-                <button type="button" className="arctic-btn" disabled={Boolean(busy)} onClick={()=>void remove(assignment)} aria-label={`Delete ${assignment.title} permanently`}><Trash2 className="h-4 w-4"/></button>
+                <button type="button" className="arctic-btn" disabled={Boolean(busy)} onClick={()=>setRemoving(assignment)} aria-label={`Delete ${assignment.title} permanently`}><Trash2 className="h-4 w-4"/></button>
               </div>
             </article>
           );
@@ -357,6 +351,9 @@ export default function AssignmentsPage() {
         </Button>
       </div>
       )}
+      {removing && <ConfirmRemoval title={`Delete ${removing.title}?`}
+        description="This permanently removes its assignment history and reminders and reverses any earned 30 shards."
+        onClose={() => setRemoving(null)} onRemove={() => remove(removing)} />}
       {editor && zone && (
         <AssignmentEditor
           assignment={editor === 'new' ? null : editor}

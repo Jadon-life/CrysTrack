@@ -1,11 +1,10 @@
 'use client';
 import React, { useRef, useState } from 'react';
-import * as Dialog from '@radix-ui/react-dialog';
-import { X, Loader2 } from 'lucide-react';
-import { GlassCard } from '@/components/shared/glass-card';
+import { ArcticDialog } from '@/components/shared/arctic-dialog';
+import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { patch, post } from '@/lib/api';
-import { AssignmentRow, localInput, resolveLocalDeadline } from '@/lib/assignments';
+import { AssignmentRow, localInput, resolveLocalDeadline, reminderLabel } from '@/lib/assignments';
 
 const fieldClass =
   '[color-scheme:dark] min-h-10 w-full rounded-lg border border-white/20 bg-[#0B2A3D]/40 px-3 py-2 text-sm text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]';
@@ -14,7 +13,7 @@ export function AssignmentEditor({
   timezone,
   onClose,
   onSaved,
-  defaultChannels = ['push'],
+  defaultChannels = [],
 }: {
   assignment: AssignmentRow | null;
   timezone: string;
@@ -27,7 +26,7 @@ export function AssignmentEditor({
   const [deadline, setDeadline] = useState(assignment ? localInput(assignment.deadline, timezone) : '');
   const [priority, setPriority] = useState(assignment?.priority || 'medium');
   const [category, setCategory] = useState(assignment?.category || '');
-  const [enabled, setEnabled] = useState(assignment?.reminder_config?.enabled !== false);
+  const [enabled, setEnabled] = useState(assignment?.reminder_config?.enabled ?? false);
   const [channels, setChannels] = useState<string[]>(
     assignment?.reminder_config?.channels || defaultChannels,
   );
@@ -38,16 +37,14 @@ export function AssignmentEditor({
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   const intent = useRef<string | null>(null);
-  const returnFocus = useRef<HTMLElement | null>(
-    typeof document === 'undefined' ? null : (document.activeElement as HTMLElement),
-  );
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     setError('');
     setBusy(true);
     try {
       if (!title.trim()) throw new Error('Give this assignment a title.');
-      if (!channels.length) throw new Error('Choose at least one reminder channel.');
+      if (enabled && !offsets.length) throw new Error('Choose a reminder time.');
+      if (enabled && !channels.length) throw new Error('Choose at least one reminder channel.');
       const unchanged = assignment && deadline === localInput(assignment.deadline, timezone);
       if (!unchanged) resolveLocalDeadline(deadline, timezone);
       const body = {
@@ -56,7 +53,8 @@ export function AssignmentEditor({
         priority,
         category,
         ...(unchanged ? { deadline: assignment.deadline } : { localDeadline: deadline, timezone }),
-        reminderConfig: { enabled, channels, offsetMinutes: offsets },
+        // The existing schema requires one channel even for an inactive reminder.
+        reminderConfig: { enabled, channels: channels.length ? channels : ['push'], offsetMinutes: offsets },
       };
       if (assignment)
         await patch(`/api/assignments/${assignment.id}`, { ...body, revision: assignment.revision });
@@ -72,47 +70,10 @@ export function AssignmentEditor({
       setBusy(false);
     }
   };
-  const choices = [...new Set([2880, 1440, 360, 120, 60, 0, ...offsets])].sort((a, b) => b - a);
+  const choices = [...new Set([10080, 2880, 1440, 360, 120, 60, 0, ...offsets])].sort((a, b) => b - a);
   return (
-    <Dialog.Root
-      open
-      onOpenChange={(open) => {
-        if (!open && !busy) onClose();
-      }}
-    >
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[70] bg-black/60" />
-        <Dialog.Content
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            returnFocus.current?.focus();
-          }}
-          aria-describedby="assignment-editor-description"
-          onEscapeKeyDown={(event) => {
-            if (busy) event.preventDefault();
-          }}
-          onInteractOutside={(event) => {
-            if (busy) event.preventDefault();
-          }}
-          className="fixed left-1/2 top-1/2 z-[71] max-h-[90dvh] w-[calc(100vw_-_2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl focus:outline-none"
-        >
-          <GlassCard padding="lg">
-            <div className="flex items-center justify-between gap-3">
-              <Dialog.Title className="text-lg font-semibold text-white">
-                {assignment ? 'Edit assignment' : 'Create assignment'}
-              </Dialog.Title>
-              <Dialog.Close
-                disabled={busy}
-                aria-label="Close assignment editor"
-                className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-white hover:bg-white/10 focus-visible:outline focus-visible:outline-[#A9E4F7]"
-              >
-                <X className="h-5 w-5" />
-              </Dialog.Close>
-            </div>
-            <Dialog.Description id="assignment-editor-description" className="mt-2 text-sm text-[#A9E4F7]">
-              Deadline times use your saved scheduling timezone: <strong>{timezone}</strong>. Existing
-              finished work keeps its recorded deadline.
-            </Dialog.Description>
+    <ArcticDialog title={assignment ? 'Edit assignment' : 'Create assignment'}
+      onClose={onClose} busy={busy} description={`Deadlines use your saved timezone (${timezone}).`}>
             {error && (
               <p
                 role="alert"
@@ -131,24 +92,23 @@ export function AssignmentEditor({
                     id="assignment-title"
                     required
                     maxLength={255}
-                    autoFocus
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     className={fieldClass}
                   />
                 </div>
                 <div>
-                  <label htmlFor="assignment-description" className="mb-1 block text-sm text-[#A9E4F7]">
-                    Description
-                  </label>
-                  <textarea
-                    id="assignment-description"
-                    maxLength={10000}
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    className={fieldClass}
-                  />
-                </div>
+                    <label htmlFor="assignment-category" className="mb-1 block text-sm text-[#A9E4F7]">
+                      Subject / category
+                    </label>
+                    <input
+                      id="assignment-category"
+                      maxLength={100}
+                      value={category}
+                      onChange={(e) => setCategory(e.target.value)}
+                      className={fieldClass}
+                    />
+                  </div>
                 <div>
                   <label htmlFor="assignment-deadline" className="mb-1 block text-sm text-[#A9E4F7]">
                     Deadline ({timezone}) *
@@ -162,7 +122,8 @@ export function AssignmentEditor({
                     className={fieldClass}
                   />
                 </div>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <details className="arctic-advanced">
+                  <summary>Priority, description and reminders</summary>
                   <div>
                     <label htmlFor="assignment-priority" className="mb-1 block text-sm text-[#A9E4F7]">
                       Priority
@@ -181,19 +142,18 @@ export function AssignmentEditor({
                     </select>
                   </div>
                   <div>
-                    <label htmlFor="assignment-category" className="mb-1 block text-sm text-[#A9E4F7]">
-                      Subject / category
-                    </label>
-                    <input
-                      id="assignment-category"
-                      maxLength={100}
-                      value={category}
-                      onChange={(e) => setCategory(e.target.value)}
-                      className={fieldClass}
-                    />
-                  </div>
+                  <label htmlFor="assignment-description" className="mb-1 block text-sm text-[#A9E4F7]">
+                    Description
+                  </label>
+                  <textarea
+                    id="assignment-description"
+                    maxLength={10000}
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    className={fieldClass}
+                  />
                 </div>
-                <div className="space-y-3 rounded-xl border border-white/15 bg-black/20 p-3">
+                  <div className="space-y-3 rounded-xl border border-white/15 bg-black/20 p-3">
                   <label className="flex min-h-10 items-center gap-3 text-sm text-white">
                     <input
                       type="checkbox"
@@ -203,9 +163,9 @@ export function AssignmentEditor({
                     />{' '}
                     Assignment reminders
                   </label>
+                  {enabled && <>
                   <p className="text-xs text-[#A9E4F7]">
-                    Delivery needs configured Push or connected Telegram. Your selection is saved even if a
-                    channel is unavailable.
+                    Choose a channel and reminder times. Delivery follows your quiet hours and connected channels in Settings.
                   </p>
                   <fieldset className="flex flex-wrap gap-4">
                     <legend className="mb-1 text-sm text-[#A9E4F7]">Channels</legend>
@@ -231,6 +191,7 @@ export function AssignmentEditor({
                       >
                         <input
                           type="checkbox"
+                          disabled={!offsets.includes(offset) && offsets.length >= 12}
                           checked={offsets.includes(offset)}
                           onChange={() =>
                             setOffsets((old) =>
@@ -240,10 +201,11 @@ export function AssignmentEditor({
                             )
                           }
                         />
-                        {offset === 0 ? 'At deadline' : `${offset} minutes before`}
+                        {reminderLabel(offset)}
                       </label>
                     ))}
                   </fieldset>
+                  <details className="arctic-advanced"><summary>Custom timing</summary>
                   <label htmlFor="assignment-custom-offset" className="block text-xs text-[#A9E4F7]">
                     Custom offset in minutes (0–43200, up to 12 selected)
                   </label>
@@ -270,12 +232,10 @@ export function AssignmentEditor({
                       Add
                     </Button>
                   </div>
-                  {priority === 'urgent' && (
-                    <p className="text-xs text-[#E6F8FF]">
-                      Urgent reminders may bypass Do Not Disturb, as before.
-                    </p>
-                  )}
+                  </details>
+                  </>}
                 </div>
+                </details>
               </fieldset>
               <div className="flex justify-end gap-3">
                 <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
@@ -286,9 +246,6 @@ export function AssignmentEditor({
                 </Button>
               </div>
             </form>
-          </GlassCard>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+    </ArcticDialog>
   );
 }

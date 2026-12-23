@@ -3,11 +3,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { GlassCard } from '@/components/shared/glass-card';
 import { Button } from '@/components/ui/button';
 import { CreateModal } from '@/components/shared/create-modal';
 import { fetcher, patch, post } from '@/lib/api';
-import { cn } from '@/lib/utils';
+import { ArcticDialog } from '@/components/shared/arctic-dialog';
+import { cn, formatDate } from '@/lib/utils';
 import { Plus, Calendar, Loader2, Archive } from 'lucide-react';
 
 const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -22,9 +22,12 @@ export default function TasksPage() {
   const [showCreate, setShowCreate] = useState(false);
   const [archiveTarget, setArchiveTarget] = useState<any>(null);
   const [archiving, setArchiving] = useState(false);
+  const [recurring, setRecurring] = useState(false);
+  const [taskDate, setTaskDate] = useState<string | null>(null);
+  const [dateRole, setDateRole] = useState('scheduled');
   const [newTask, setNewTask] = useState({
     title: '', description: '', preferredTime: '', category: '', schedules: [] as number[],
-    remindersEnabled: true, reminderChannel: 'push', beforeMinutes: 15, atPreferredTime: true, followUp: true, endOfDayReminder: true,
+    remindersEnabled: false, reminderChannel: 'push', beforeMinutes: 15, atPreferredTime: true, followUp: false, endOfDayReminder: false,
   });
   const [schedulingDay,setSchedulingDay] = useState('');
 
@@ -36,7 +39,7 @@ export default function TasksPage() {
       setSchedulingDay(context.day);
       setTasks(await fetcher(`/api/tasks?date=${context.day}`));
     } catch (e: any) {
-      setError("You're offline and there's no saved copy yet. Your routines will appear when the connection returns.");
+      setError(navigator.onLine ? 'Could not load tasks. Refresh to try again.' : "You're offline and there's no saved copy yet. Your routines will appear when the connection returns.");
     } finally {
       setLoading(false);
     }
@@ -66,19 +69,30 @@ export default function TasksPage() {
 
   const handleCreate = async () => {
     if (!newTask.title.trim()) throw new Error('Title is required');
-    if (newTask.schedules.length === 0) throw new Error('Select at least one day');
-    await post('/api/tasks', {
-      title: newTask.title, description: newTask.description, preferredTime: newTask.preferredTime, category: newTask.category, schedules: newTask.schedules,
-      reminderConfig: {
-        enabled: newTask.remindersEnabled,
-        channels: newTask.reminderChannel === 'both' ? ['push', 'telegram'] : [newTask.reminderChannel],
-        beforeMinutes: newTask.beforeMinutes, atPreferredTime: newTask.atPreferredTime,
-        followUpMinutes: newTask.followUp ? [120] : [], endOfDayReminder: newTask.endOfDayReminder,
-      },
-    });
+    if (!recurring) {
+      if (!(taskDate ?? schedulingDay)) throw new Error('Select a date');
+      await post('/api/tasks', {
+        kind: 'one_off', title: newTask.title, description: newTask.description, category: newTask.category,
+        date: taskDate ?? schedulingDay, dateRole,
+      });
+    } else {
+      if (newTask.schedules.length === 0) throw new Error('Select at least one day');
+      await post('/api/tasks', {
+        title: newTask.title, description: newTask.description, preferredTime: newTask.preferredTime, category: newTask.category, schedules: newTask.schedules,
+        reminderConfig: {
+          enabled: newTask.remindersEnabled,
+          channels: newTask.reminderChannel === 'both' ? ['push', 'telegram'] : [newTask.reminderChannel],
+          beforeMinutes: newTask.beforeMinutes, atPreferredTime: newTask.atPreferredTime,
+          followUpMinutes: newTask.followUp ? [120] : [], endOfDayReminder: newTask.endOfDayReminder,
+        },
+      });
+    }
+    setTaskDate(null);
+    setDateRole('scheduled');
+    setRecurring(false);
     await loadTasks();
     window.dispatchEvent(new Event('crystrack-activity-updated'));
-    setNewTask((current) => ({ title: '', description: '', preferredTime: '', category: '', schedules: [], remindersEnabled: true, reminderChannel: current.reminderChannel, beforeMinutes: 15, atPreferredTime: true, followUp: true, endOfDayReminder: true }));
+    setNewTask((current) => ({ title: '', description: '', preferredTime: '', category: '', schedules: [], remindersEnabled: false, reminderChannel: current.reminderChannel, beforeMinutes: 15, atPreferredTime: true, followUp: false, endOfDayReminder: false }));
   };
 
   const toggleDay = (day: number) => {
@@ -151,7 +165,11 @@ export default function TasksPage() {
   const watchList = tasks.filter((t: any) => (!t.task_date || t.task_tentative) && !t.scheduled_today && !(t.task_schedules || []).length);
   const focusTask = tasks.find((t: any) => t.id === focusId) || openList.find((t: any) => t.scheduled_today) || openList[0] || tasks[0] || null;
   const listedTasks = listFilter === 'open' ? openList : listFilter === 'done' ? doneList : listFilter === 'watchlist' ? watchList : tasks;
-  const taskLabel = (t: any) => t.today_status === 'completed' ? (t.task_date ? 'Complete · ' + t.due_label : 'Complete') : t.today_status === 'skipped' ? 'Skipped today' : t.due_label || (t.scheduled_today ? 'Today' : 'Upcoming');
+  const taskLabel = (task: any) => {
+    const due = task.task_date ? task.due_label?.replace(task.task_date, formatDate(task.task_date)) : task.due_label;
+    if (task.today_status === 'completed') return task.task_date ? 'Complete · ' + due : 'Complete';
+    return task.today_status === 'skipped' ? 'Skipped today' : due || (task.scheduled_today ? 'Today' : 'Upcoming');
+  };
   const nextFocus = () => { if (!openList.length) return; const i = openList.findIndex((t: any) => t.id === focusTask?.id); setFocusId(openList[(i + 1) % openList.length].id); };
   return (
     <div className="arctic-secondary arctic-tasks space-y-5">
@@ -193,7 +211,7 @@ export default function TasksPage() {
             <div className="flex items-center justify-between text-sm"><span style={{color:'var(--muted)'}}>Your progress</span><span className="tabular-nums">{doneList.length} / {tasks.length}</span></div>
             <div className="progress mt-3" role="progressbar" aria-valuenow={tasks.length?Math.round(doneList.length/tasks.length*100):0} aria-valuemin={0} aria-valuemax={100} aria-label="Task progress"><i style={{width:`${tasks.length?doneList.length/tasks.length*100:0}%`}} /></div>
             <div className="task-context"><span><strong>{openList.length}</strong> still open</span><span><strong>{watchList.length}</strong> on Watchlist</span></div>
-            <div className="task-focus-foot"><p className="sub">{schedulingDay ? new Date(`${schedulingDay}T12:00:00Z`).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'}) : ''}</p>{focusTask?.scheduled_today&&focusTask.today_status!=='completed'&&<button type="button" className="arctic-quiet-button" onClick={()=>void toggleTaskSkip(focusTask.id)}>{focusTask.today_status==='skipped'?'Unskip':'Skip today'}</button>}</div>
+            <div className="task-focus-foot"><p className="sub">{schedulingDay ? formatDate(schedulingDay) : ''}</p>{focusTask?.scheduled_today&&focusTask.today_status!=='completed'&&<button type="button" className="arctic-quiet-button" onClick={()=>void toggleTaskSkip(focusTask.id)}>{focusTask.today_status==='skipped'?'Unskip':'Skip today'}</button>}</div>
           </div>
         </section>
 
@@ -221,30 +239,11 @@ export default function TasksPage() {
       </div>
 
       {archiveTarget && (
-        <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
-          <button
-            type="button"
-            aria-label="Close archive confirmation"
-            className="absolute inset-0 bg-black/65"
-            onClick={() => !archiving && setArchiveTarget(null)}
-          />
-          <GlassCard padding="lg" className="relative w-full max-w-md">
-            <div className="flex items-start gap-3">
-              <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#4DB6D6]/20 bg-[#1E7EA0]/10">
-                <Archive className="h-5 w-5 text-[#A9E4F7]" />
-              </div>
-              <div className="min-w-0">
-                <h2 className="text-lg font-semibold text-white">Archive routine?</h2>
-                <p className="mt-2 text-sm leading-relaxed text-[#E6F8FF]">
-                  <span className="font-medium text-white">{archiveTarget.title}</span> will disappear from Tasks and stop generating future routine reminders.
-                </p>
-                <p className="mt-2 text-xs leading-relaxed text-[#A9E4F7]">
-                  Your completion history will be preserved. This is not a permanent delete.
-                </p>
-              </div>
-            </div>
-
-            <div className="mt-6 flex justify-end gap-3">
+        <ArcticDialog title={archiveTarget.task_date ? 'Archive task?' : 'Archive routine?'} busy={archiving}
+          onClose={() => setArchiveTarget(null)}
+          description={`${archiveTarget.title} will disappear from Tasks. Future reminders stop and completion history stays available.`}>
+          {error && <p role="alert">{error}</p>}
+          <div className="mt-6 flex justify-end gap-3">
               <Button
                 type="button"
                 variant="ghost"
@@ -260,23 +259,33 @@ export default function TasksPage() {
                 className="inline-flex items-center justify-center gap-2 rounded-lg border border-[#4DB6D6]/20 bg-[#1E7EA0]/15 px-4 py-2 text-sm font-semibold text-[#E6F8FF] transition-colors hover:bg-[#1E7EA0]/25 disabled:cursor-wait disabled:opacity-60"
               >
                 {archiving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Archive className="h-4 w-4" />}
-                {archiving ? 'Archiving...' : 'Archive routine'}
+                {archiving ? 'Archiving…' : archiveTarget.task_date ? 'Archive task' : 'Archive routine'}
               </button>
             </div>
-          </GlassCard>
-        </div>
+        </ArcticDialog>
       )}
 
-      <CreateModal isOpen={showCreate} onClose={() => setShowCreate(false)} title="Create recurring task" onSubmit={handleCreate}>
+      <CreateModal isOpen={showCreate} onClose={() => setShowCreate(false)} title="Create task" onSubmit={handleCreate}>
         <div className="space-y-4">
-          <div><label className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Task name *</label><input value={newTask.title} onChange={(e) => setNewTask({ ...newTask, title: e.target.value })} placeholder="e.g. Morning workout" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white placeholder:text-[#104E6F] focus:outline-none focus:border-[#1E7EA0]/50" required /></div>
-          <div><label className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Description</label><textarea value={newTask.description} onChange={(e) => setNewTask({ ...newTask, description: e.target.value })} placeholder="What does this routine involve?" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white placeholder:text-[#104E6F] focus:outline-none focus:border-[#1E7EA0]/50 resize-none h-20" /></div>
-          <div><label className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Days *</label><div className="flex gap-2 flex-wrap">{weekdays.map((day, i) => <button key={day} type="button" onClick={() => toggleDay(i)} className={cn('px-3 py-1.5 rounded-lg text-xs font-medium transition-all border', newTask.schedules.includes(i) ? 'bg-[#1E7EA0]/15 text-[#A9E4F7] border-[#1E7EA0]/30' : 'bg-white/[0.035] text-[#4DB6D6] border-white/10 hover:bg-white/5')}>{day}</button>)}</div></div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div><label className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Preferred time</label><input type="time" value={newTask.preferredTime} onChange={(e) => setNewTask({ ...newTask, preferredTime: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white focus:outline-none focus:border-[#1E7EA0]/50" /></div>
-            <div><label className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Category</label><input value={newTask.category} onChange={(e) => setNewTask({ ...newTask, category: e.target.value })} placeholder="e.g. Health" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white placeholder:text-[#104E6F] focus:outline-none focus:border-[#1E7EA0]/50" /></div>
+          <div><label htmlFor="tasks-create-0" className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Task name *</label><input id="tasks-create-0" value={newTask.title} onChange={(e) => setNewTask({ ...newTask, title: e.target.value })} placeholder="e.g. Collect my textbook" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white placeholder:text-[#104E6F] focus:outline-none focus:border-[#1E7EA0]/50" required /></div>
+          <div className="flex gap-2" role="group" aria-label="Task frequency">
+            <button type="button" className="arctic-btn" aria-pressed={!recurring} onClick={() => setRecurring(false)}>One-off</button>
+            <button type="button" className="arctic-btn" aria-pressed={recurring} onClick={() => setRecurring(true)}>Recurring</button>
           </div>
+          {!recurring ? <div className="grid grid-cols-2 gap-3">
+            <label>Timing<select value={dateRole} onChange={e => setDateRole(e.target.value)}>
+              <option value="scheduled">Scheduled for</option><option value="deadline">Due by</option>
+            </select></label>
+            <label>Date<input type="date" value={taskDate ?? schedulingDay} required onChange={e => setTaskDate(e.target.value)} /></label>
+          </div> : <>
+          <div><label className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Days *</label><div className="flex gap-2 flex-wrap">{weekdays.map((day, i) => <button key={day} aria-pressed={newTask.schedules.includes(i)} type="button" onClick={() => toggleDay(i)} className={cn('px-3 py-1.5 rounded-lg text-xs font-medium transition-all border', newTask.schedules.includes(i) ? 'bg-[#1E7EA0]/15 text-[#A9E4F7] border-[#1E7EA0]/30' : 'bg-white/[0.035] text-[#4DB6D6] border-white/10 hover:bg-white/5')}>{day}</button>)}</div></div>
+            <div><label htmlFor="tasks-create-1" className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Preferred time</label><input id="tasks-create-1" type="time" value={newTask.preferredTime} onChange={(e) => setNewTask({ ...newTask, preferredTime: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white focus:outline-none focus:border-[#1E7EA0]/50" /></div>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={newTask.remindersEnabled} onChange={e => setNewTask({...newTask, remindersEnabled:e.target.checked})} /> Remind me</label>
+          </>}
+          <details className="arctic-advanced"><summary>More details</summary>
+          <div><label htmlFor="tasks-create-2" className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Description</label><textarea id="tasks-create-2" value={newTask.description} onChange={(e) => setNewTask({ ...newTask, description: e.target.value })} placeholder="What does this task involve?" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white placeholder:text-[#104E6F] focus:outline-none focus:border-[#1E7EA0]/50 resize-none h-20" /></div>
+            <div><label htmlFor="tasks-create-3" className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Category</label><input id="tasks-create-3" value={newTask.category} onChange={(e) => setNewTask({ ...newTask, category: e.target.value })} placeholder="e.g. Health" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white placeholder:text-[#104E6F] focus:outline-none focus:border-[#1E7EA0]/50" /></div>
+          </details>
         </div>
       </CreateModal>
     </div>

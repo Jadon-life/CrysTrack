@@ -1,4 +1,5 @@
 'use client';
+import { formatDate } from '@/lib/utils';
 
 import React, { useEffect, useMemo, useState, useRef } from 'react';
 import Link from 'next/link';
@@ -332,8 +333,7 @@ export default function DashboardPage() {
     );
   }
 
-  const dateObj = dayContext ? new Date(`${dayContext.dateKey}T12:00:00Z`) : null;
-  const dateLabel = dateObj ? dateObj.toLocaleDateString('en-GB', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }).replace(/^(\w{3}) (\d+) (\w{3})$/, '$1, $3 $2') : '';
+  const dateLabel = dayContext ? formatDate(dayContext.dateKey) : '';
   const weekLabel = weekStart ? `${weekStart.toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'})} – ${new Date(weekStart.getTime()+6*864e5).toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'})} · this week` : 'This week';
   const recent = wealthSummary ? recentBalance(wealth) : null;
   const activeAssignments = assignments.filter(item => item.status !== 'completed' && item.status !== 'archived');
@@ -356,7 +356,7 @@ export default function DashboardPage() {
       <div ref={todayGridRef} className="today-grid">
         <div className="today-head">
           <p className="greeting">Today, as it is.</p>
-          <h1>{dateLabel}{dateObj && <span>{dateObj.getUTCFullYear()}</span>}</h1>
+          <h1>{dateLabel}</h1>
           <div className="day-context">
             <span>{classCtx ? `${classCtx.classes.length} class${classCtx.classes.length === 1 ? '' : 'es'}` : 'Classes loading'}</span><i className="context-dot" aria-hidden="true" />
             <span>{openTasks} open task{openTasks === 1 ? '' : 's'}</span><i className="context-dot" aria-hidden="true" />

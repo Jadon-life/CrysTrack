@@ -4,7 +4,7 @@ import { goalCheckinState } from '@/lib/goals/checkin-occurrence';
 
 function normaliseChannels(value: unknown) {
   const channels = Array.isArray(value) ? value.filter((item) => item === 'push' || item === 'telegram') : ['push'];
-  return channels.length ? Array.from(new Set(channels)) : ['push'];
+  return Array.from(new Set(channels));
 }
 
 function normaliseDays(value: unknown) {

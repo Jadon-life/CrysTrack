@@ -6,6 +6,7 @@ import { CalendarDays, Check, ChevronLeft, ChevronRight, ClipboardList, Loader2,
 import { fetcher, patch, post } from '@/lib/api';
 import { isRestrictedPreview } from '@/lib/preview/mode';
 import { dayInTimezone } from '@/lib/today-progress';
+import { formatDate } from '@/lib/utils';
 import { calendarDeadlineDay } from '@/lib/calendar-date';
 import { classesForWeekday, detailedClassesForWeekday, clock, type CalendarCourse, type TimetableEntry } from '@/lib/calendar-classes';
 
@@ -17,7 +18,7 @@ function shortClock(value?: string|null) {
   const hour=Number(m[1]);return `${hour%12||12}${m[2]==='00'?'':':'+m[2]}${hour<12?'am':'pm'}`;
 }
 function civilLabel(date: Date) {
-  return date.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'}).replace(',','');
+  return formatDate(dateKey(date));
 }
 
 function dateKey(date: Date) {
@@ -234,7 +235,7 @@ export default function CalendarPage() {
             return <article key={entry.id} className="agenda-class"><div className="agenda-time"><strong>{shortClock(entry.start_time)}</strong><span>{shortClock(entry.end_time)}</span></div><div className="agenda-copy"><h3>{course?.code??'Class'}</h3><p>{course?.title||'Class'}</p>{entry.venue&&<span className="meta"><MapPin size={12}/>{entry.venue}</span>}</div>{overlaps&&<span className="agenda-overlap">Overlap</span>}</article>;
           })}</section>}
           {q.assignments.length>0&&<section className="agenda-section"><h3 className="proto-eyebrow">Deadlines · {q.assignments.length}</h3>{q.assignments.map(item=><article key={item.id} className={`agenda-item${item.status==='completed'?' is-done':''}`}><button type="button" className={`agenda-check${item.status==='completed'?' is-done':''}`} disabled={readOnly||Boolean(busy)||!item.revision||item.status==='completed'} aria-label={item.status==='completed'?item.title+' submitted':'Submit '+item.title} aria-pressed={item.status==='completed'} onClick={()=>void submitAssignment(item)}>{item.status==='completed'?<Check size={14}/>:<ClipboardList size={15}/>}</button><div><strong>{item.title}</strong><span className="meta">{item.course_code||item.category||'General'} · {item.status==='completed'?'Submitted':'Due this day'}</span></div></article>)}</section>}
-          {q.tasks.length>0&&<section className="agenda-section"><h3 className="proto-eyebrow">Tasks · {q.tasks.length}</h3>{q.tasks.map(task=><article key={task.id} className={`agenda-item${task.calendarStatus==='completed'?' is-done':''}`}><button type="button" className={`agenda-check${task.calendarStatus==='completed'?' is-done':''}`} disabled={readOnly||Boolean(busy)||(task.task_date?!task.can_complete_dated:selected!==todayKey||!task.daily_revision)||['skipped','missed'].includes(task.calendarStatus)} aria-label={(task.calendarStatus==='completed'?'Reopen ':'Complete ')+task.title} aria-pressed={task.calendarStatus==='completed'} onClick={()=>void toggleTask(task)}>{task.calendarStatus==='completed'&&<Check size={14}/>}</button><div><strong>{task.title}</strong><span className="meta">{task.calendarStatus==='completed'?'Complete':task.task_date?task.due_label:task.calendarStatus==='skipped'?'Skipped':task.calendarStatus==='missed'?'Missed':'Planned for this day'}</span></div></article>)}</section>}
+          {q.tasks.length>0&&<section className="agenda-section"><h3 className="proto-eyebrow">Tasks · {q.tasks.length}</h3>{q.tasks.map(task=><article key={task.id} className={`agenda-item${task.calendarStatus==='completed'?' is-done':''}`}><button type="button" className={`agenda-check${task.calendarStatus==='completed'?' is-done':''}`} disabled={readOnly||Boolean(busy)||(task.task_date?!task.can_complete_dated:selected!==todayKey||!task.daily_revision)||['skipped','missed'].includes(task.calendarStatus)} aria-label={(task.calendarStatus==='completed'?'Reopen ':'Complete ')+task.title} aria-pressed={task.calendarStatus==='completed'} onClick={()=>void toggleTask(task)}>{task.calendarStatus==='completed'&&<Check size={14}/>}</button><div><strong>{task.title}</strong><span className="meta">{task.calendarStatus==='completed'?'Complete':task.task_date?task.due_label?.replace(task.task_date,formatDate(task.task_date)):task.calendarStatus==='skipped'?'Skipped':task.calendarStatus==='missed'?'Missed':'Planned for this day'}</span></div></article>)}</section>}
           {assignmentMonth!==monthKey&&<p className="sub mt-4" role="status">Checking firm deadlines…</p>}
           {assignmentMonth===monthKey&&!q.classes.length&&!q.assignments.length&&!q.tasks.length&&<div className="calendar-empty"><h3>A little open space.</h3><p className="sub">Nothing is scheduled for this day.</p></div>}
         </section>
