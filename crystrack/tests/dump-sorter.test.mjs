@@ -107,13 +107,15 @@ test('migration 0026 keeps raw text, certainty, RLS and idempotency', () => {
   }
 });
 
-test('confirm route reuses item UUID for money (no double-count) and logs corrections', () => {
+test('confirm route delegates to atomic filing and logs corrections inside the transaction', () => {
   const route = fs.readFileSync('src/app/api/dumps/items/[id]/confirm/route.ts', 'utf8');
-  assert.ok(route.includes("from('money_entries').upsert"));
-  assert.ok(route.includes('id: item.id'));
-  assert.ok(route.includes('ignoreDuplicates: true'));
-  assert.ok(route.includes("from('dump_corrections').insert"));
-  assert.ok(route.includes('no deadline invented'));
+  const migration = fs.readFileSync('src/db/migrations/0045_dump_transactional_filing.sql', 'utf8');
+  assert.match(route, /rpc\('dump_item_file', \{ p_id: id, p_input: input \}\)/);
+  assert.match(migration, /public\.dump_item_file\(p_id uuid, p_input jsonb\)/);
+  assert.match(migration, /INSERT INTO public\.dump_corrections/);
+  assert.match(migration, /created_record_type=destination, created_record_id=destination_id/);
+  assert.match(migration, /dump_item_watchlist/);
+  assert.doesNotMatch(route, /\.from\('(money_entries|finance_targets|goals|assignments|recurring_tasks|notes)'\)\.(insert|upsert)/);
 });
 
 test('user correction 2026-12-12: cab about 4 hundred = ₦400 transport, approximate', () => {

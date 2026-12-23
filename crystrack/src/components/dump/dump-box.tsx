@@ -41,7 +41,7 @@ type Item = {
   currency?: string | null;
   extracted?: {
     confidenceLabel?: string; amountApproximate?: boolean; category?: string | null;
-    frequency?: string | null; counterparty?: string | null; debtKind?: string | null;
+    frequency?: string | null; counterparty?: string | null; debtKind?: string | null; debtMovement?: string | null;
     direction?: string | null; wealthCategory?: string | null; venue?: string | null; durationHours?: number | null;
     dateRole?: "deadline" | "scheduled" | null;
     question?: string | null;
@@ -189,7 +189,9 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
   const [message, setMessage] = useState<string | null>(null);
   const [watchlist, setWatchlist] = useState<Item[]>([]);
   const [counterparties, setCounterparties] = useState<Record<string, string>>({});
-  const [fieldEdits, setFieldEdits] = useState<Record<string, { title?: string; amount?: string; eventDate?: string; timing?: string }>>({});
+  const [fieldEdits, setFieldEdits] = useState<Record<string, {
+    title?: string; amount?: string; eventDate?: string; timing?: string; debtKind?: 'liability' | 'receivable'; debtMovement?: 'existing' | 'new';
+  }>>({});
   const [history, setHistory] = useState<Array<{ id: string; raw_text: string; created_at: string; items: Item[] }> | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -304,6 +306,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
       }
       const counterparty = counterparties[item.id]?.trim();
       const fe = fieldEdits[item.id] ?? {};
+      const debtKind = fe.debtKind ?? (item.extracted?.debtKind === 'receivable' ? 'receivable' : 'liability');
       const amountEdit = fe.amount?.trim() ? Number(fe.amount.replace(/,/g, '')) : null;
       {
         if (fe.title !== undefined && !fe.title.trim()) {
@@ -322,6 +325,10 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
           ? { correctedType }
           : {}),
         ...(counterparty ? { counterparty } : {}),
+        ...((correctedType ?? item.proposed_type) === 'debt' ? {
+          debtKind,
+          ...(fe.debtMovement ? { debtMovement: fe.debtMovement } : {}),
+        } : {}),
         ...(fe.title?.trim() && fe.title.trim() !== item.title
           ? { title: fe.title.trim() } : {}),
         ...(fe.amount !== undefined && amountEdit !== (item.amount == null ? null : Number(item.amount))
@@ -687,6 +694,23 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                           placeholder="Who with?"
                           className="min-h-10 w-28 rounded-lg border border-white/10 bg-black/30 px-2 text-xs text-white placeholder:text-white/40"
                         />
+                        <label className="sr-only" htmlFor={`dump-debt-kind-${item.id}`}>Debt direction for {item.title}</label>
+                        <select id={`dump-debt-kind-${item.id}`}
+                          value={fieldEdits[item.id]?.debtKind ?? (item.extracted?.debtKind === 'receivable' ? 'receivable' : 'liability')}
+                          className="min-h-10 rounded-lg bg-black/30 px-2 text-xs text-white"
+                          onChange={e => setFieldEdits(prev => ({ ...prev, [item.id]: { ...prev[item.id], debtKind: e.target.value as 'liability' | 'receivable' } }))}>
+                          <option value="liability">You owe</option>
+                          <option value="receivable">Owed to you</option>
+                        </select>
+                        <label className="sr-only" htmlFor={`dump-debt-movement-${item.id}`}>Debt status for {item.title}</label>
+                        <select id={`dump-debt-movement-${item.id}`}
+                          value={fieldEdits[item.id]?.debtMovement ?? ''}
+                          className="min-h-10 rounded-lg bg-black/30 px-2 text-xs text-white"
+                          onChange={e => setFieldEdits(prev => ({ ...prev, [item.id]: { ...prev[item.id], debtMovement: e.target.value as 'existing' | 'new' } }))}>
+                          <option value="" disabled>Choose debt status</option>
+                          <option value="existing">Existing obligation · no new cash</option>
+                          <option value="new">New borrowing/lending · cash moved</option>
+                        </select>
                       </>
                     )}
                     <label className="sr-only" htmlFor={`dump-type-${item.id}`}>

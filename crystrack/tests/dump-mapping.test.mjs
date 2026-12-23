@@ -22,23 +22,27 @@ test('assignment this week is tentative end-of-week, not invented firm', () => {
   assert.equal(i.date,'2026-12-13'); assert.equal(i.dateCertainty,'tentative');
 });
 test('savings maps to finance target contribution, idempotent', () => {
-  assert.match(confirm,/category === 'savings'/);
-  assert.match(confirm,/from\('finance_targets'\)/);
-  assert.match(confirm,/flow_kind: 'saving'/);
-  assert.match(confirm,/adjust_target/);
-  assert.match(confirm,/Already filed — savings not double-counted/);
-  assert.match(confirm,/title: 'Savings'/);
+  const migration = fs.readFileSync('src/db/migrations/0045_dump_transactional_filing.sql','utf8');
+  assert.match(confirm,/rpc\('dump_item_file'/);
+  assert.match(migration,/kind = 'goal' AND item\.extracted->>'category' = 'savings'/);
+  assert.match(migration,/submit_money_entry\(owner_id, p_id, 'saving'/);
+  assert.match(migration,/UPDATE public\.finance_targets SET current_amount/);
+  assert.match(migration,/PRIMARY KEY \(user_id, item_id, transition\)/);
+  assert.match(migration,/VALUES \(owner_id,\s*p_id,\s*transition_name,\s*p_input/);
 });
 test('dated one-off uses atomic filing; recurring schedules keep their own path', () => {
-  assert.match(confirm,/rpc\('file_dated_task'/); assert.match(confirm,/task_schedules/);
-  assert.doesNotMatch(confirm,/from\('task_occurrences'\)/);
-  assert.match(confirm,/category: item\.extracted\?\.category \?\? null/);
-  assert.doesNotMatch(confirm,/category: item\.course_code \?\? null,\n        note:/);
+  const migration = fs.readFileSync('src/db/migrations/0045_dump_transactional_filing.sql','utf8');
+  assert.match(confirm,/rpc\('dump_item_file'/);
+  assert.match(migration,/public\.file_dated_task\(p_id/);
+  assert.match(migration,/INSERT INTO public\.task_schedules/);
+  assert.doesNotMatch(migration,/INSERT INTO public\.task_occurrences/);
 });
 test('note home migration 0027 + watchlist, no invented date', () => {
   const mig = fs.readFileSync('src/db/migrations/0027_notes.sql','utf8');
   assert.match(mig,/CREATE TABLE public\.notes/); assert.match(mig,/ENABLE ROW LEVEL SECURITY/);
-  assert.match(confirm,/from\('notes'\)/); assert.match(confirm,/dump_item_watchlist/);
+  const filing = fs.readFileSync('src/db/migrations/0045_dump_transactional_filing.sql','utf8');
+  assert.match(confirm,/rpc\('dump_item_file'/); assert.match(filing,/INSERT INTO public\.notes/);
+  assert.match(filing,/dump_item_watchlist/);
   const dumps = fs.readFileSync('src/app/api/dumps/route.ts','utf8');
   assert.match(dumps,/watchlist/);
 });

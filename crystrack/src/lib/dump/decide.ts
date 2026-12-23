@@ -93,16 +93,30 @@ export function interpret(text:string, now:Date | null, corrections:DumpCorrecti
 // The server rebuilds the evidence from the owner's capture before accepting edits.
 export function filingError(card: ReturnType<typeof interpret>['cards'][number], edit: {
   correctedType?: string; amount?: number|null; category?: string; direction?: string; debtKind?: string;
+  debtMovement?: string; counterparty?: string;
 }) {
   const {semantic:s}=card;
-  if (s.disposition==='blocked') return card.question || 'This operation cannot be filed here.';
   const type=edit.correctedType ?? card.type;
+  const explicitDebtResolution = type==='debt' && (
+    (s.role==='balance' && edit.debtMovement==='existing') ||
+    (s.role==='origination' && edit.debtMovement==='new')
+  );
+  if (s.disposition==='blocked' && !explicitDebtResolution) return card.question || 'This operation cannot be filed here.';
   if (s.frame.actor !== 'owner' && ['task','goal','assignment'].includes(type))
     return 'This action belongs to another person and cannot be filed as the owner’s record.';
+  if (type==='debt') {
+    if (s.frame.actor!=='owner' || s.frame.negative || s.frame.attributed || s.frame.modality==='conditional')
+      return 'No confirmed owner debt event is available to file.';
+    if (!['liability','receivable'].includes(edit.debtKind ?? card.debtKind ?? ''))
+      return 'Choose whether you owe this money or it is owed to you.';
+    if (!['existing','new'].includes(edit.debtMovement ?? ''))
+      return 'Confirm whether this is an existing debt or new money that has moved.';
+    if (!(edit.counterparty ?? card.counterparty)?.trim()) return 'Add who this debt is with before confirming.';
+  }
   const financial=moneyTypes.has(card.type);
   if (type!==card.type && (financial || moneyTypes.has(type as typeof card.type) || s.frame.attributed))
     return 'This change would alter who moved money or its purpose. Review the original capture.';
-  if (type==='debt' || type==='budget' || edit.debtKind || edit.category==='savings' || card.category==='savings')
+  if (type==='budget' || edit.category==='savings' || card.category==='savings')
     return 'Use Wealth to confirm the linked financial operation.';
   if (edit.direction && edit.direction!==card.direction) return 'The payment direction conflicts with the capture.';
   if (financial) {
@@ -111,6 +125,12 @@ export function filingError(card: ReturnType<typeof interpret>['cards'][number],
       return 'Enter a positive amount with at most two decimal places.';
     if (card.currency && card.currency!=='NGN') return 'Use Wealth for foreign currency.';
     if (s.frame.negative || s.frame.attributed || s.frame.modality==='conditional') return 'No verified owner transaction.';
+  }
+  if (type==='debt') {
+    const value=edit.amount===undefined ? card.amount : edit.amount;
+    if (!value || !Number.isFinite(value) || Number(value.toFixed(2))!==value || value>100000000)
+      return 'Enter a positive amount with at most two decimal places.';
+    if (card.currency && card.currency!=='NGN') return 'Use Wealth for foreign currency.';
   }
   return null;
 }
