@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Only a disposable copy of the local Phase 5 PG17 fixture. Keep the source untouched.
+# Disposable PostgreSQL 17 race: Dump filing versus the real direct ledger INSERT path.
 set -euo pipefail
 cd "$(dirname "$0")"
 container=crystrack-v3-phase4-pg17
@@ -8,33 +8,42 @@ docker exec "$container" createdb -U postgres -T crystrack_pr130_phase5_final2 "
 trap 'docker exec "$container" dropdb -U postgres "$db"' EXIT
 sql(){ docker exec -i "$container" psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d "$db"; }
 sql < ../src/db/migrations/0045_dump_transactional_filing.sql
-owner="SET ROLE authenticated; SET request.jwt.claims='{\"sub\":\"f5a50000-0000-4000-8000-000000000001\",\"role\":\"authenticated\"}';"
+sql < ../src/db/migrations/0048_owner_money_lock_order.sql
+claims="SET request.jwt.claims='{\"sub\":\"f5a50000-0000-4000-8000-000000000001\",\"role\":\"authenticated\"}';"
+owner="$claims SET ROLE authenticated;"
 card="select id from dump_items where dump_id='f5a50000-0000-4000-8000-000000000011' and position="
 {
- echo BEGIN\;
- cat wealth-guards-pg17.sql
- sed -n '/^SET LOCAL request.jwt.claims=.*000002"/,/^SET LOCAL ROLE authenticated/p' dump-savings-pg17.sql
- echo "$owner"
- echo "select public.dump_item_file(($card 801),'{\"action\":\"confirm\"}') is not null; commit;"
+  echo BEGIN\;
+  cat wealth-guards-pg17.sql
+  sed -n '/^SET LOCAL request.jwt.claims=.*000002"/,/^SET LOCAL ROLE authenticated/p' dump-savings-pg17.sql
+  echo "$owner"
+  echo "select public.dump_item_file(($card 801),'{\"action\":\"confirm\"}') is not null; commit;"
 } | sql
-# Stop the normal writer just before its INSERT until the Dump transaction
-# actually waits for its lock. The previous target-first order deadlocks here.
+
+# The direct authenticated PostgREST route inserts into money_entries. Its CSV
+# BEFORE trigger must take the shared owner lock before wealth_guard takes seed 7.
 sql <<SQL &
 BEGIN;
-$owner
+$claims
 SET LOCAL statement_timeout='20s';
-SELECT pg_advisory_xact_lock(hashtextextended(auth.uid()::text,7));
+SELECT crystrack_csv.lock_owner('f5a50000-0000-4000-8000-000000000001');
+SET LOCAL ROLE authenticated;
 DO \$\$ BEGIN
-  WHILE NOT EXISTS (SELECT FROM pg_locks WHERE NOT granted AND pg_backend_pid()=ANY(pg_blocking_pids(pid))) LOOP
-    PERFORM pg_sleep(.05);
+  FOR attempt IN 1..400 LOOP
+    IF EXISTS (SELECT FROM pg_locks WHERE NOT granted
+      AND pg_backend_pid()=ANY(pg_blocking_pids(pid))) THEN RETURN; END IF;
+    PERFORM pg_sleep(.025);
   END LOOP;
+  RAISE EXCEPTION 'Dump did not wait on the direct writer owner lock';
 END \$\$;
-SELECT (wealth_write_entry(null,jsonb_build_object('flowKind','saving','amount',1200,'targetId',($card 801)))).id;
+INSERT INTO public.money_entries(id,user_id,type,flow_kind,amount,date,source,category,note,target_id)
+VALUES(gen_random_uuid(),auth.uid(),'saving','saving',1200,now(),
+  'Direct REST race','Savings','Concurrent owner-lock rehearsal',($card 801));
 COMMIT;
 SQL
 writer=$!
 for i in {1..100}; do
-  if [[ $(echo "select count(*) from pg_locks where database=(select oid from pg_database where datname=current_database()) and locktype='advisory' and granted" | sql) != 0 ]]; then break; fi
+  if [[ $(echo "select count(*) from pg_locks where locktype='advisory' and granted" | sql) != 0 ]]; then break; fi
   sleep .05
 done
 sql <<SQL
@@ -51,6 +60,6 @@ DO \$\$ BEGIN
  OR EXISTS(select from money_entries m where target_id=($card 801) and
    (select count(*) from activity_events a where a.type='finance_entry' and a.entity_id=m.id)<>1)
  THEN RAISE EXCEPTION 'Unexpected concurrent effects'; END IF;
- RAISE NOTICE 'PASS concurrent 5000 + 1200 = 6200, one event each';
+ RAISE NOTICE 'PASS direct REST 1200 + Dump 5000 = 6200; one event per ledger row';
 END \$\$;
 SQL
