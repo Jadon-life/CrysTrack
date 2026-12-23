@@ -53,7 +53,7 @@ test('one-off dates and savings deletion preserve routine history and ledger ent
 
 test('every allowlisted local migration matches its checked-in hash', () => {
   const inventory=localSql('SELECT name,hash FROM crystrack_local_control.applied ORDER BY name').split('\n');
-  assert.equal(inventory.length,28);
+  assert.equal(inventory.length,29);
   for(const row of inventory) {
     const [name,hash]=row.split('|');
     assert.equal(hash,createHash('sha256').update(fs.readFileSync('src/db/migrations/'+name)).digest('hex'));

@@ -1,4 +1,4 @@
--- Isolated PG17 only, synthetic Phase 5 accounts, 0047 installed.
+-- Isolated PG17 only, synthetic Phase 5 accounts, migrations 0047 and 0048 installed.
 -- Run with psql -X -v ON_ERROR_STOP=1 -f tests/funded-savings-pg17.sql
 BEGIN;
 \ir wealth-guards-pg17.sql
