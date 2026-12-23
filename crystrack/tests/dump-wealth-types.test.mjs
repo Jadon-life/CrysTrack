@@ -20,6 +20,7 @@ function load(f) {
   return mod.exports;
 }
 const { sortDump } = load('src/lib/dump-sorter.ts');
+const { interpret, filingError } = load('src/lib/dump/decide.ts');
 const { buildWealthReport } = load('src/lib/wealth-report.ts');
 const { summarizeWealth } = load('src/lib/wealth.ts');
 const now = new Date('2026-12-12T08:00:00Z'); // Saturday
@@ -73,17 +74,36 @@ test('debt dumps: owe/owed with counterparty, repaid stays expense', () => {
   const anonymous = sortDump('owe 2k', now)[0];
   assert.equal(anonymous.type, 'debt'); assert.equal(anonymous.counterparty, null);
   assert.equal(anonymous.needsReview, true);
+  const card = interpret('I owe Tunde 5k', now).cards[0];
+  const chosen = { correctedType: 'debt', debtKind: 'liability', counterparty: 'Tunde', amount: 5000 };
+  assert.match(filingError(card, chosen), /must not create another loan/i);
+  assert.equal(filingError(card, { ...chosen, debtMovement: 'existing' }), null);
+  assert.match(filingError(interpret('I borrowed 5k from Tunde', now).cards[0], {
+    ...chosen, debtMovement: 'existing',
+  }), /single cash movement/i);
+  assert.equal(filingError(interpret('I borrowed 5k from Tunde', now).cards[0], {
+    ...chosen, debtMovement: 'new',
+  }), null);
+  assert.match(filingError(interpret('I repaid Tunde 5k', now).cards[0], {
+    ...chosen, debtMovement: 'existing',
+  }), /Match the existing debt/i);
 });
 
 test('confirm maps new types to existing wealth tables/RPCs idempotently', () => {
-  assert.match(confirm, /wealth_bill_mutate/);
-  assert.match(confirm, /p_id: item\.id/);
-  assert.match(confirm, /wealth_budget_mutate/);
-  assert.match(confirm, /from\('wealth_expected_flows'\)\.upsert/);
-  assert.match(confirm, /create_wealth_debt/);
-  assert.match(confirm, /From dump \$\{item\.id\}/);
-  assert.match(confirm, /Add who this debt is with/);
-  assert.match(confirm, /already filed|Already filed/i);
+  const filing = fs.readFileSync('src/db/migrations/0045_dump_transactional_filing.sql', 'utf8');
+  assert.match(confirm, /rpc\('dump_item_file'/);
+  assert.match(filing, /wealth_bill_mutate/);
+  assert.match(filing, /wealth_budget_mutate/);
+  assert.match(filing, /INSERT INTO public\.wealth_expected_flows/);
+  assert.match(filing, /INSERT INTO public\.wealth_debts/);
+  assert.match(filing, /INSERT INTO public\.money_entries\(id,user_id,type,flow_kind,amount,date,source,category,note,debt_id\)/);
+  assert.match(filing, /without adding a cash movement/);
+  assert.match(filing, /debtMovement/);
+  assert.match(filing, /CREATE OR REPLACE FUNCTION public\.dump_item_file/);
+  assert.match(filing, /PRIMARY KEY \(user_id, item_id, transition\)/);
+  assert.match(filing, /original\.created_record_type LIKE 'filing-%'/);
+  assert.match(filing, /SELECT 1 FROM public\.money_entries WHERE id=p_id AND user_id=owner_id/);
+  assert.match(filing, /earlier interrupted filing has a destination/);
   const dumps = fs.readFileSync('src/app/api/dumps/route.ts', 'utf8');
   assert.match(dumps, /frequency: p\.frequency/);
   assert.match(dumps, /view.*history|history/);
@@ -91,7 +111,7 @@ test('confirm maps new types to existing wealth tables/RPCs idempotently', () =>
 
 test('popup cards differentiate new types; inbox/history surface exists', () => {
   const box = fs.readFileSync('src/components/dump/dump-box.tsx', 'utf8');
-  for (const needle of ["'bill'", "'budget'", "'expected'", "'debt'", 'Dump inbox', 'view=history', 'Who is this debt with']) {
+  for (const needle of ["'bill'", "'budget'", "'expected'", "'debt'", 'Dump inbox', 'view=history', 'Who is this debt with', 'Existing obligation · no new cash']) {
     assert.ok(box.includes(needle), `dump-box missing ${needle}`);
   }
 });

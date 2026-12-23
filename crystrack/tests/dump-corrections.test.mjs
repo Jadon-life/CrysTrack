@@ -153,9 +153,12 @@ test('wiring: API feeds corrections in, confirm records full correction, cards e
   assert.ok(post.includes("from('dump_corrections')"));
   assert.ok(post.includes('sortDump(text, now, corrections, { model: liveWeights, timezone })'));
   const confirm = fs.readFileSync('src/app/api/dumps/items/[id]/confirm/route.ts', 'utf8');
-  assert.ok(confirm.includes('proposedSnapshot'));
   assert.ok(confirm.includes('changedFields'));
-  assert.ok(confirm.includes('rawSegment: item.raw_segment'));
+  assert.ok(confirm.includes("rpc('dump_item_file'"));
+  const filing = fs.readFileSync('src/db/migrations/0045_dump_transactional_filing.sql', 'utf8');
+  assert.ok(filing.includes("'rawSegment', original.raw_segment"));
+  assert.ok(filing.includes("'proposedSnapshot',proposed"));
+  assert.ok(filing.includes('dump_corrections(dump_item_id,user_id,proposed_type,corrected_type,proposed,corrected)'));
   const ui = fs.readFileSync('src/components/dump/dump-box.tsx', 'utf8');
   assert.ok(ui.includes('placeholder="Dump it here."')); // prompt v2 wording, period included
   assert.ok(!/placeholder="[^"]*(?:printed|saved 5k|MTH)/i.test(ui), 'no dummy placeholder examples');
@@ -168,11 +171,17 @@ test('wiring: always-ask question blocks filing until answered', () => {
   assert.ok(post.includes('question: p.question'));
   const confirm = fs.readFileSync('src/app/api/dumps/items/[id]/confirm/route.ts', 'utf8');
   assert.ok(confirm.includes('item.extracted?.question && !parsed.data.correctedType'));
-  assert.ok(confirm.includes('changedFields.length || item.extracted?.question'));
+  assert.ok(confirm.includes("rpc('dump_item_file'"));
+  const filing = fs.readFileSync('src/db/migrations/0045_dump_transactional_filing.sql', 'utf8');
+  assert.ok(filing.includes("original.extracted->>'question' IS NOT NULL"));
+  assert.ok(filing.includes("'question',original.extracted->'question'"));
   const ui = fs.readFileSync('src/components/dump/dump-box.tsx', 'utf8');
   assert.ok(ui.includes('item.extracted?.question'));
   assert.ok(ui.includes('Choose type'));
-  assert.ok(ui.includes('disabled={Boolean(item.extracted?.question && !edits[item.id]) || confirmingAll || actingId !== null}'));
+  assert.ok(ui.includes("disabled={item.extracted?.semantic?.disposition === 'blocked' || needsAnswer(item) || confirmingAll || actingId !== null}"));
+  assert.ok(ui.includes("item.extracted.category === 'savings_target'"));
+  assert.ok(ui.includes('? !fieldEdits[item.id]?.amount?.trim() : !edits[item.id]'));
+  assert.ok(ui.includes('reviewItems.find(needsAnswer)'));
 });
 
 test('corrections strictly personal: API query scoped to user_id only', () => {

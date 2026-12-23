@@ -783,12 +783,18 @@ function semanticFamilies(segment: string): Set<string> {
   if (/\b(read|study|revise|practice)\b/.test(s)) f.add('study');
   return f;
 }
+const correctionFeatures = new WeakMap<DumpCorrection, { raw:string; tokens:Set<string>; families:Set<string> }>();
 export function correctionSimilarity(segment: string, correction: DumpCorrection): number {
-  const a = patternTokens(segment), b = patternTokens(correction.rawSegment);
+  let features = correctionFeatures.get(correction);
+  if (!features || features.raw !== correction.rawSegment) {
+    features = { raw:correction.rawSegment, tokens:patternTokens(correction.rawSegment), families:semanticFamilies(correction.rawSegment) };
+    correctionFeatures.set(correction, features);
+  }
+  const a = patternTokens(segment), b = features.tokens;
   const inter = [...a].filter((t) => b.has(t)).length;
   const union = new Set([...a, ...b]).size || 1;
   const jaccard = inter / union;
-  const fa = semanticFamilies(segment), fb = semanticFamilies(correction.rawSegment);
+  const fa = semanticFamilies(segment), fb = features.families;
   const famShared = [...fa].filter((t) => fb.has(t)).length;
   const famScore = fa.size && fb.size ? famShared / Math.sqrt(fa.size * fb.size) : 0;
   const entity = (t: Set<string>) => ['AMOUNT', 'COURSE', 'DURATION', 'DAY'].filter((e) => t.has(e));

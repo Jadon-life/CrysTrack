@@ -41,10 +41,11 @@ type Item = {
   currency?: string | null;
   extracted?: {
     confidenceLabel?: string; amountApproximate?: boolean; category?: string | null;
-    frequency?: string | null; counterparty?: string | null; debtKind?: string | null;
+    frequency?: string | null; counterparty?: string | null; debtKind?: string | null; debtMovement?: string | null;
     direction?: string | null; wealthCategory?: string | null; venue?: string | null; durationHours?: number | null;
     dateRole?: "deadline" | "scheduled" | null;
     question?: string | null;
+    semantic?: { disposition: string; role: string };
   } | null;
   final_type?: string | null;
   created_record_type?: string | null;
@@ -136,10 +137,11 @@ const TYPE_META: Record<
 
 function typeMeta(item: Item, effectiveType: string) {
   const meta = TYPE_META[effectiveType] ?? TYPE_META.note;
-  // Savings is a goal contribution with its own face: piggy bank, and the
-  // destination says savings so it never reads as spending.
+  if (effectiveType === 'goal' && item.extracted?.category === 'savings_target') {
+    return { ...meta, label: 'Savings goal', destination: 'Wealth · goal only, no money moved', icon: PiggyBank };
+  }
   if (effectiveType === 'goal' && item.extracted?.category === 'savings') {
-    return { ...meta, label: 'Savings', destination: 'Wealth target · savings', icon: PiggyBank };
+    return { ...meta, label: 'Savings contribution', destination: 'Wealth · matching savings goal', icon: PiggyBank };
   }
   if (effectiveType === 'debt') {
     return {
@@ -188,7 +190,9 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
   const [message, setMessage] = useState<string | null>(null);
   const [watchlist, setWatchlist] = useState<Item[]>([]);
   const [counterparties, setCounterparties] = useState<Record<string, string>>({});
-  const [fieldEdits, setFieldEdits] = useState<Record<string, { title?: string; amount?: string; eventDate?: string; timing?: string }>>({});
+  const [fieldEdits, setFieldEdits] = useState<Record<string, {
+    title?: string; amount?: string; eventDate?: string; timing?: string; debtKind?: 'liability' | 'receivable'; debtMovement?: 'existing' | 'new';
+  }>>({});
   const [history, setHistory] = useState<Array<{ id: string; raw_text: string; created_at: string; items: Item[] }> | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -227,6 +231,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
       const data = await post('/api/dumps', {
         text: text.trim(),
         idempotencyKey: crypto.randomUUID(),
+        capturedAt: new Date().toISOString(),
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Africa/Lagos',
       });
       if (isQueued(data)) {
@@ -238,12 +243,13 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
       }
       const fresh: Item[] = (data.items ?? []).filter((item: Item) => ['proposed', 'needs_review'].includes(item.status) && !removedIds.current.has(item.id));
       if (fresh.length === 0) {
+        if (data.notice) { setMessage(data.notice); setText(''); return; }
         setMessage('No reviewable items were returned. Your input is still here; try again.');
         return;
       }
       setItems(prev => [...fresh, ...prev.filter(item => !fresh.some(created => created.id === item.id))]);
       setReviewIds(fresh.map(item => item.id));
-      setReviewMessage(null);
+      setReviewMessage(data.notice ?? null);
       setText('');
       onCompactOpenChange?.(false);
       setSheetOpen(true);
@@ -282,11 +288,20 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
     }
   }
 
+  function needsAnswer(item: Item) {
+    return Boolean(item.extracted?.question && (item.extracted.category === 'savings_target'
+      ? !fieldEdits[item.id]?.amount?.trim() : !edits[item.id]));
+  }
+
   async function act(item: Item, action: 'confirm' | 'dismiss'): Promise<'filed' | 'queued' | 'failed'> {
-    const correctedType = edits[item.id];
+    const correctedType = item.extracted?.category === 'savings_target' ? 'goal' : edits[item.id];
     // Always-ask cards (e.g. bare "collected 3k from Faith") cannot file
     // on a default: the owner must choose the type first.
-    if (action === 'confirm' && item.extracted?.question && !correctedType) {
+    if (action === 'confirm' && item.extracted?.semantic?.disposition === 'blocked') {
+      setReviewMessage(item.extracted.question ?? 'This operation requires manual review.');
+      return 'failed';
+    }
+    if (action === 'confirm' && item.extracted?.question && needsAnswer(item)) {
       setReviewMessage(item.extracted.question);
       return 'failed';
     }
@@ -297,6 +312,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
       }
       const counterparty = counterparties[item.id]?.trim();
       const fe = fieldEdits[item.id] ?? {};
+      const debtKind = fe.debtKind ?? (item.extracted?.debtKind === 'receivable' ? 'receivable' : 'liability');
       const amountEdit = fe.amount?.trim() ? Number(fe.amount.replace(/,/g, '')) : null;
       {
         if (fe.title !== undefined && !fe.title.trim()) {
@@ -315,6 +331,10 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
           ? { correctedType }
           : {}),
         ...(counterparty ? { counterparty } : {}),
+        ...((correctedType ?? item.proposed_type) === 'debt' ? {
+          debtKind,
+          ...(fe.debtMovement ? { debtMovement: fe.debtMovement } : {}),
+        } : {}),
         ...(fe.title?.trim() && fe.title.trim() !== item.title
           ? { title: fe.title.trim() } : {}),
         ...(fe.amount !== undefined && amountEdit !== (item.amount == null ? null : Number(item.amount))
@@ -368,7 +388,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
 
   async function confirmAll() {
     if (actionLock.current || reviewItems.length === 0) return;
-    const unanswered = reviewItems.find((item) => item.extracted?.question && !edits[item.id]);
+    const unanswered = reviewItems.find(needsAnswer);
     if (unanswered) {
       setReviewMessage(unanswered.extracted?.question ?? 'Choose a type for the highlighted card first.');
       return;
@@ -571,6 +591,8 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
               {reviewItems.map((item, itemIndex) => {
                 const notSure = isNotSure(item);
                 const effectiveType = edits[item.id] ?? item.proposed_type;
+                const savingsTarget = item.extracted?.category === 'savings_target';
+                const contribution = item.extracted?.semantic?.role === 'contribution';
                 const timing = fieldEdits[item.id]?.timing ?? ((item.date_certainty === 'tentative' && item.event_date ? 'tentative-' : '') + (item.extracted?.dateRole ?? 'scheduled'));
                 const datedTask = effectiveType === 'task' && (!item.extracted?.frequency || item.extracted.frequency === 'one_off');
                 const meta = typeMeta(item, effectiveType);
@@ -629,6 +651,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                         <label className="sr-only" htmlFor={`dump-title-${item.id}`}>Correct title for {item.title}</label>
                         <input
                           id={`dump-title-${item.id}`}
+                          readOnly={contribution}
                           value={fieldEdits[item.id]?.title ?? item.title}
                           onChange={(e) => setFieldEdits((prev) => ({ ...prev, [item.id]: { ...prev[item.id], title: e.target.value } }))}
                           className="min-h-10 min-w-36 flex-1 rounded-lg border border-white/10 bg-black/30 px-2 text-xs text-white"
@@ -640,7 +663,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                           inputMode="decimal"
                           value={fieldEdits[item.id]?.amount ?? (item.amount != null ? String(item.amount) : '')}
                           onChange={(e) => setFieldEdits((prev) => ({ ...prev, [item.id]: { ...prev[item.id], amount: e.target.value } }))}
-                          placeholder="Amount"
+                          placeholder={savingsTarget ? 'Target ₦' : 'Amount'}
                           className="min-h-10 w-24 rounded-lg border border-white/10 bg-black/30 px-2 text-xs text-white placeholder:text-white/40"
                         />
                         </>}
@@ -680,9 +703,26 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                           placeholder="Who with?"
                           className="min-h-10 w-28 rounded-lg border border-white/10 bg-black/30 px-2 text-xs text-white placeholder:text-white/40"
                         />
+                        <label className="sr-only" htmlFor={`dump-debt-kind-${item.id}`}>Debt direction for {item.title}</label>
+                        <select id={`dump-debt-kind-${item.id}`}
+                          value={fieldEdits[item.id]?.debtKind ?? (item.extracted?.debtKind === 'receivable' ? 'receivable' : 'liability')}
+                          className="min-h-10 rounded-lg bg-black/30 px-2 text-xs text-white"
+                          onChange={e => setFieldEdits(prev => ({ ...prev, [item.id]: { ...prev[item.id], debtKind: e.target.value as 'liability' | 'receivable' } }))}>
+                          <option value="liability">You owe</option>
+                          <option value="receivable">Owed to you</option>
+                        </select>
+                        <label className="sr-only" htmlFor={`dump-debt-movement-${item.id}`}>Debt status for {item.title}</label>
+                        <select id={`dump-debt-movement-${item.id}`}
+                          value={fieldEdits[item.id]?.debtMovement ?? ''}
+                          className="min-h-10 rounded-lg bg-black/30 px-2 text-xs text-white"
+                          onChange={e => setFieldEdits(prev => ({ ...prev, [item.id]: { ...prev[item.id], debtMovement: e.target.value as 'existing' | 'new' } }))}>
+                          <option value="" disabled>Choose debt status</option>
+                          <option value="existing">Existing obligation · no new cash</option>
+                          <option value="new">New borrowing/lending · cash moved</option>
+                        </select>
                       </>
                     )}
-                    <label className="sr-only" htmlFor={`dump-type-${item.id}`}>
+                    {!savingsTarget && !contribution && <><label className="sr-only" htmlFor={`dump-type-${item.id}`}>
                       Correct type for {item.title}
                     </label>
                     <select
@@ -701,11 +741,11 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                           {TYPE_META[t].label}
                         </option>
                       ))}
-                    </select>
+                    </select></>}
                     <button
                       type="button"
                       onClick={() => void actOne(item, 'confirm')}
-                      disabled={Boolean(item.extracted?.question && !edits[item.id]) || confirmingAll || actingId !== null}
+                      disabled={item.extracted?.semantic?.disposition === 'blocked' || needsAnswer(item) || confirmingAll || actingId !== null}
                       aria-label={`Confirm ${item.title}`}
                       className="inline-flex min-h-10 items-center gap-1 rounded-lg bg-[#1E7EA0]/20 px-3 text-xs font-semibold text-[#E6F8FF] disabled:opacity-40"
                     >

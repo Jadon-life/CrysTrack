@@ -17,8 +17,20 @@ export async function POST(request: Request) {
   const { error } = await supabase.from('dump_items')
     .update({ status: 'dismissed', reviewed_at: new Date().toISOString() })
     .eq('user_id', user.id)
+    .is('created_record_type', null)
     .in('id', itemIds)
     .in('status', ['proposed', 'needs_review']);
   if (error) return NextResponse.json({ error: 'Could not cancel the dump. Please retry.' }, { status: 503, headers });
+  const { data: finalItems, error: verifyError } = await supabase.from('dump_items').select('id,status')
+    .eq('user_id', user.id).in('id', itemIds);
+  if (verifyError || !finalItems) return NextResponse.json({ error: 'Could not verify cancellation. Refresh to check each item.' }, { status: 503, headers });
+  const finalStatus = new Map(finalItems.map(item => [item.id, item.status]));
+  const cancelledIds = itemIds.filter(id => finalStatus.get(id) === 'dismissed');
+  const notCancelledIds = itemIds.filter(id => finalStatus.get(id) !== 'dismissed');
+  if (notCancelledIds.length) return NextResponse.json({
+    error: 'Some items were confirmed, filing, or unavailable and were not cancelled.',
+    cancelledIds,
+    notCancelledIds,
+  }, { status: 409, headers });
   return NextResponse.json({ cancelled: true }, { headers });
 }
