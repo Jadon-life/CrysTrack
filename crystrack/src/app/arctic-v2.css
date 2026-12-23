@@ -909,10 +909,10 @@ a:focus-visible,summary:focus-visible,button:focus-visible,input:focus-visible,s
  .arctic-settings-grid>.arctic-settings-stack{gap:16px}
 }
 
-/* Portalled controls need an opaque reading surface above the Arctic shell. */
-body > [role="dialog"][data-state] {
+/* Only the utility dialogs and class sheets replace translucent shell surfaces. */
+body > :is(.arctic-utility-dialog, .class-sheet)[role="dialog"] {
   color-scheme: dark;
-  background-color: #142128 !important;
+  background-color: #142128;
   backdrop-filter: none;
   overscroll-behavior: contain;
   overflow-wrap: anywhere;
