@@ -123,21 +123,25 @@ test('every-weekday is schedule metadata, never an invented one-off date', () =>
 });
 
 test('confirm filing preserves frequency where the schema supports it', () => {
-  const confirm = fs.readFileSync('src/app/api/dumps/items/[id]/confirm/route.ts', 'utf8');
+  const filing = fs.readFileSync('src/db/migrations/0045_dump_transactional_filing.sql', 'utf8');
   // Goals: checkin_config daily / weekly-on-named-day (migration 0002 column).
-  assert.match(confirm, /checkin_config: checkinConfig/);
-  assert.match(confirm, /frequency: 'daily', days: \[\]/);
-  assert.match(confirm, /frequency: 'weekly', days: \[weekday\]/);
-  // Tasks: task_schedules all seven days / named weekday, idempotent upsert.
-  assert.match(confirm, /frequency === 'daily'\s*\n?\s*\? \[0, 1, 2, 3, 4, 5, 6\]/);
-  assert.match(confirm, /onConflict: 'task_id,weekday', ignoreDuplicates: true/);
+  assert.match(filing, /INSERT INTO public\.goals\([^)]*checkin_config\)/);
+  assert.match(filing, /frequency = 'daily' THEN '\[\]'::jsonb/);
+  assert.match(filing, /ELSE jsonb_build_array\(weekday\)/);
+  // Tasks: task_schedules receives all seven days / the named weekday inside the receipt-guarded transaction.
+  assert.match(filing, /frequency = 'daily' THEN ARRAY\[0,1,2,3,4,5,6\]/);
+  assert.match(filing, /frequency = 'weekly' AND weekday IS NOT NULL THEN ARRAY\[weekday\]/);
+  assert.match(filing, /INSERT INTO public\.task_schedules\(task_id,weekday\) SELECT p_id,d FROM unnest\(schedule_days\) d/);
+  assert.match(filing, /PRIMARY KEY \(user_id, item_id, transition\)/);
   // Unsupported frequencies are kept as metadata, not dropped or invented.
-  assert.match(confirm, /Repeats \$\{frequency\} — from a dump\./);
+  assert.match(filing, /'Repeats ' \|\| frequency \|\| ' — from a dump\.'/);
   // Weekday travels from sorter to stored extracted metadata.
   const dumps = fs.readFileSync('src/app/api/dumps/route.ts', 'utf8');
   assert.match(dumps, /frequency: p\.frequency, weekday: p\.weekday/);
   // Ownership scoping untouched (no security weakening).
+  const confirm = fs.readFileSync('src/app/api/dumps/items/[id]/confirm/route.ts', 'utf8');
   assert.match(confirm, /\.eq\('user_id', user\.id\)/);
+  assert.match(confirm, /rpc\('dump_item_file'/);
 });
 
 test('dump box placeholder is simple, no dummy example text', () => {
