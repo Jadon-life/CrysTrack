@@ -40,7 +40,7 @@ CREATE OR REPLACE FUNCTION crystrack_dump_filing.submit_money_entry(
   p_owner uuid, p_request_id uuid, p_flow text, p_amount numeric, p_date timestamptz,
   p_source text, p_category text, p_note text, p_target_id uuid
 ) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE result jsonb; target public.finance_targets;
+DECLARE result jsonb; target public.finance_targets; expected numeric; actual numeric;
 BEGIN
   IF p_owner IS NULL OR p_owner IS DISTINCT FROM auth.uid() THEN
     RAISE EXCEPTION 'Unauthorized' USING ERRCODE = '42501';
@@ -59,10 +59,21 @@ BEGIN
   INSERT INTO public.money_entries(id,user_id,type,flow_kind,amount,date,source,category,note,target_id)
     VALUES (p_request_id,p_owner,p_flow::public.money_type,p_flow,p_amount,coalesce(p_date,pg_catalog.now()),
       nullif(p_source,''),nullif(p_category,''),nullif(p_note,''),p_target_id);
+  IF NOT FOUND THEN RAISE EXCEPTION 'Ledger insert suppressed' USING ERRCODE='PT409'; END IF;
   IF p_target_id IS NOT NULL THEN
-    UPDATE public.finance_targets SET current_amount=coalesce(current_amount,0)+p_amount
-      WHERE id=p_target_id AND user_id=p_owner AND status='active';
-    IF NOT FOUND THEN RAISE EXCEPTION 'Savings target unavailable' USING ERRCODE='PT404'; END IF;
+    -- The locked row gives a stable baseline. Some installations apply
+    -- the saving in wealth_guard during INSERT. Only fill an absent effect.
+    expected := coalesce(target.current_amount,0) + p_amount;
+    SELECT coalesce(current_amount,0) INTO STRICT actual FROM public.finance_targets
+      WHERE id=p_target_id AND user_id=p_owner;
+    IF actual = coalesce(target.current_amount,0) THEN
+      UPDATE public.finance_targets SET current_amount=expected
+        WHERE id=p_target_id AND user_id=p_owner AND status='active'
+        RETURNING current_amount INTO STRICT actual;
+    END IF;
+    IF actual IS DISTINCT FROM expected THEN
+      RAISE EXCEPTION 'Unexpected savings balance change' USING ERRCODE='PT409';
+    END IF;
   END IF;
   INSERT INTO public.activity_events(user_id,type,entity_type,entity_id,metadata_json)
     VALUES (p_owner,'finance_entry','finance',p_request_id,
