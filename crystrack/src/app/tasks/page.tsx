@@ -110,7 +110,7 @@ export default function TasksPage() {
     setTasks(current=>current.map(x=>x.id===taskId?{...x,today_status:local==='completed'?'pending':'completed'}:x));
     try {
       const task = tasks.find(item => item.id === taskId);
-      if (task?.task_date) await patch('/api/tasks', {id: taskId, revision: task.task_revision, done: local !== 'completed'});
+      if (task?.task_date || task?.can_complete_dated) await patch('/api/tasks', {id: taskId, revision: task.task_revision, done: local !== 'completed'});
       else await post(`/api/tasks/${taskId}/occurrences/${schedulingDay}/toggle`, {desiredStatus:task?.today_status === 'completed' ? 'pending' : 'completed',expectedRevision:task?.daily_revision,requestId:crypto.randomUUID()});
       await loadTasks();
     } catch (e: any) {
@@ -239,7 +239,7 @@ export default function TasksPage() {
       </div>
 
       {archiveTarget && (
-        <ArcticDialog title={archiveTarget.task_date ? 'Archive task?' : 'Archive routine?'} busy={archiving}
+        <ArcticDialog title={archiveTarget.task_date || archiveTarget.task_undated ? 'Archive task?' : 'Archive routine?'} busy={archiving}
           onClose={() => setArchiveTarget(null)}
           description={`${archiveTarget.title} will disappear from Tasks. Future reminders stop and completion history stays available.`}>
           {error && <p role="alert">{error}</p>}
@@ -259,7 +259,7 @@ export default function TasksPage() {
                 className="inline-flex items-center justify-center gap-2 rounded-lg border border-[#4DB6D6]/20 bg-[#1E7EA0]/15 px-4 py-2 text-sm font-semibold text-[#E6F8FF] transition-colors hover:bg-[#1E7EA0]/25 disabled:cursor-wait disabled:opacity-60"
               >
                 {archiving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Archive className="h-4 w-4" />}
-                {archiving ? 'Archiving…' : archiveTarget.task_date ? 'Archive task' : 'Archive routine'}
+                {archiving ? 'Archiving…' : archiveTarget.task_date || archiveTarget.task_undated ? 'Archive task' : 'Archive routine'}
               </button>
             </div>
         </ArcticDialog>

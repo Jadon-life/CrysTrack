@@ -112,6 +112,7 @@ export async function GET(request: Request) {
     const weekdays = (task.task_schedules || []).map((schedule: any) => schedule.weekday);
     const todayOccurrence = taskOccurrences.find((occurrence: any) => occurrenceDateKey(occurrence.date) === todayKey);
     const daily = frozen.find(row => row.routine_key === task.id);
+    const undated = task.task_undated === true && !weekdays.length && !daily && !taskOccurrences.length;
     const scheduledToday = !task.task_date && (Boolean(daily) || Boolean(todayOccurrence)); // One-off dates do not alter daily routine evidence.
     const snapshot = daily ? {title:daily.title,description:daily.description,preferred_time:daily.preferred_time,category:daily.category} : {};
     return {
@@ -120,11 +121,11 @@ export async function GET(request: Request) {
       daily_day: context.day,
       scheduling_timezone: context.timezone,
       scheduled_today: scheduledToday,
-      can_complete_dated: Boolean(task.task_date && (task.task_tentative || task.task_date_role === 'deadline' || task.task_date <= context.day || task.task_completed_at)),
-      due_label: task.task_date ? (task.task_tentative ? 'Tentative ' + (task.task_date_role === 'deadline' ? 'deadline' : 'plan')
+      can_complete_dated: undated || Boolean(task.task_date && (task.task_tentative || task.task_date_role === 'deadline' || task.task_date <= context.day || task.task_completed_at)),
+      due_label: undated ? 'No date' : task.task_date ? (task.task_tentative ? 'Tentative ' + (task.task_date_role === 'deadline' ? 'deadline' : 'plan')
         : task.task_date_role === 'scheduled' ? 'Scheduled' : task.task_date < context.day && !task.task_completed_at ? 'Overdue' : 'Due') + ' · ' + task.task_date
         : task.task_schedules?.find((s:any)=>s.start_date && s.start_date===s.end_date)?.start_date?.slice(0,10),
-      today_status: task.task_date ? (task.task_completed_at ? 'completed' : 'pending') : scheduledToday ? (daily?.status || todayOccurrence?.status || 'pending') : 'not_scheduled',
+      today_status: (undated || task.task_date) ? (task.task_completed_at ? 'completed' : 'pending') : scheduledToday ? (daily?.status || todayOccurrence?.status || 'pending') : 'not_scheduled',
       today_occurrence_id: daily?.compatibility_occurrence_id || todayOccurrence?.id || null,
       streak: calculateStreak(weekdays, taskOccurrences, todayKey),
     };
@@ -154,8 +155,8 @@ export async function POST(request: Request) {
     // Same dated definition and completion RPC as 0034. No weekly schedule or daily occurrence.
     const { data, error } = await supabase.from('recurring_tasks').insert({
       user_id: user.id, title: task.title, category: task.category || null, description: task.description || null,
-      task_date: task.date ?? null, task_date_role: task.dateRole ?? null, active: true, reminder_config: { enabled: false },
-    }).select('id, title, task_date, task_date_role, task_revision').single();
+      task_date: task.date ?? null, task_date_role: task.dateRole ?? null, task_undated: !task.date, active: true, reminder_config: { enabled: false },
+    }).select('id, title, task_date, task_date_role, task_undated, task_revision').single();
     if (error) throw error;
     return NextResponse.json(data, { status: 201 });
   }

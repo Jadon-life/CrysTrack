@@ -249,7 +249,8 @@ export default function DashboardPage() {
     setTaskError('');
 
     try {
-      const occurrence = task.task_date ? await patch('/api/tasks', {id:task.id,revision:task.task_revision,done:next==='completed'}) : await post(
+      const oneOff = task.task_date || task.can_complete_dated;
+      const occurrence = oneOff ? await patch('/api/tasks', {id:task.id,revision:task.task_revision,done:next==='completed'}) : await post(
         `/api/tasks/${encodeURIComponent(task.id)}/occurrences/${date}/${action}`, {desiredStatus:next,expectedRevision:task.daily_revision,requestId:crypto.randomUUID()},
       );
       if (isQueued(occurrence)) {
@@ -259,7 +260,7 @@ export default function DashboardPage() {
         return;
       }
       setTasks((current) => current.map((entry) =>
-        entry.id === task.id ? { ...entry, today_status: occurrence?.status || next, ...(task.task_date ? {task_revision:task.task_revision+1} : {daily_revision:occurrence.revision}) } : entry));
+        entry.id === task.id ? { ...entry, today_status: occurrence?.status || next, ...(oneOff ? {task_revision:task.task_revision+1} : {daily_revision:occurrence.revision}) } : entry));
       const refreshed = await fetcher(
         `/api/tasks?date=${dayContext.dateKey}&weekday=${dayContext.weekday}`,
       ).catch(() => null);

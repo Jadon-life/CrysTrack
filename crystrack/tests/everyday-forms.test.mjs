@@ -99,10 +99,54 @@ test('one-off creation uses the existing dated definition, recurrence still uses
   assert.equal(writes[1].reminder_config.enabled, false);
   assert.deepEqual(writes[2].schedules, [3]);
   assert.equal((await create({kind:"one_off",title:"Read later",date:null,dateRole:null})).status,201);
+  assert.equal(writes[0].task_undated,false);
+  assert.equal(writes[3].task_undated,true);
   assert.equal(writes[3].task_date,null);
   assert.equal(writes[3].task_date_role,null);
   assert.equal((await create({...payload,date:null})).status,400);
   assert.equal((await create({...payload,dateRole:null})).status,400);
+});
+
+test('undated task reads and retries use definition revisions, never a daily record', async () => {
+  const id = crypto.randomUUID();
+  const item = {id, user_id:user, task_date:null, task_date_role:null, task_undated:true,
+    task_revision:0, task_completed_at:null, task_schedules:[]};
+  const client = {
+    auth,
+    from(table) {
+      assert.ok(['recurring_tasks','task_occurrences'].includes(table));
+      return {
+        select(){return this;}, eq(){return this;}, is(){return this;}, in(){return this;}, gte(){return this;},
+        order(){return {data:table==='recurring_tasks' ? [item, {...item,id:crypto.randomUUID(),task_undated:false}] : []};},
+      };
+    },
+    rpc(name, args) {
+      assert.equal(name,'set_dated_task');
+      assert.equal(args.p_id,id);
+      if (args.p_revision !== item.task_revision) return {error:{code:'P0001'}};
+      item.task_revision++;
+      item.task_completed_at=args.p_done ? '2026-12-23T11:00:00Z' : null;
+      return {};
+    },
+  };
+  const {GET,PATCH} = load('src/app/api/tasks/route.ts', {
+    '@/lib/supabase/server':{createClient:()=>client},
+    '@/lib/daily-records': load('src/lib/daily-records.ts'),
+    '@/lib/daily-records-server':{dailyContext:()=>({day:'2026-12-23'}), dailyWindow:()=>({records:[]})},
+  });
+  const url='http://localhost/api/tasks';
+  const list=async ()=>(await GET(new Request(url))).json();
+  const change=async (revision,done)=>PATCH(new Request(url,{method:'PATCH',body:JSON.stringify({id,revision,done})}));
+  const [oneOff,legacy]=await list();
+  assert.equal(oneOff.scheduled_today,false);
+  assert.equal(oneOff.can_complete_dated,true);
+  assert.equal(oneOff.today_status,'pending');
+  assert.equal(legacy.can_complete_dated,false);
+  assert.equal((await change(0,true)).status,200);
+  assert.equal((await list())[0].today_status,'completed');
+  assert.equal((await change(0,false)).status,409);
+  assert.equal((await change(1,false)).status,200);
+  assert.equal((await list())[0].today_status,'pending');
 });
 
 test('basic goals opt out of check-ins, coaching and deadline alerts without changing legacy schedules', async () => {
@@ -142,17 +186,30 @@ test('basic goals opt out of check-ins, coaching and deadline alerts without cha
 
 test('locked goal deletion reports the owner-scoped unlock date without another write', async () => {
   const id=crypto.randomUUID();
-  let deletes=0;
+  let deletes=0, code='P0001', message='Protected savings target', day='2026-01-02';
   const client={auth, from:()=>({
     delete(){ deletes++; return this; },
     select(col){ this.col=col; return this; },
     eq(key,value){ assert.equal(value,key==='id'?id:user); return this; },
-    maybeSingle(){ return this.col==='id' ? {error:{code:'P0001',message:'Locked'}} :
-      {data:{locked_until:'2099-01-02T00:00:00Z'}}; },
+    maybeSingle(){ return this.col==='id' ? {error:{code,message}} :
+      {data:{locked_until:day}}; },
   })};
   const { DELETE } = load('src/app/api/finance/targets/route.ts', { '@/lib/supabase/server': { createClient: () => client } });
-  const res=await DELETE(new Request('http://localhost/api/finance/targets?id='+id,{method:'DELETE'}));
-  assert.equal(res.status,409);
-  assert.match((await res.json()).error,/locked.*2099-01-02/);
-  assert.equal(deletes,1);
+  const remove=()=>DELETE(new Request('http://localhost/api/finance/targets?id='+id,{method:'DELETE'}));
+  for (code of ['P0001','23514']) {
+    const res=await remove();
+    assert.equal(res.status,409);
+    const {error}=await res.json();
+    assert.match(error,/locked.*2026-01-02 in your saved timezone/);
+    assert.doesNotMatch(error,/UTC/);
+  }
+  code='P0001';
+  day=null;
+  assert.equal((await remove()).status,409);
+  message='Locked';
+  assert.equal((await remove()).status,409);
+  message='Unexpected failure';
+  day='2099-01-02';
+  assert.equal((await remove()).status,500);
+  assert.equal(deletes,5);
 });
