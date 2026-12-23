@@ -50,7 +50,7 @@ BEGIN
       INTO result USING p_request_id,p_flow,p_amount,p_date,p_source,p_category,p_note,p_target_id;
     RETURN;
   END IF;
-  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('crystrack-finance-entry:' || p_owner::text, 0));
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_owner::text, 7));
   IF p_target_id IS NOT NULL THEN
     SELECT * INTO target FROM public.finance_targets
       WHERE id=p_target_id AND user_id=p_owner AND status='active' FOR UPDATE;
@@ -75,10 +75,12 @@ BEGIN
       RAISE EXCEPTION 'Unexpected savings balance change' USING ERRCODE='PT409';
     END IF;
   END IF;
+  -- The Wealth AFTER trigger may already have written the canonical event.
   INSERT INTO public.activity_events(user_id,type,entity_type,entity_id,metadata_json)
-    VALUES (p_owner,'finance_entry','finance',p_request_id,
-      pg_catalog.jsonb_build_object('title',coalesce(nullif(p_source,''),nullif(p_category,''),p_flow || ' entry'),
-        'amount',CASE WHEN p_flow IN ('expense','saving') THEN -p_amount ELSE p_amount END,'type',p_flow));
+  SELECT p_owner,'finance_entry','finance',p_request_id,
+    jsonb_build_object('title',coalesce(p_source,p_category,p_flow),'amount',p_amount::text,'flowKind',p_flow)
+  WHERE NOT EXISTS (SELECT FROM public.activity_events a WHERE a.user_id=p_owner
+    AND a.type='finance_entry' AND a.entity_type='finance' AND a.entity_id=p_request_id);
 END;
 $$;
 REVOKE ALL ON FUNCTION crystrack_dump_filing.submit_money_entry(uuid,uuid,text,numeric,timestamptz,text,text,text,uuid)
@@ -370,7 +372,7 @@ BEGIN
   END IF;
 
   IF kind = 'goal' AND item.extracted->>'category' = 'savings_target' THEN
-    PERFORM pg_advisory_xact_lock(hashtextextended('crystrack-finance-entry:' || owner_id::text, 0));
+    PERFORM pg_advisory_xact_lock(hashtextextended(owner_id::text, 7));
     IF EXISTS (SELECT FROM public.finance_targets WHERE user_id=owner_id AND status='active'
                AND lower(btrim(title))=lower(item.title)) THEN
       RAISE EXCEPTION 'This savings goal already exists. Review it in Wealth.' USING ERRCODE='PT409';
@@ -382,8 +384,8 @@ BEGIN
     IF movement_time IS NULL OR (item.event_date IS NOT NULL AND item.date_certainty <> 'confirmed') OR movement_time > now() THEN
       RAISE EXCEPTION 'Confirm the date this money actually moved.' USING ERRCODE='PT400';
     END IF;
-    -- Same owner lock as migration 0033, always before taking a target row lock.
-    PERFORM pg_advisory_xact_lock(hashtextextended('crystrack-finance-entry:' || owner_id::text, 0));
+    -- Same owner lock as wealth_write_entry, always before taking a target row lock.
+    PERFORM pg_advisory_xact_lock(hashtextextended(owner_id::text, 7));
     IF EXISTS (SELECT 1 FROM public.money_entries WHERE id = p_id) THEN
       RAISE EXCEPTION 'An earlier filing needs reconciliation before retry' USING ERRCODE = 'PT409';
     END IF;
@@ -498,7 +500,7 @@ BEGIN
       RAISE EXCEPTION 'Confirm the date this money actually moved.' USING ERRCODE='PT400';
     END IF;
     movement_flow:=CASE WHEN item.extracted->>'debtKind'='receivable' THEN 'lend' ELSE 'borrow' END;
-    PERFORM pg_advisory_xact_lock(hashtextextended('crystrack-finance-entry:' || owner_id::text, 0));
+    PERFORM pg_advisory_xact_lock(hashtextextended(owner_id::text, 7));
     SELECT * INTO existing_debt FROM public.wealth_debts
       WHERE user_id=owner_id AND note LIKE 'From dump ' || p_id || ':%' FOR UPDATE;
     IF FOUND THEN
@@ -532,9 +534,12 @@ BEGIN
       INSERT INTO public.money_entries(id,user_id,type,flow_kind,amount,date,source,category,note,debt_id)
         VALUES (p_id,owner_id,'transfer',movement_flow,amount,movement_time,item.extracted->>'counterparty','Debt',
           'From dump ' || p_id || ': ' || item.title,p_id);
+      -- The Wealth AFTER trigger may already have written the canonical event.
       INSERT INTO public.activity_events(user_id,type,entity_type,entity_id,metadata_json)
-        VALUES (owner_id,'finance_entry','finance',p_id,
-          jsonb_build_object('title',item.title,'amount',CASE WHEN movement_flow='lend' THEN -amount ELSE amount END,'type',movement_flow));
+      SELECT owner_id,'finance_entry','finance',p_id,
+        jsonb_build_object('title',item.title,'amount',amount::text,'flowKind',movement_flow)
+      WHERE NOT EXISTS (SELECT FROM public.activity_events a WHERE a.user_id=owner_id
+        AND a.type='finance_entry' AND a.entity_type='finance' AND a.entity_id=p_id);
       destination_id:=p_id;
     END IF;
     message:=CASE WHEN item.extracted->>'debtMovement'='existing'
