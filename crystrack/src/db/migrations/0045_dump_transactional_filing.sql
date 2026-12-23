@@ -73,6 +73,26 @@ $$;
 REVOKE ALL ON FUNCTION crystrack_dump_filing.submit_money_entry(uuid,uuid,text,numeric,timestamptz,text,text,text,uuid)
   FROM PUBLIC,anon,authenticated,service_role;
 
+-- The original owner RLS policy permits direct UPDATEs. A client must not
+-- strip the frame or rewrite the proposal before calling the filing RPC.
+-- Bulk cancellation only changes status and reviewed_at. The filing
+-- transaction updates the card as the function owner.
+CREATE OR REPLACE FUNCTION crystrack_dump_filing.protect_proposal()
+RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$
+BEGIN
+  IF current_user IN ('authenticated','anon') AND OLD.extracted ? 'semantic' AND (
+    OLD.status NOT IN ('proposed','needs_review') OR NEW.status <> 'dismissed'
+    OR (to_jsonb(NEW) - 'status' - 'reviewed_at') IS DISTINCT FROM (to_jsonb(OLD) - 'status' - 'reviewed_at')
+  ) THEN
+    RAISE EXCEPTION 'Review this proposal through Dump.' USING ERRCODE = '42501';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION crystrack_dump_filing.protect_proposal() FROM PUBLIC,anon,authenticated,service_role;
+CREATE OR REPLACE TRIGGER protect_dump_proposal BEFORE UPDATE ON public.dump_items
+  FOR EACH ROW EXECUTE FUNCTION crystrack_dump_filing.protect_proposal();
+
 CREATE OR REPLACE FUNCTION public.dump_item_file(p_id uuid, p_input jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
@@ -178,6 +198,91 @@ BEGIN
   END IF;
 
   kind := CASE WHEN transition_name = 'firm_date' THEN 'assignment' ELSE coalesce(p_input->>'correctedType', original.proposed_type) END;
+  -- Authorize the transition from the locked proposal, before merging edits.
+  -- Only pre-semantic cards omit the key. A present but malformed frame
+  -- cannot fall back to the legacy filing path.
+  IF original.extracted ? 'semantic' THEN
+    DECLARE
+      sem jsonb := original.extracted->'semantic';
+      frame jsonb := sem->'frame';
+      disposition text := sem->>'disposition';
+      event_role text := sem->>'role';
+      question text := original.extracted->>'question';
+      personal_types constant text[] := ARRAY['task','assignment','goal','note'];
+      owner_action boolean := frame->>'actor' = 'owner' AND frame->>'ownership' IS NOT DISTINCT FROM 'self';
+    BEGIN
+      IF sem->'version' IS DISTINCT FROM '2'::jsonb
+        OR coalesce(disposition,'') NOT IN ('confirm','clarify','blocked')
+        OR nullif(event_role,'') IS NULL OR jsonb_typeof(frame->'actor') IS DISTINCT FROM 'string'
+        OR nullif(btrim(frame->>'actor'),'') IS NULL
+        OR jsonb_typeof(frame->'attributed') IS DISTINCT FROM 'boolean'
+        OR jsonb_typeof(frame->'negative') IS DISTINCT FROM 'boolean'
+        OR coalesce(frame->>'modality','') NOT IN ('actual','planned','uncertain','conditional') THEN
+        RAISE EXCEPTION 'The original reading needs review.' USING ERRCODE = 'PT400';
+      END IF;
+
+      IF kind <> original.proposed_type AND NOT (
+        original.proposed_type = ANY(personal_types) AND kind = ANY(personal_types)
+        AND owner_action AND event_role = 'none' AND disposition = 'confirm'
+        AND frame->'attributed' = 'false'::jsonb
+      ) THEN
+        RAISE EXCEPTION 'This correction changes the purpose or ownership of the capture.' USING ERRCODE = 'PT400';
+      END IF;
+      IF kind = 'budget' OR original.extracted->>'category' = 'savings' OR p_input->>'category' = 'savings'
+        OR (p_input ? 'direction' AND p_input->>'direction' IS DISTINCT FROM original.extracted->>'direction') THEN
+        RAISE EXCEPTION 'Review this financial operation in Wealth.' USING ERRCODE = 'PT400';
+      END IF;
+      -- Reported speech may stay a note. Income can be paid by another
+      -- person when the stored frame explicitly identifies the owner as recipient.
+      IF kind <> 'note' AND (
+        frame->'attributed' <> 'false'::jsonb OR frame->'negative' <> 'false'::jsonb
+        OR frame->>'modality' = 'conditional' OR (kind = ANY(personal_types) AND event_role <> 'none')
+        OR (NOT owner_action AND NOT (kind = 'income' AND frame->>'recipient' IS NOT DISTINCT FROM 'owner'
+          AND frame->>'ownership' IS NOT DISTINCT FROM 'recipient'))
+      ) THEN
+        RAISE EXCEPTION 'No verified owner action for this record.' USING ERRCODE = 'PT400';
+      END IF;
+      IF (kind IN ('expense','income','debt') AND frame->>'modality' <> 'actual')
+        OR (kind IN ('expense','income','expected') AND event_role <> kind)
+        OR (kind = 'bill' AND event_role NOT IN ('obligation','bill'))
+        OR (kind = 'debt' AND NOT (
+          (event_role = 'balance' AND p_input->>'debtMovement' IS NOT DISTINCT FROM 'existing')
+          OR (event_role = 'origination' AND p_input->>'debtMovement' IS NOT DISTINCT FROM 'new')
+        )) THEN
+        RAISE EXCEPTION 'The proposed financial effect does not match the capture.' USING ERRCODE = 'PT400';
+      END IF;
+
+      -- V2 stores the question text but no separate reason code. Fail closed
+      -- on unknown prompts, including duplicate warnings on otherwise valid loans.
+      IF disposition = 'blocked' THEN
+        IF kind <> 'debt' OR question IS DISTINCT FROM (CASE event_role
+          WHEN 'balance' THEN 'Match the existing debt in Wealth. This must not create another loan.'
+          WHEN 'origination' THEN 'Record this loan in Wealth. Dump cannot guarantee a single cash movement on concurrent retries.'
+        END) THEN
+          RAISE EXCEPTION 'This action cannot be filed from Dump.' USING ERRCODE = 'PT400';
+        END IF;
+      ELSIF disposition = 'clarify' OR question IS NOT NULL THEN
+        IF (CASE
+          WHEN question = 'Enter the amount in NGN before confirming.' THEN
+            kind IN ('expense','income','bill','expected','debt') AND original.amount IS NULL
+              AND jsonb_typeof(p_input->'amount') = 'number'
+          WHEN question = 'Who is the loan with?' THEN
+            kind = 'debt' AND jsonb_typeof(p_input->'counterparty') = 'string'
+              AND nullif(btrim(p_input->>'counterparty'),'') IS NOT NULL
+          WHEN question = 'Confirm this is a one-time upcoming payment.' THEN
+            kind = 'expected' AND p_input->>'frequency' = 'one_off'
+          WHEN question IN ('Which date applies? Choose a date and type before confirming.',
+               'Is the date firm or still tentative?',
+               'Supply the capture date and timezone before resolving this date.') THEN
+            kind IN ('task','assignment','goal') AND p_input->>'eventDate' IS NOT NULL
+              AND p_input->>'dateCertainty' IN ('confirmed','tentative')
+          ELSE false
+        END) IS NOT TRUE THEN
+          RAISE EXCEPTION 'Resolve the original question before filing.' USING ERRCODE = 'PT400';
+        END IF;
+      END IF;
+    END;
+  END IF;
   item := original;
   item.title := btrim(coalesce(p_input->>'title', original.title));
   amount := CASE WHEN p_input ? 'amount' THEN (p_input->>'amount')::numeric ELSE original.amount END;
@@ -337,7 +442,8 @@ BEGIN
         CASE WHEN item.date_certainty <> 'confirmed' THEN 'Date tentative — from a dump.' END,'From a dump.');
     destination := 'wealth_expected_flow';
   ELSIF kind = 'debt' THEN
-    IF length(btrim(coalesce(item.extracted->>'counterparty',''))) NOT BETWEEN 1 AND 255 THEN
+    IF jsonb_typeof(item.extracted->'counterparty') IS DISTINCT FROM 'string'
+      OR length(btrim(coalesce(item.extracted->>'counterparty',''))) NOT BETWEEN 1 AND 255 THEN
       RAISE EXCEPTION 'Add who this debt is with before confirming.' USING ERRCODE = '22023';
     END IF;
     IF coalesce(item.extracted->>'debtKind','') NOT IN ('receivable','liability')
