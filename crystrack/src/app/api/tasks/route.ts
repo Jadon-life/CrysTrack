@@ -143,18 +143,18 @@ export async function POST(request: Request) {
     const parsed = z.object({
       kind: z.literal('one_off'),
       title: z.string().trim().min(1).max(255),
-      date: dayKeySchema,
-      dateRole: z.enum(['scheduled', 'deadline']),
+      date: dayKeySchema.nullish(),
+      dateRole: z.enum(['scheduled', 'deadline']).nullish(),
       category: z.string().trim().max(100).optional(),
       description: z.string().trim().max(10000).optional(),
     }).strict().safeParse(body);
-    if (!parsed.success) return NextResponse.json({ error: 'Check the task name, date and timing.' }, { status: 400 });
+    if (!parsed.success || Boolean(parsed.data.date) !== Boolean(parsed.data.dateRole)) return NextResponse.json({ error: 'Check the task name, date and timing.' }, { status: 400 });
     const task = parsed.data;
     await dailyContext(supabase);
     // Same dated definition and completion RPC as 0034. No weekly schedule or daily occurrence.
     const { data, error } = await supabase.from('recurring_tasks').insert({
       user_id: user.id, title: task.title, category: task.category || null, description: task.description || null,
-      task_date: task.date, task_date_role: task.dateRole, active: true, reminder_config: { enabled: false },
+      task_date: task.date ?? null, task_date_role: task.dateRole ?? null, active: true, reminder_config: { enabled: false },
     }).select('id, title, task_date, task_date_role, task_revision').single();
     if (error) throw error;
     return NextResponse.json(data, { status: 201 });

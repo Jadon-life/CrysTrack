@@ -42,7 +42,17 @@ export async function DELETE(request: Request) {
   // The target FK releases the link. The ledger is never edited by this endpoint.
   const { data, error } = await supabase.from('finance_targets').delete()
     .eq('user_id', user.id).eq('id', id.data).select('id').maybeSingle();
-  if (error) return NextResponse.json({ error: 'Could not delete this savings goal.' }, { status: 500 });
+  if (error) {
+    // The DELETE trigger is authoritative, including locks acquired during the request.
+    const { data: target } = await supabase.from('finance_targets').select('locked_until')
+      .eq('user_id', user.id).eq('id', id.data).maybeSingle();
+    const unlock = Date.parse(target?.locked_until ?? '');
+    if (unlock > Date.now() || (error.code === 'P0001' && /\blocked\b/i.test(error.message))) {
+      const until = Number.isFinite(unlock) ? ' until ' + new Date(unlock).toISOString().slice(0, 10) + ' (UTC)' : '';
+      return NextResponse.json({ error: `This savings goal is locked${until}. Try again after it unlocks.` }, { status: 409 });
+    }
+    return NextResponse.json({ error: 'Could not delete this savings goal.' }, { status: 500 });
+  }
   if (!data) return NextResponse.json({ error: 'Savings goal not found. Refresh your goals.' }, { status: 404 });
   return NextResponse.json({ deleted: data.id });
 }

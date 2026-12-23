@@ -75,6 +75,7 @@ function recentBalance(report: WealthReport) {
 }
 
 function checkInDue(goal: any, dateKey: string, weekday: number, timezone: string) {
+  if (goal.checkin_config?.enabled === false) return false;
   const config = goal.checkin_config || {};
   const frequency = config.frequency || 'weekly';
   const scheduled =

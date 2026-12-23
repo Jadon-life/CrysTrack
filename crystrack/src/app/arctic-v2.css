@@ -91,7 +91,9 @@ h1{letter-spacing:-.035em}
  .dump-command-wrap{grid-column:1/-1;order:3}
  .arctic-brand{font-size:20px}.brand-mark{width:34px;height:34px}.arctic-profile{height:48px;padding-right:10px}.arctic-profile .profile-text{display:none}
  .arctic-rail{display:none}
- .arctic-main{padding:18px 16px 110px}
+ /* Reserve focus scroll space for the 65px dock and its 13px offset. */
+ html:has(.arctic-dock){scroll-padding-bottom:calc(86px + env(safe-area-inset-bottom))}
+ .arctic-main{padding:18px 16px calc(110px + env(safe-area-inset-bottom))}
  .today-grid{display:block}.today-head{padding:0}.today-head h1{font-size:43px}.today-head h1 span{display:inline;margin-left:8px;font-size:11px}
  .panorama{min-height:190px}.pin-stage{height:190px}
  .overview-panel{margin:0 0 12px;padding:14px 15px;border-radius:19px}
@@ -360,7 +362,7 @@ a:focus-visible,summary:focus-visible,button:focus-visible,input:focus-visible,s
  .arctic-profile{padding:2px;min-width:44px;height:44px}
  .arctic-topbar .dump-command{padding:4px 5px 4px 15px;gap:10px}
  .arctic-topbar .dump-command input{font-size:16px}
- .arctic-main{padding:12px 14px 110px}
+ .arctic-main{padding:12px 14px calc(110px + env(safe-area-inset-bottom))}
  .today-head{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:0 5px}
  .today-head .greeting{font-size:13px;margin:0}
  .today-head h1,.today-head .day-context{grid-column:1/-1}

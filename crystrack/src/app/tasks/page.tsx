@@ -24,7 +24,7 @@ export default function TasksPage() {
   const [archiving, setArchiving] = useState(false);
   const [recurring, setRecurring] = useState(false);
   const [taskDate, setTaskDate] = useState<string | null>(null);
-  const [dateRole, setDateRole] = useState('scheduled');
+  const [dateRole, setDateRole] = useState('');
   const [newTask, setNewTask] = useState({
     title: '', description: '', preferredTime: '', category: '', schedules: [] as number[],
     remindersEnabled: false, reminderChannel: 'push', beforeMinutes: 15, atPreferredTime: true, followUp: false, endOfDayReminder: false,
@@ -70,10 +70,10 @@ export default function TasksPage() {
   const handleCreate = async () => {
     if (!newTask.title.trim()) throw new Error('Title is required');
     if (!recurring) {
-      if (!(taskDate ?? schedulingDay)) throw new Error('Select a date');
+      if (dateRole && !taskDate) throw new Error('Select a date');
       await post('/api/tasks', {
         kind: 'one_off', title: newTask.title, description: newTask.description, category: newTask.category,
-        date: taskDate ?? schedulingDay, dateRole,
+        date: dateRole ? taskDate : null, dateRole: dateRole || null,
       });
     } else {
       if (newTask.schedules.length === 0) throw new Error('Select at least one day');
@@ -88,7 +88,7 @@ export default function TasksPage() {
       });
     }
     setTaskDate(null);
-    setDateRole('scheduled');
+    setDateRole('');
     setRecurring(false);
     await loadTasks();
     window.dispatchEvent(new Event('crystrack-activity-updated'));
@@ -168,7 +168,7 @@ export default function TasksPage() {
   const taskLabel = (task: any) => {
     const due = task.task_date ? task.due_label?.replace(task.task_date, formatDate(task.task_date)) : task.due_label;
     if (task.today_status === 'completed') return task.task_date ? 'Complete · ' + due : 'Complete';
-    return task.today_status === 'skipped' ? 'Skipped today' : due || (task.scheduled_today ? 'Today' : 'Upcoming');
+    return task.today_status === 'skipped' ? 'Skipped today' : due || (task.scheduled_today ? 'Today' : task.task_schedules?.length ? 'Upcoming' : 'No date');
   };
   const nextFocus = () => { if (!openList.length) return; const i = openList.findIndex((t: any) => t.id === focusTask?.id); setFocusId(openList[(i + 1) % openList.length].id); };
   return (
@@ -274,9 +274,9 @@ export default function TasksPage() {
           </div>
           {!recurring ? <div className="grid grid-cols-2 gap-3">
             <label>Timing<select value={dateRole} onChange={e => setDateRole(e.target.value)}>
-              <option value="scheduled">Scheduled for</option><option value="deadline">Due by</option>
+              <option value="">No date</option><option value="scheduled">Scheduled for</option><option value="deadline">Due by</option>
             </select></label>
-            <label>Date<input type="date" value={taskDate ?? schedulingDay} required onChange={e => setTaskDate(e.target.value)} /></label>
+            {dateRole && <label>Date<input type="date" value={taskDate ?? ''} required onChange={e => setTaskDate(e.target.value)} /></label>}
           </div> : <>
           <div><label className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Days *</label><div className="flex gap-2 flex-wrap">{weekdays.map((day, i) => <button key={day} aria-pressed={newTask.schedules.includes(i)} type="button" onClick={() => toggleDay(i)} className={cn('px-3 py-1.5 rounded-lg text-xs font-medium transition-all border', newTask.schedules.includes(i) ? 'bg-[#1E7EA0]/15 text-[#A9E4F7] border-[#1E7EA0]/30' : 'bg-white/[0.035] text-[#4DB6D6] border-white/10 hover:bg-white/5')}>{day}</button>)}</div></div>
             <div><label htmlFor="tasks-create-1" className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Preferred time</label><input id="tasks-create-1" type="time" value={newTask.preferredTime} onChange={(e) => setNewTask({ ...newTask, preferredTime: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white focus:outline-none focus:border-[#1E7EA0]/50" /></div>
