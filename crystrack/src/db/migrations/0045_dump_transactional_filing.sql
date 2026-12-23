@@ -126,6 +126,30 @@ BEGIN
     WHERE user_id = owner_id AND item_id = p_id AND submission = p_input LIMIT 1;
   IF FOUND THEN RETURN receipt.result || jsonb_build_object('replayed', true); END IF;
 
+  -- A pre-0045 route could leave a filing-* reservation after writing a
+  -- destination but before saving a receipt. Never let a corrected retry file
+  -- that card under another type. A reservation without a destination remains
+  -- retryable; an existing destination requires review rather than a second row.
+  IF action = 'confirm' AND original.status IN ('proposed','needs_review')
+    AND original.created_record_type LIKE 'filing-%'
+    AND EXISTS (
+      SELECT 1 FROM public.money_entries WHERE id=p_id AND user_id=owner_id
+      UNION ALL SELECT 1 FROM public.goals WHERE id=p_id AND user_id=owner_id
+      UNION ALL SELECT 1 FROM public.assignments WHERE id=p_id AND user_id=owner_id
+      UNION ALL SELECT 1 FROM public.recurring_tasks WHERE id=p_id AND user_id=owner_id
+      UNION ALL SELECT 1 FROM public.notes WHERE id=p_id AND user_id=owner_id
+      UNION ALL SELECT 1 FROM public.wealth_recurring_bills WHERE id=p_id AND user_id=owner_id
+      UNION ALL SELECT 1 FROM public.wealth_expected_flows WHERE id=p_id AND user_id=owner_id
+      UNION ALL SELECT 1 FROM public.wealth_debts WHERE user_id=owner_id AND note LIKE 'From dump ' || p_id || ':%'
+      UNION ALL SELECT 1 FROM public.wealth_monthly_budgets b
+        WHERE b.user_id=owner_id
+          AND b.month=date_trunc('month',crystrack_budgets.clock() AT TIME ZONE crystrack_budgets.zone(owner_id))::date
+          AND b.category=coalesce(original.extracted->>'wealthCategory','Other')
+          AND b.limit_amount=original.amount
+    ) THEN
+    RAISE EXCEPTION 'An earlier interrupted filing has a destination. Review it before retrying.' USING ERRCODE='PT409';
+  END IF;
+
   IF action = 'dismiss' THEN
     IF original.status = 'confirmed' THEN RAISE EXCEPTION 'This item has already been filed' USING ERRCODE = 'PT409'; END IF;
     IF original.status = 'dismissed' THEN RETURN jsonb_build_object('item', to_jsonb(original), 'replayed', true); END IF;

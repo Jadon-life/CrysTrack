@@ -101,6 +101,9 @@ test('confirm maps new types to existing wealth tables/RPCs idempotently', () =>
   assert.match(filing, /debtMovement/);
   assert.match(filing, /CREATE OR REPLACE FUNCTION public\.dump_item_file/);
   assert.match(filing, /PRIMARY KEY \(user_id, item_id, transition\)/);
+  assert.match(filing, /original\.created_record_type LIKE 'filing-%'/);
+  assert.match(filing, /SELECT 1 FROM public\.money_entries WHERE id=p_id AND user_id=owner_id/);
+  assert.match(filing, /earlier interrupted filing has a destination/);
   const dumps = fs.readFileSync('src/app/api/dumps/route.ts', 'utf8');
   assert.match(dumps, /frequency: p\.frequency/);
   assert.match(dumps, /view.*history|history/);
