@@ -38,14 +38,14 @@ test('one-off dates and savings deletion preserve routine history and ledger ent
       INSERT INTO public.money_entries(user_id,type,flow_kind,amount,date,target_id)
         VALUES(auth.uid(),'saving','saving',5.25,now(),target) RETURNING id INTO entry;
       PERFORM set_config('request.jwt.claims','{"sub":"${B}","role":"authenticated"}',true);
-      DELETE FROM public.finance_targets WHERE id=target;
+      DELETE FROM public.savings_goal_removals WHERE id=target;
       IF FOUND THEN RAISE EXCEPTION 'Foreign deletion'; END IF;
       PERFORM set_config('request.jwt.claims','{"sub":"${A}","role":"authenticated"}',true);
-      DELETE FROM public.finance_targets WHERE id=target AND user_id=auth.uid();
+      DELETE FROM public.savings_goal_removals WHERE id=target AND user_id=auth.uid();
       IF NOT FOUND OR NOT EXISTS(SELECT FROM public.money_entries WHERE id=entry AND user_id=auth.uid()
           AND amount=5.25 AND type='saving' AND target_id IS NULL)
         THEN RAISE EXCEPTION 'Lost savings history'; END IF;
-      DELETE FROM public.finance_targets WHERE id=target AND user_id=auth.uid();
+      DELETE FROM public.savings_goal_removals WHERE id=target AND user_id=auth.uid();
       IF FOUND THEN RAISE EXCEPTION 'Repeated deletion'; END IF;
     END $$;
     ROLLBACK;`);
@@ -53,7 +53,7 @@ test('one-off dates and savings deletion preserve routine history and ledger ent
 
 test('every allowlisted local migration matches its checked-in hash', () => {
   const inventory=localSql('SELECT name,hash FROM crystrack_local_control.applied ORDER BY name').split('\n');
-  assert.equal(inventory.length,27);
+  assert.equal(inventory.length,28);
   for(const row of inventory) {
     const [name,hash]=row.split('|');
     assert.equal(hash,createHash('sha256').update(fs.readFileSync('src/db/migrations/'+name)).digest('hex'));

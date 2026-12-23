@@ -38,7 +38,7 @@ test('target deletion filters both keys, hides foreign targets and never writes 
   const client = {
     auth: { getUser: () => signedIn ? auth.getUser() : { data: { user: null } } },
     from(table) {
-      assert.equal(table, 'finance_targets');
+      assert.equal(table, 'savings_goal_removals');
       const filter = {};
       return {
         delete() { return this; },
@@ -212,4 +212,10 @@ test('locked goal deletion reports the owner-scoped unlock date without another 
   day='2099-01-02';
   assert.equal((await remove()).status,500);
   assert.equal(deletes,5);
+  code='PT409';
+  const configured=await remove();
+  assert.equal(configured.status,409);
+  assert.match((await configured.json()).error,/Spend & Save/);
+  code='23503';
+  assert.equal((await remove()).status,409);
 });

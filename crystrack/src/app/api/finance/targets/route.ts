@@ -39,8 +39,8 @@ export async function DELETE(request: Request) {
   const id = z.string().uuid().safeParse(new URL(request.url).searchParams.get('id'));
   if (!id.success) return NextResponse.json({ error: 'Invalid savings goal.' }, { status: 400 });
 
-  // The target FK releases the link. The ledger is never edited by this endpoint.
-  const { data, error } = await supabase.from('finance_targets').delete()
+  // The invoker view detaches ledger links and deletes atomically.
+  const { data, error } = await supabase.from('savings_goal_removals').delete()
     .eq('user_id', user.id).eq('id', id.data).select('id').maybeSingle();
   if (error) {
     // The trigger compares DATE with the owner's local day. Preserve that
@@ -53,6 +53,12 @@ export async function DELETE(request: Request) {
       const until = typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day)
         ? ' until ' + day + ' in your saved timezone' : '';
       return NextResponse.json({ error: `This savings goal is locked${until}. Try again after it unlocks.` }, { status: 409 });
+    }
+    if (error.code === 'PT409') {
+      return NextResponse.json({ error: 'Change the Spend & Save destination before deleting this goal.' }, { status: 409 });
+    }
+    if (['23503', '23514', '42501'].includes(error.code)) {
+      return NextResponse.json({ error: 'This goal is protected or still linked. Check your savings settings and entries.' }, { status: 409 });
     }
     return NextResponse.json({ error: 'Could not delete this savings goal.' }, { status: 500 });
   }

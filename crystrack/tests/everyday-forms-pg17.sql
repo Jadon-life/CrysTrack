@@ -1,4 +1,4 @@
--- Isolated PG17 Phase 5 synthetic accounts with 0034 and 0046.
+-- Isolated PG17 Phase 5 synthetic accounts with 0034 and 0046–0047.
 -- Reproduce the reviewed lock semantics in a rollback-only fixture.
 BEGIN;
 ALTER TABLE public.finance_targets ADD COLUMN locked_until date;
@@ -10,7 +10,7 @@ DECLARE zone text;
 BEGIN
   SELECT coalesce(current_timezone,timezone,'UTC') INTO zone FROM public.profiles WHERE user_id=auth.uid();
   IF OLD.locked_until > (now() AT TIME ZONE coalesce(zone,'UTC'))::date THEN
-    RAISE EXCEPTION 'Protected savings target' USING ERRCODE='P0001';
+    RAISE EXCEPTION 'Protected savings target' USING ERRCODE='23514';
   END IF;
   RETURN OLD;
 END $$;
@@ -77,14 +77,14 @@ raise notice 'PASS routine exclusion';
 insert into finance_targets(user_id,title,target_amount,current_amount) values(who,'Synthetic goal',1000,5.25) returning id into t;
 insert into money_entries(user_id,type,flow_kind,amount,date,target_id) values(who,'saving','saving',5.25,now(),t) returning id into x;
 perform set_config('request.jwt.claims','{"sub":"f5a50000-0000-4000-8000-000000000002","role":"authenticated"}',true);
-delete from finance_targets where id=t;
+delete from savings_goal_removals where id=t;
 if found then raise exception 'foreign delete';end if;
 perform set_config('request.jwt.claims',jsonb_build_object('sub',who)::text,true);
 update finance_targets set locked_until=(now() at time zone 'Pacific/Kiritimati')::date where id=t;
 begin
-  delete from finance_targets where id=t and user_id=who;
+  delete from savings_goal_removals where id=t and user_id=who;
   raise exception 'Deletion should fail';
-exception when raise_exception then
+exception when check_violation then
   if sqlerrm <> 'Protected savings target' then raise; end if;
 end;
 if not exists(select from money_entries where id=x and target_id=t and amount=5.25)
@@ -94,9 +94,9 @@ raise notice 'PASS locked target and contribution unchanged';
 -- UTC-12 and UTC+14 always have different local days. The same lock is
 -- due on the owner's new local day, regardless of the server timezone.
 update profiles set current_timezone='Pacific/Kiritimati' where user_id=who;
-delete from finance_targets where id=t and user_id=who;
+delete from savings_goal_removals where id=t and user_id=who;
 if not found or not exists(select from money_entries where id=x and amount=5.25 and type='saving' and target_id is null) then raise exception 'ledger lost';end if;
-delete from finance_targets where id=t and user_id=who;
+delete from savings_goal_removals where id=t and user_id=who;
 if found then raise exception 'repeated delete';end if;
 raise notice 'PASS foreign denied, owner delete, repeat missing, ledger retained and link cleared';
 end $$;rollback;
