@@ -3,16 +3,17 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
-import { localSql } from '../scripts/local-supabase.mjs';
+import { assertTarget, localSql } from '../scripts/local-supabase.mjs';
 import { DOCKER_SOCKET, PROJECT, localEnvironment } from '../scripts/local-supabase-policy.mjs';
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function psqlSession(sql) {
+  assertTarget();
   return new Promise((resolve, reject) => {
     const child = spawn('docker', [
       '--host', DOCKER_SOCKET, 'exec', '-i', 'supabase_db_' + PROJECT,
-      'psql', '-X', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-Atq',
+      'psql', '-X', '-h', '127.0.0.1', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-Atq',
     ], { env: localEnvironment(process.env), stdio: ['pipe', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
@@ -22,6 +23,13 @@ function psqlSession(sql) {
     child.on('exit', (code, signal) => resolve({ code, signal, stdout, stderr }));
     child.stdin.end(sql);
   });
+}
+
+// Report only synthetic SQL diagnostics from the guarded local database.
+async function syntheticSql(sql) {
+  const result = await psqlSession(sql);
+  assert.equal(result.code, 0, result.stderr);
+  return result.stdout.trim();
 }
 
 async function waitForWriterLocks(applicationName, timeoutMs = 10000) {
@@ -46,20 +54,21 @@ test('direct money-entry write and funded savings deletion serialize without dea
   let writerResult;
   let deleteResult;
 
+  // Unique synthetic rows remain only in the disposable local test database.
   try {
     const fixtureOwner = 'f5a50000-0000-4000-8000-000000000001';
-    localSql(
+    await syntheticSql(
       "INSERT INTO auth.users(id,email) VALUES('" + fixtureOwner + "','" + fixtureOwner + "@fixture.invalid') ON CONFLICT (id) DO NOTHING;"
     );
     const wealthFixture = fs.readFileSync(new URL('../tests/wealth-guards-pg17.sql', import.meta.url), 'utf8');
-    localSql('BEGIN;\\n' + wealthFixture + '\\nCOMMIT;');
+    await syntheticSql('BEGIN;\n' + wealthFixture + '\nCOMMIT;');
 
-    localSql(
+    await syntheticSql(
       "INSERT INTO auth.users(id,email) VALUES('" + owner + "','" + owner + "@example.invalid');" +
-      "INSERT INTO profiles(user_id,timezone,scheduling_timezone) VALUES('" + owner + "','Africa/Lagos','Africa/Lagos');"
+      "INSERT INTO profiles(user_id,timezone,scheduling_timezone) VALUES('" + owner + "','Africa/Lagos','Africa/Lagos') ON CONFLICT (user_id) DO UPDATE SET timezone=excluded.timezone,scheduling_timezone=excluded.scheduling_timezone;"
     );
 
-    localSql(
+    await syntheticSql(
       "BEGIN; SET LOCAL ROLE authenticated; " + claims +
       "INSERT INTO public.finance_targets(id,user_id,title,target_amount,current_amount) " +
       "VALUES('" + target + "',auth.uid(),'Owner-lock race',10000,0);" +
@@ -68,7 +77,7 @@ test('direct money-entry write and funded savings deletion serialize without dea
       "COMMIT;"
     );
 
-    localSql(
+    await syntheticSql(
       "DROP TRIGGER IF EXISTS ct_assert_reversed ON public.finance_targets;" +
       "CREATE OR REPLACE FUNCTION public.ct_assert_reversed() RETURNS trigger LANGUAGE plpgsql AS $$ " +
       "BEGIN IF OLD.current_amount IS DISTINCT FROM 0 THEN " +
@@ -123,10 +132,9 @@ test('direct money-entry write and funded savings deletion serialize without dea
     assert.equal(Number(summary.amount), 6200);
     assert.equal(Number(summary.events), 2);
   } finally {
-    localSql(
+    await syntheticSql(
       "DROP TRIGGER IF EXISTS ct_assert_reversed ON public.finance_targets;" +
-      "DROP FUNCTION IF EXISTS public.ct_assert_reversed();" +
-      "DELETE FROM auth.users WHERE id='" + owner + "';"
+      "DROP FUNCTION IF EXISTS public.ct_assert_reversed();"
     );
   }
 });
