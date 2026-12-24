@@ -1,6 +1,7 @@
 import { dateKeyForInstant, localClock, weekdayForDateKey } from '@/lib/reminders';
 
 export interface GoalCheckinConfigLike {
+  enabled?: boolean;
   frequency?: string | null;
   days?: unknown;
   time?: string | null;
@@ -13,7 +14,7 @@ export interface GoalCheckinWindow {
   endDate: string | null;
   available: boolean;
   scheduledToday: boolean;
-  nextStartDate: string;
+  nextStartDate: string | null;
 }
 
 function shiftDateKey(dateKey: string, days: number) {
@@ -42,6 +43,10 @@ export function goalCheckinWindow(
   now: Date,
   timezone: string,
 ): GoalCheckinWindow {
+  if (config?.enabled === false) return {
+    frequency: 'specific', occurrenceKey: null, startDate: null, endDate: null,
+    available: false, scheduledToday: false, nextStartDate: null,
+  };
   const safeConfig = config || {};
   const frequency = safeConfig.frequency === 'daily' || safeConfig.frequency === 'specific'
     ? safeConfig.frequency
@@ -124,6 +129,7 @@ export function goalCheckinAccountability(
   timezone: string,
   lookbackDays = 30,
 ) {
+  if (goal.checkin_config?.enabled === false) return { scheduled: 0, completed: 0, missed: 0 };
   const today = dateKeyForInstant(now, timezone || 'UTC');
   const createdKey = goal.created_at ? dateKeyForInstant(new Date(goal.created_at), timezone || 'UTC') : today;
   const startCandidate = shiftDateKey(today, -(Math.max(1, lookbackDays) - 1));

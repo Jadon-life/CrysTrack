@@ -136,7 +136,8 @@
  {
   "file": "src/app/api/finance/targets/route.ts",
   "methods": [
-   "POST"
+   "POST",
+   "DELETE"
   ]
  },
  {

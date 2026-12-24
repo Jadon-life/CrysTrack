@@ -1,9 +1,9 @@
 'use client';
 
 import React, { useState } from 'react';
-import { GlassCard } from './glass-card';
+import { ArcticDialog } from './arctic-dialog';
 import { Button } from '@/components/ui/button';
-import { X, Loader2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 
 interface CreateModalProps {
   isOpen: boolean;
@@ -21,6 +21,7 @@ export function CreateModal({ isOpen, onClose, title, onSubmit, children }: Crea
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setLoading(true);
     setError('');
     try {
@@ -34,31 +35,23 @@ export function CreateModal({ isOpen, onClose, title, onSubmit, children }: Crea
   };
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/60" onClick={onClose} />
-      <GlassCard padding="lg" className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between mb-6">
-          <h2 className="text-lg font-semibold text-white">{title}</h2>
-          <button onClick={onClose} className="p-1 rounded-lg hover:bg-white/10 text-[#4DB6D6] hover:text-white transition-colors">
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+    <ArcticDialog title={title} busy={loading} onClose={() => { setError(''); onClose(); }}
+      description="Review the details, then save your changes.">
         {error && (
-          <div className="mb-4 p-3 rounded-lg bg-[#1E7EA0]/10 border border-[#1E7EA0]/20 text-[#4DB6D6] text-sm">
+          <div role="alert" className="mb-4 p-3 rounded-lg bg-[#1E7EA0]/10 border border-[#1E7EA0]/20 text-[#4DB6D6] text-sm">
             {error}
           </div>
         )}
         <form onSubmit={handleSubmit}>
-          {children}
+          <fieldset disabled={loading} className="min-w-0">{children}</fieldset>
           <div className="flex justify-end gap-3 mt-6">
-            <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
+            <Button type="button" variant="ghost" disabled={loading} onClick={() => { setError(''); onClose(); }}>Cancel</Button>
             <Button type="submit" variant="primary" disabled={loading}>
               {loading && <Loader2 className="w-4 h-4 animate-spin mr-2" />}
               Save
             </Button>
           </div>
         </form>
-      </GlassCard>
-    </div>
+    </ArcticDialog>
   );
 }

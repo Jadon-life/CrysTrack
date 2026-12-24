@@ -91,7 +91,9 @@ h1{letter-spacing:-.035em}
  .dump-command-wrap{grid-column:1/-1;order:3}
  .arctic-brand{font-size:20px}.brand-mark{width:34px;height:34px}.arctic-profile{height:48px;padding-right:10px}.arctic-profile .profile-text{display:none}
  .arctic-rail{display:none}
- .arctic-main{padding:18px 16px 110px}
+ /* Reserve focus scroll space for the 65px dock and its 13px offset. */
+ html:has(.arctic-dock){scroll-padding-bottom:calc(86px + env(safe-area-inset-bottom))}
+ .arctic-main{padding:18px 16px calc(110px + env(safe-area-inset-bottom))}
  .today-grid{display:block}.today-head{padding:0}.today-head h1{font-size:43px}.today-head h1 span{display:inline;margin-left:8px;font-size:11px}
  .panorama{min-height:190px}.pin-stage{height:190px}
  .overview-panel{margin:0 0 12px;padding:14px 15px;border-radius:19px}
@@ -360,7 +362,7 @@ a:focus-visible,summary:focus-visible,button:focus-visible,input:focus-visible,s
  .arctic-profile{padding:2px;min-width:44px;height:44px}
  .arctic-topbar .dump-command{padding:4px 5px 4px 15px;gap:10px}
  .arctic-topbar .dump-command input{font-size:16px}
- .arctic-main{padding:12px 14px 110px}
+ .arctic-main{padding:12px 14px calc(110px + env(safe-area-inset-bottom))}
  .today-head{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:0 5px}
  .today-head .greeting{font-size:13px;margin:0}
  .today-head h1,.today-head .day-context{grid-column:1/-1}
@@ -649,7 +651,7 @@ a:focus-visible,summary:focus-visible,button:focus-visible,input:focus-visible,s
 .arctic-settings .settings-switch.is-on{background:var(--selection);border-color:var(--selection-edge)}.arctic-settings .settings-switch span{position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:var(--text);transition:transform .2s}
 .arctic-settings .settings-switch.is-on span{transform:translateX(22px);background:var(--selection-ink)}
 .arctic-motion-settings{grid-column:1/-1}
-.arctic-utility-overlay{position:fixed;inset:0;z-index:89;background:rgba(0,0,0,.65)}
+.arctic-utility-overlay{position:fixed;inset:0;z-index:89;background:rgba(3,10,15,.78)}
 .arctic-utility-dialog{position:fixed;z-index:90;top:50%;left:50%;transform:translate(-50%,-50%);width:min(620px,calc(100vw - 28px));max-height:85dvh;overflow:auto;border:1px solid var(--line);border-radius:24px;background:var(--base);color:var(--text);padding:20px;box-shadow:var(--shadow)}
 @media(max-width:1020px){.arctic-goals-workspace,.arctic-assignments .assignment-board.has-watchlist{grid-template-columns:minmax(0,1fr)}.arctic-assignments .assignment-board.has-watchlist .assignment-watchlist{grid-column:1;grid-row:2}}
 @media(max-width:760px){.arctic-habit-row{grid-template-columns:minmax(0,1fr) auto auto}.arctic-habit-row .habit-main{grid-column:1/-1}.arctic-history .history-timeline .arctic-history-entry{grid-template-columns:63px minmax(0,1fr);gap:14px}.arctic-secondary .filter-pills button,.arctic-secondary .assignment-views button{padding-inline:11px}}
@@ -907,4 +909,52 @@ a:focus-visible,summary:focus-visible,button:focus-visible,input:focus-visible,s
 .arctic-settings-grid>.arctic-settings-stack>.panel{min-width:0}
 @media(max-width:1020px){
  .arctic-settings-grid>.arctic-settings-stack{gap:16px}
+}
+
+/* Only the utility dialogs and class sheets replace translucent shell surfaces. */
+body > :is(.arctic-utility-dialog, .class-sheet)[role="dialog"] {
+  color-scheme: dark;
+  background-color: #142128;
+  backdrop-filter: none;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.arctic-form-dialog {
+  width: min(540px, calc(100vw - 36px));
+  max-height: min(88dvh, 860px);
+  padding: clamp(20px, 3vw, 30px);
+  border: 1px solid rgba(181,219,232,.19);
+  box-shadow: 0 18px 70px rgba(0,0,0,.42);
+}
+.arctic-form-dialog .sub { color: #b0c3c9; line-height: 1.5; font-size: .875rem; }
+.arctic-form-dialog :is(form, fieldset, label, input, textarea, select) { min-width: 0; max-width: 100%; }
+.arctic-form-dialog :is(input:not([type=checkbox]):not([type=radio]):not([type=file]), textarea, select) {
+  width: 100%;
+  min-height: 44px;
+  border-radius: 12px;
+  color: #f3f8fa;
+  background: #203139 !important;
+  border: 1px solid #41535b;
+  padding: 10px 12px;
+}
+.arctic-form-dialog :is(input[type=date], input[type=datetime-local], input[type=time], select) { color-scheme: dark; }
+.arctic-form-dialog :is(input[type=checkbox],input[type=radio]) { accent-color: var(--accent); }
+.arctic-form-dialog :is(input, textarea, select, button, summary):focus-visible {
+  outline: 2px solid #b2e1f2;
+  outline-offset: 2px;
+}
+.arctic-form-dialog .arctic-btn[aria-pressed=true] { color: var(--accent-ink); background: var(--accent); }
+.arctic-advanced { border-top: 1px solid var(--line); }
+.arctic-advanced summary { cursor: pointer; font-size: .875rem; color: #c4e6ef; padding: 14px 0; }
+.arctic-advanced[open] > * + * { margin-top: 12px; }
+@media(max-width: 600px) {
+  .arctic-utility-dialog {
+    inset: auto 0 0;
+    width: 100%;
+    max-height: 92dvh;
+    transform: none;
+    border-radius: 24px 24px 0 0;
+    padding: 20px 18px calc(22px + env(safe-area-inset-bottom));
+  }
+  .arctic-form-dialog :is(input, textarea, select) { font-size: 16px; }
 }

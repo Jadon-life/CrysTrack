@@ -23,7 +23,8 @@ test('visibility layer floors contrast, size and wrapping', () => {
   assert.match(css, /\.text-white\\\/40[^{]*\{[^}]*rgba\(255, 255, 255, 0\.92\)/s);
   assert.match(css, /placeholder[^{]*\{[^}]*0\.78/s);
   assert.match(css, /\.text-\\\[10px\\\][^{]*\{[^}]*font-size: 12px/s);
-  assert.match(css, /\.truncate,[^{]*\{[^}]*white-space: normal/s);
+  assert.match(css, /:where\(\.arctic-form-dialog, \.dump-review-dialog\) :is\(\.truncate,[^{]*\{[^}]*white-space: normal/s);
+  assert.doesNotMatch(css, /^\.truncate\s*[,\{]/m);
   assert.match(css, /environment-background__readability/);
 });
 

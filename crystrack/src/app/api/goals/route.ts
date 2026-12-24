@@ -4,7 +4,7 @@ import { goalCheckinState } from '@/lib/goals/checkin-occurrence';
 
 function normaliseChannels(value: unknown) {
   const channels = Array.isArray(value) ? value.filter((item) => item === 'push' || item === 'telegram') : ['push'];
-  return channels.length ? Array.from(new Set(channels)) : ['push'];
+  return Array.from(new Set(channels));
 }
 
 function normaliseDays(value: unknown) {
@@ -57,7 +57,7 @@ export async function POST(request: Request) {
   const title = String(body.title || '').trim();
   if (!title) return NextResponse.json({ error: 'Title is required' }, { status: 400 });
 
-  const progressMode = body.progressMode === 'ai' ? 'ai' : 'percentage';
+  const progressMode = body.progressMode === 'percentage' ? 'percentage' : 'ai';
   const startingValue = progressMode === 'percentage' && body.startingValue !== '' && body.startingValue != null ? Number(body.startingValue) : null;
   const targetValue = progressMode === 'percentage' && body.targetValue !== '' && body.targetValue != null ? Number(body.targetValue) : null;
   if (progressMode === 'percentage' && (!Number.isFinite(targetValue) || targetValue === startingValue)) {
@@ -65,13 +65,16 @@ export async function POST(request: Request) {
   }
 
   const checkin = body.checkinConfig || {};
+  const scheduled = checkin.enabled !== false && ['daily', 'weekly', 'specific'].includes(checkin.frequency);
   const frequency = ['daily', 'weekly', 'specific'].includes(checkin.frequency) ? checkin.frequency : 'weekly';
   const suppliedDays = normaliseDays(checkin.days);
-  if (frequency !== 'daily' && suppliedDays.length === 0) {
+  if (scheduled && frequency !== 'daily' && suppliedDays.length === 0) {
     return NextResponse.json({ error: 'Choose at least one valid check-in day' }, { status: 400 });
   }
   const days = frequency === 'daily' ? [] : frequency === 'weekly' ? [suppliedDays[0]] : suppliedDays;
-  const checkinConfig = {
+  // Older SQL readers understand an empty specific-days list.
+  const checkinConfig = !scheduled ? { enabled: false, frequency: 'specific', days: [], channels: [] } : {
+    enabled: true,
     frequency,
     days,
     time: /^\d{2}:\d{2}$/.test(checkin.time || '') ? checkin.time : '20:00',
@@ -80,7 +83,7 @@ export async function POST(request: Request) {
 
   const deadlineReminder = body.deadlineReminderConfig || {};
   const deadlineReminderConfig = {
-    enabled: body.deadline ? deadlineReminder.enabled !== false : false,
+    enabled: body.deadline ? deadlineReminder.enabled === true : false,
     offsetMinutes: Array.isArray(deadlineReminder.offsetMinutes)
       ? Array.from(new Set<number>(deadlineReminder.offsetMinutes.map(Number).filter((minutes: number) => Number.isFinite(minutes) && minutes >= 0))).sort((a, b) => b - a)
       : [10080, 4320, 1440],
@@ -103,7 +106,7 @@ export async function POST(request: Request) {
       progress_value: progressMode === 'percentage' ? (startingValue ?? 0) : null,
       progress_unit: progressMode === 'percentage' ? (String(body.progressUnit || '').trim() || null) : null,
       progress_mode: progressMode,
-      ai_coaching: progressMode === 'ai' ? true : Boolean(body.aiCoaching),
+      ai_coaching: body.aiCoaching === true,
       checkin_config: checkinConfig,
       deadline_reminder_config: deadlineReminderConfig,
       category: body.category || null,

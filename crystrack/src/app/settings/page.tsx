@@ -5,7 +5,7 @@ import {
   Bell, Camera, ChevronRight, ExternalLink, Loader2, MapPin, Monitor, Moon, Palette, Send, Shield, Sun, Trash2, User, Zap,
 } from 'lucide-react';
 import Link from 'next/link';
-import * as Dialog from '@radix-ui/react-dialog';
+import { ArcticDialog } from '@/components/shared/arctic-dialog';
 import { AiPrivacyControls } from '@/components/ai/ai-privacy';
 import {AccountExport} from '@/components/settings/account-export';
 import { TelegramConnectPanel } from '@/components/settings/telegram-connect';
@@ -48,6 +48,9 @@ export default function SettingsPage() {
   const [profile, setProfile] = useState<any>(null);
   const [status, setStatus] = useState('');
   const [pushSetup, setPushSetup] = useState<PushSetupStatus>('permission-required');
+  const [saving, setSaving] = useState(false);
+  const [telegramBusy, setTelegramBusy] = useState(false);
+  const [savedPrefs, setSavedPrefs] = useState(initialPrefs);
   const [pushBusy, setPushBusy] = useState(false);
   const [pushError, setPushError] = useState('');
   const [avatarUploading, setAvatarUploading] = useState(false);
@@ -58,19 +61,31 @@ export default function SettingsPage() {
       fetch('/api/preferences', { cache: 'no-store' }),
       fetch('/api/profile', { cache: 'no-store' }),
     ]);
-    if (prefsResponse.ok) setPrefs({ ...initialPrefs, ...(await prefsResponse.json()) });
+    if (prefsResponse.ok) {
+      const loaded = { ...initialPrefs, ...(await prefsResponse.json()) };
+      setPrefs(loaded);
+      setSavedPrefs(loaded);
+    }
     if (profileResponse.ok) setProfile(await profileResponse.json());
   }, []);
 
   useEffect(() => {
     queueMicrotask(() => {
-      void load();
+      void load().catch(() => setStatus('Settings could not be loaded. Refresh to try again.'));
     });
 
     void getPushSetupStatus().then(
       (result) => setPushSetup(result.status),
     );
   }, [load]);
+
+  const save = async (operation: () => Promise<void>) => {
+    if (saving) return;
+    setSaving(true);
+    try { await operation(); }
+    catch { setStatus('Save could not be confirmed. Check your connection and refresh.'); }
+    finally { setSaving(false); }
+  };
 
   const savePrefs = async () => {
     setStatus('Saving…');
@@ -90,6 +105,7 @@ export default function SettingsPage() {
     const data = await response.json().catch(() => null);
     if (response.ok) {
       setPrefs({ ...initialPrefs, ...data });
+      setSavedPrefs({ ...initialPrefs, ...data });
       if (!prefs.default_reminder_channels.includes('push') || !prefs.notification_policy.enabled) {
         await disablePushNotifications();
         setPushSetup('subscription-missing');
@@ -110,7 +126,7 @@ export default function SettingsPage() {
       return;
     }
 
-    setStatus('Savingâ€¦');
+    setStatus('Saving…');
 
     const response = await fetch('/api/profile', {
       method: 'PUT',
@@ -157,7 +173,7 @@ export default function SettingsPage() {
     }
 
     setAvatarUploading(true);
-    setStatus('Uploading profile pictureâ€¦');
+    setStatus('Uploading profile picture…');
 
     let newPath: string | null = null;
 
@@ -248,7 +264,7 @@ export default function SettingsPage() {
     if (!oldPath) return;
 
     setAvatarUploading(true);
-    setStatus('Removing profile pictureâ€¦');
+    setStatus('Removing profile picture…');
 
     try {
       // Clear the profile reference first. This request contains only JSON
@@ -330,7 +346,7 @@ export default function SettingsPage() {
             <input value={profile?.display_name || ''} onChange={(e) => setProfile((c: any) => ({ ...(c || {}), display_name: e.target.value }))}
               className="profile-name-input mt-1 w-full border bg-transparent px-3 text-[15px]" style={{borderColor:'var(--line)'}} aria-label="Your name" />
           </label>
-          <button type="button" onClick={() => void saveProfile()} className="profile-save min-h-11 shrink-0 px-4 text-sm font-medium" style={{background:'var(--accent)',color:'var(--accent-ink)'}}>Save</button>
+          <button type="button" disabled={saving} onClick={() => void save(saveProfile)} className="profile-save min-h-11 shrink-0 px-4 text-sm font-medium" style={{background:'var(--accent)',color:'var(--accent-ink)'}}>Save</button>
         </div>
         <div className="arctic-settings-currency mt-6 flex items-center justify-between gap-3 border-t pt-6" style={{borderColor:'var(--line)'}}>
           <div><h3 className="text-[15px] font-semibold">Currency</h3><p className="sub">Choose how amounts are displayed.</p></div>
@@ -355,26 +371,24 @@ export default function SettingsPage() {
         {isRestrictedPreview() && (
         <div className="mt-4 flex items-center justify-between gap-3 py-3">
           <div><p className="text-[15px] font-medium">Class reminders</p><p className="sub">A quiet nudge before class.</p></div>
-          <button type="button" role="switch" aria-checked={!prefs.dnd_enabled} aria-label="Class reminders"
-            onClick={() => setPrefs((c: any) => ({ ...c, dnd_enabled: !c.dnd_enabled }))}
-            className={'settings-switch'+(!prefs.dnd_enabled?' is-on':'')}>
+          <button type="button" role="switch" aria-checked={prefs.notification_policy.classes} aria-label="Class reminders"
+            onClick={() => setPrefs((c: any) => ({ ...c, notification_policy: { ...c.notification_policy, classes: !c.notification_policy.classes } }))}
+            className={'settings-switch'+(prefs.notification_policy.classes?' is-on':'')}>
             <span/>
           </button>
         </div>
         )}
-        <div className="setting-line"><div><h3>Quiet reminders</h3><p className="sub">{defaultChannel === 'off' ? 'Off until you choose a channel.' : `Using ${defaultChannel === 'both' ? 'Push and Telegram' : defaultChannel === 'push' ? 'Push' : 'Telegram'}.`}</p></div><button type="button" className="arctic-btn" onClick={() => setActive('reminders')}>Manage</button></div>
-        <div className="flex items-center justify-between gap-3 border-t py-3" style={{borderColor:'var(--line)'}}>
-          <div><p className="text-[15px] font-medium">Deadline alerts</p><p className="sub">Before an assignment is due.</p></div>
-          <button type="button" className="arctic-btn" onClick={() => setActive('reminders')}>Manage</button>
-        </div>
+        <div className="setting-line"><div><h3>Quiet reminders</h3><p className="sub">{defaultChannel === 'off' ? 'Off until you choose a channel.' : `Selected ${defaultChannel === 'both' ? 'Push and Telegram' : defaultChannel === 'push' ? 'Push' : 'Telegram'}.`}</p></div><button type="button" className="arctic-btn" onClick={() => setActive('reminders')}>Manage</button></div>
         <div className="setting-line"><div><h3>WhatsApp digest</h3><p className="sub">Your class-group summaries in History.</p></div><Link href="/history" className="arctic-btn">Open</Link></div>
-        <div className="setting-line"><div><h3>Telegram bot</h3><p className="sub">Connect your class updates.</p></div><button type="button" className="arctic-btn" onClick={()=>setActive('reminders')}>Manage</button></div>
         {isRestrictedPreview()&&<p className="sub rhythm-note">These are demo preferences. This view does not send notifications or connect to messaging accounts.</p>}
       </section>
 
       </div>
       <div className="flex flex-wrap gap-3"><button type="button" className="arctic-btn" onClick={()=>setActive('profile')}>Account</button><button type="button" className="arctic-btn" onClick={()=>setActive('privacy')}>Privacy &amp; Data</button>{!isRestrictedPreview()&&<button type="button" className="arctic-btn" onClick={()=>void signOut()}>Sign out</button>}</div>
-      <Dialog.Root open={Boolean(active)} onOpenChange={open=>{if(!open)setActive('');}}><Dialog.Portal><Dialog.Overlay className="arctic-utility-overlay"/><Dialog.Content className="arctic-utility-dialog" aria-describedby={undefined}><div className="flex items-center justify-between gap-3 mb-4"><Dialog.Title className="text-lg">{active==='profile'?'Account':active==='privacy'?'Privacy & Data':'Reminders'}</Dialog.Title><Dialog.Close className="arctic-btn" aria-label="Close settings">×</Dialog.Close></div>
+      {active && <ArcticDialog title={active==='profile'?'Account':active==='privacy'?'Privacy & Data':'Reminders'}
+        closeLabel="Close settings" busy={saving || pushBusy || avatarUploading || telegramBusy}
+        description={active==='reminders' ? 'Choose delivery channels, deadlines and quiet hours.' : active==='profile' ? 'Manage your personal details.' : 'Manage what you share and store.'}
+        onClose={() => { if (active === 'reminders') setPrefs(savedPrefs); setActive(''); }}>
           {active === 'profile' && (
             <GlassCard padding="lg">
               <h2 className="text-lg font-semibold text-white mb-5">Profile</h2>
@@ -487,7 +501,7 @@ export default function SettingsPage() {
                   />
                 </div>
 
-                <Button variant="primary" onClick={() => void saveProfile()}>
+                <Button variant="primary" disabled={saving} onClick={() => void save(saveProfile)}>
                   Save profile
                 </Button>
               </div>
@@ -496,8 +510,8 @@ export default function SettingsPage() {
 
           {active === 'reminders' && <div className="space-y-4">
             <GlassCard padding="lg">
-              <h2 className="text-lg font-semibold text-white">Quiet reminders</h2>
-              <p className="sub mt-2">Due reminders in the same check arrive together. No repeated task follow-ups or routine money-entry alerts. Save your choice and set up every selected channel before delivery starts.</p>
+              <h3 className="font-medium">Delivery</h3>
+              <p className="sub mt-2">Reminders due together arrive together. Set up every selected channel before delivery starts.</p>
               <label className="block mt-5 text-sm">Send reminders through
                 <select aria-label="Reminder channel" value={defaultChannel} onChange={event => setDefaultChannel(event.target.value)} className="mt-2 w-full rounded-lg border border-white/15 bg-[#0B2A3D] px-3 py-2.5 text-sm">
                   <option value="off">Off</option><option value="push">Push</option><option value="telegram">Telegram</option><option value="both">Push and Telegram</option>
@@ -514,14 +528,15 @@ export default function SettingsPage() {
                 {prefs.dnd_enabled && <div className="grid grid-cols-2 gap-3"><label className="text-xs">From<input aria-label="Quiet hours start" type="time" value={prefs.dnd_start_time} onChange={event => setPrefs(current => ({ ...current, dnd_start_time: event.target.value }))} className="mt-1 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm" /></label><label className="text-xs">Until<input aria-label="Quiet hours end" type="time" value={prefs.dnd_end_time} onChange={event => setPrefs(current => ({ ...current, dnd_end_time: event.target.value }))} className="mt-1 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm" /></label></div>}
                 <p className="sub mt-2">Uses {profile?.scheduling_timezone || profile?.timezone || 'your saved timezone'}. Urgent items stay quiet too. A reminder whose delivery window passes during quiet hours is skipped.</p>
               </div>
-              <Button variant="primary" className="mt-4" onClick={() => void savePrefs()}>Save reminder settings</Button>
+              <Button variant="primary" className="mt-4" disabled={saving} onClick={() => void save(savePrefs)}>Save reminder settings</Button>
               {status && <p role="status" className="sub mt-2">{status}</p>}
             </GlassCard>
             {(defaultChannel === 'push' || defaultChannel === 'both') && <GlassCard padding="lg"><h3 className="text-sm font-semibold">Push on this browser</h3><p className="sub mt-2">{pushCopy[pushSetup]}</p>{pushSetup !== 'subscribed' && <button type="button" disabled={pushBusy} onClick={() => void enablePush()} className="arctic-btn mt-3">{pushBusy ? 'Setting up…' : 'Enable Push'}</button>}{pushError && <p role="status" className="sub mt-2">{pushError}</p>}<p className="sub mt-2">Browser permission is requested only when you tap Enable Push.</p></GlassCard>}
-            <TelegramConnectPanel compact />
+            <TelegramConnectPanel compact onBusy={setTelegramBusy}
+              selected={savedPrefs.notification_policy.enabled && savedPrefs.default_reminder_channels.includes('telegram')} />
           </div>}
           {active === 'privacy' && <GlassCard padding="lg"><h2 className="text-lg font-semibold text-white mb-4">Privacy & data</h2><div className="space-y-3"><AiPrivacyControls/><OfflineWorkspaceControls/><AccountExport/></div></GlassCard>}
-      </Dialog.Content></Dialog.Portal></Dialog.Root>
+      </ArcticDialog>}
     </div>
   );
 }

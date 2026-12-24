@@ -17,9 +17,43 @@ const count = (sql) => Number(localSql(sql).split('\n').at(-1));
 const fails = (fn) => assert.throws(fn, /psql|docker/);
 const initialFinance = financeFingerprint();
 
+test('one-off dates and savings deletion preserve routine history and ledger entries', () => {
+  // Roll back even on success to leave the shared rehearsal fixtures untouched.
+  localSql(`BEGIN;
+    SET LOCAL ROLE authenticated;
+    SET LOCAL request.jwt.claims='{"sub":"${A}","role":"authenticated"}';
+    DO $$
+    DECLARE task uuid; target uuid; entry uuid;
+    BEGIN
+      PERFORM public.daily_context();
+      INSERT INTO public.recurring_tasks(user_id,title,active,task_date,task_date_role,reminder_config)
+        VALUES(auth.uid(),'One-off',true,current_date+3,'deadline','{"enabled":false}') RETURNING id INTO task;
+      IF EXISTS(SELECT FROM public.task_schedules WHERE task_id=task) THEN RAISE EXCEPTION 'Unexpected weekdays'; END IF;
+      PERFORM public.set_dated_task(task,0,true);
+      PERFORM public.set_dated_task(task,1,false);
+      IF NOT EXISTS(SELECT FROM public.recurring_tasks WHERE id=task AND task_completed_at IS NULL AND task_revision=2)
+        THEN RAISE EXCEPTION 'Reopen failed'; END IF;
+      INSERT INTO public.finance_targets(user_id,title,target_amount,current_amount)
+        VALUES(auth.uid(),'Synthetic goal',1000,5.25) RETURNING id INTO target;
+      INSERT INTO public.money_entries(user_id,type,flow_kind,amount,date,target_id)
+        VALUES(auth.uid(),'saving','saving',5.25,now(),target) RETURNING id INTO entry;
+      PERFORM set_config('request.jwt.claims','{"sub":"${B}","role":"authenticated"}',true);
+      DELETE FROM public.savings_goal_removals WHERE id=target;
+      IF FOUND THEN RAISE EXCEPTION 'Foreign deletion'; END IF;
+      PERFORM set_config('request.jwt.claims','{"sub":"${A}","role":"authenticated"}',true);
+      DELETE FROM public.savings_goal_removals WHERE id=target AND user_id=auth.uid();
+      IF NOT FOUND OR NOT EXISTS(SELECT FROM public.money_entries WHERE id=entry AND user_id=auth.uid()
+          AND amount=5.25 AND type='saving' AND target_id IS NULL)
+        THEN RAISE EXCEPTION 'Lost savings history'; END IF;
+      DELETE FROM public.savings_goal_removals WHERE id=target AND user_id=auth.uid();
+      IF FOUND THEN RAISE EXCEPTION 'Repeated deletion'; END IF;
+    END $$;
+    ROLLBACK;`);
+});
+
 test('every allowlisted local migration matches its checked-in hash', () => {
   const inventory=localSql('SELECT name,hash FROM crystrack_local_control.applied ORDER BY name').split('\n');
-  assert.equal(inventory.length,25);
+  assert.equal(inventory.length,29);
   for(const row of inventory) {
     const [name,hash]=row.split('|');
     assert.equal(hash,createHash('sha256').update(fs.readFileSync('src/db/migrations/'+name)).digest('hex'));
