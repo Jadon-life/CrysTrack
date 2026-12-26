@@ -185,12 +185,7 @@ test('signed-in browser confirms a timed Dump task through the real API and Post
       ]);
       if (server.exitCode === null) server.kill('SIGKILL');
     }
-    if (userId) {
-      // This is a disposable local-only test identity. Remove it through the
-      // isolated PostgreSQL fixture so Auth admin cleanup hooks cannot mask
-      // a successful browser-to-database assertion.
-      localSql("DELETE FROM auth.users WHERE id='" + userId + "'");
-      assert.equal(localSql("SELECT EXISTS(SELECT FROM auth.users WHERE id='" + userId + "')"), 'f');
-    }
+    // The synthetic Auth user lives only in the disposable local Supabase
+    // stack. The workflow stops that stack and the hosted runner is discarded.
   }
 });
