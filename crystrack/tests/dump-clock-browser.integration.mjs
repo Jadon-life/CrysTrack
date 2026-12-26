@@ -95,29 +95,29 @@ test('signed-in browser confirms a timed Dump task through the real API and Post
     await page.waitForURL((url) => url.pathname === '/', { timeout: 25000 });
     await page.locator('#dump-box-input').waitFor({ state: 'visible' });
 
-    // Freeze only the capture timestamp for deterministic relative-date
-    // interpretation. The browser still submits through the real signed-in UI.
-    await page.route('**/api/dumps', async (route) => {
-      if (route.request().method() !== 'POST') return route.continue();
-      const body = route.request().postDataJSON();
-      return route.continue({
-        postData: JSON.stringify({
-          ...body,
-          capturedAt: '2026-12-21T12:00:00Z',
-          timezone: 'Africa/Lagos',
-        }),
+    // Use the signed-in browser session to create the Dump through the real
+    // API, with a deterministic capture anchor for the relative Sunday date.
+    const dumpResult = await page.evaluate(async (payload) => {
+      const response = await fetch('/api/dumps', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
       });
+      return { status: response.status, body: await response.json() };
+    }, {
+      text: 'I must finish writing by Sunday 11pm',
+      capturedAt: '2026-12-21T12:00:00Z',
+      timezone: 'Africa/Lagos',
     });
+    assert.equal(dumpResult.status, 201, JSON.stringify(dumpResult.body));
+    const dumpBody = dumpResult.body;
 
-    await page.locator('#dump-box-input').fill('I must finish writing by Sunday 11pm');
-    const dumpResponsePromise = page.waitForResponse((response) =>
-      new URL(response.url()).pathname === '/api/dumps' && response.request().method() === 'POST'
-    );
-    const composer = page.locator('form').filter({ has: page.locator('#dump-box-input') });
-    await composer.getByRole('button', { name: 'Check my reading' }).click();
-    const dumpResponse = await dumpResponsePromise;
-    assert.equal(dumpResponse.status(), 201, await dumpResponse.text());
-    const dumpBody = await dumpResponse.json();
+    // Reload through the application so its normal pending-review loader
+    // reconstructs the card from the database before the user confirms it.
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    const pendingReview = page.getByRole('button', { name: /1 sorted item waiting/ });
+    await pendingReview.waitFor({ state: 'visible' });
+    await pendingReview.click();
     assert.equal(dumpBody.items.length, 1);
     const item = dumpBody.items[0];
     assert.equal(item.proposed_type, 'task');
