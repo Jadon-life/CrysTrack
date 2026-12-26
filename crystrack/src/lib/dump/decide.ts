@@ -77,12 +77,12 @@ export function interpret(text:string, now:Date | null, corrections:DumpCorrecti
     }
     seen.set(key,event);
   }
-  const cards=events.map(({p,f,role,block,ask})=>{
+  const cards=events.map(({p,f,role,block,ask,clockTime})=>{
     const question=block || ask;
     const disposition=block ? 'blocked' : ask ? 'clarify' : 'confirm';
     return {...p, question, needsReview:!!question || p.needsReview,
       semantic:{version:2, disposition,role,frame:f,
-        temporal:{date:p.date,certainty:p.dateCertainty,role:p.dateRole,frequency:p.frequency,
+        temporal:{clockTime,date:p.date,certainty:p.dateCertainty,role:p.dateRole,frequency:p.frequency,
           validity:role==='cap' ? f.raw.match(/\b(?:this|next|last) month\b/i)?.[0] : undefined},
         capturedAt:now?.toISOString() ?? null,timezone}};
   });

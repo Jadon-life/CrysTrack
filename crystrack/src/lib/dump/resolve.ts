@@ -32,6 +32,24 @@ function debt(f: Frame) {
   };
 }
 
+// Only explicit wall clocks. Bare numbers can be chapters, amounts or durations.
+function clockIn(text:string) {
+  const matches = [...text.matchAll(/\b(?:(noon|midnight)|(\d{1,2})(?::(\d{2})(?:\s*(am|pm))?|\s*(am|pm)))\b/gi)];
+  if (!matches.length) return;
+  const [m] = matches;
+  const period = (m[4] || m[5])?.toLowerCase();
+  let hour = m[1] ? (m[1].toLowerCase()==='noon' ? 12 : 0) : Number(m[2]);
+  const minute = m[3] || '00';
+  if (matches.length!==1 || Number(minute)>59 || (period ? hour<1 || hour>12 : hour>23)) return null;
+  if (period) hour = hour%12 + (period==='pm' ? 12 : 0);
+  const before=text.slice(0,m.index);
+  return {
+    value:String(hour).padStart(2,'0')+':'+minute,
+    deadline:/\b(?:by|due|no later than)\s*$/i.test(before),
+    rest:before.replace(/\b(?:at|by|no later than)\s*$/i,'')+' '+text.slice(m.index!+m[0].length),
+  };
+}
+
 export function resolve(f:Frame, now:Date, options:SortDumpOptions, memory:DumpCorrection[], elliptical:boolean) {
   const reading = elliptical ? 'paid '+f.raw : f.raw;
   const p = classifySegment(reading,now,[],options);
@@ -179,5 +197,22 @@ export function resolve(f:Frame, now:Date, options:SortDumpOptions, memory:DumpC
     p.date=null;
     p.dateCertainty='unknown';
   }
-  return {f,p,role,block,ask:ask ?? p.question};
+  let clockTime: string | undefined;
+  const clock=clockIn(f.raw);
+  if (clock && p.type==='note' && role==='none' && p.frequency && f.actor==='owner' && !amount &&
+      /^(?:call|read|practise|practice|study|revise|write|exercise)\b/i.test(f.raw)) p.type='task';
+  if (p.type==='task' || p.type==='assignment') {
+    if (clock===null) block='Use one valid clock time for this action.';
+    if (clock) {
+      clockTime=clock.value;
+      p.title=cleanDumpTitle(clock.rest,p);
+      if (!p.frequency || p.frequency==='one_off') {
+        if (clock.deadline || p.type==='assignment') p.dateRole='deadline';
+        else p.dateRole ??= 'scheduled';
+        if (!p.date && !ask && !p.question) ask='Choose a date for this time before confirming.';
+      }
+    }
+    if (!p.date && p.dateCertainty==='tentative') p.title=p.title.replace(/\s+or$/i,'');
+  }
+  return {f,p,role,block,clockTime,ask:ask ?? p.question};
 }

@@ -107,6 +107,34 @@ test('one-off creation uses the existing dated definition, recurrence still uses
   assert.equal((await create({...payload,dateRole:null})).status,400);
 });
 
+test('timed task reload retains the capture clock independently of the viewer', async () => {
+  const id = crypto.randomUUID();
+  const item = {id, user_id:user, task_date:'2026-12-27', task_date_role:'deadline', task_undated:false,
+    task_at:'2026-12-27T22:00:00Z', task_timezone:'Africa/Lagos',
+    task_revision:0, task_completed_at:null, task_schedules:[]};
+  const client = {
+    auth,
+    from(table) {
+      assert.ok(['recurring_tasks','task_occurrences'].includes(table));
+      return {
+        select(){return this;}, eq(){return this;}, is(){return this;}, in(){return this;}, gte(){return this;},
+        order(){return {data:table==='recurring_tasks' ? [item] : []};},
+      };
+    },
+  };
+  const {GET} = load('src/app/api/tasks/route.ts', {
+    '@/lib/supabase/server':{createClient:()=>client},
+    '@/lib/daily-records': load('src/lib/daily-records.ts'),
+    '@/lib/daily-records-server':{dailyContext:()=>({day:'2026-12-23'}), dailyWindow:()=>({records:[]})},
+  });
+  const url='http://localhost/api/tasks';
+  const list=async ()=>(await GET(new Request(url))).json();
+  for (const result of [await list(), await list()]) {
+    assert.match(result[0].due_label, /2026-12-27 · 23:00 Africa\/Lagos$/);
+    assert.equal(result[0].scheduled_today,false);
+  }
+});
+
 test('undated task reads and retries use definition revisions, never a daily record', async () => {
   const id = crypto.randomUUID();
   const item = {id, user_id:user, task_date:null, task_date_role:null, task_undated:true,

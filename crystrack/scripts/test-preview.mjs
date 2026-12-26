@@ -158,7 +158,30 @@ try {
   if(route==='/auth'||route==='/auth/reset-password') assert.equal(await page.locator('input[type=password]').count(),0);
   signals.push(await page.evaluate(()=>window.__previewSignals));
  }
-  // Exercise the real review dialog using read-only synthetic pending items.
+  // Read-only clock DTOs. The PostgreSQL rehearsal covers the actual write.
+ const tasksPattern=origin+'/api/tasks?*';
+ const clockTask=(await (await page.request.get(origin+'/api/tasks')).json())[0];
+ await page.route(tasksPattern, route=>route.fulfill({json:[{...clockTask,title:'Finish Writing',
+   task_date:'2026-12-27', task_schedules:[], scheduled_today:false, can_complete_dated:true,
+   due_label:'Due · 2026-12-27 · 23:00 Africa/Lagos'}]}));
+ await page.goto(origin+'/tasks');
+ for(const reload of [false,true]) {
+   if(reload) await page.reload();
+   await page.locator('.focus-date').filter({hasText:'23:00 Africa/Lagos'}).waitFor();
+ }
+ await page.unroute(tasksPattern);
+ const pendingDump=await (await page.request.get(origin+'/api/dumps')).json();
+ pendingDump.items[0]={...pendingDump.items[0],proposed_type:'task',title:'Finish Writing',
+   raw_segment:'Finish writing by Sunday 11pm',amount:null,currency:null,event_date:'2026-12-27',date_certainty:'confirmed',
+   extracted:{dateRole:'deadline',semantic:{timezone:'Africa/Lagos',temporal:{clockTime:'23:00'}}}};
+ await page.route(origin+'/api/dumps',route=>route.fulfill({json:pendingDump}));
+ await page.goto(origin+'/');
+ await page.locator('#ct-intro').waitFor({state:'hidden'});
+ await page.getByRole('button',{name:/sorted items waiting.*review before saving/}).click();
+ await page.getByRole('dialog').getByText(/23:00 Africa\/Lagos/).first().waitFor();
+ await page.unroute(origin+'/api/dumps');
+ console.log('PASS: Lagos deadline visible in Dump review and after Tasks reload.');
+ // Exercise the real review dialog using read-only synthetic pending items.
  for(const viewport of [{width:1280,height:600},{width:390,height:600}]) {
   await page.setViewportSize(viewport);
   // A browser-only fixture simulates acknowledgement and subsequent reads;
