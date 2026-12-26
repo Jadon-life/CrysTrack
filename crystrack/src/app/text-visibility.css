@@ -1,9 +1,9 @@
-/* Text visibility guarantee — imported last.
+/* Text visibility guarantee.
    Every label, value and message must stay readable over the living
    photo background in sun (morning/day/golden) and moon (evening/night)
    phases, on desktop and mobile. Glass gets a stronger dark tint,
    faded text utilities get a contrast floor, tiny text gets a size
-   floor, and truncated/clamped text wraps instead of disappearing. */
+   floor, and full reading surfaces allow wrapping. */
 
 :root {
   --theme-text: #ffffff;
@@ -60,19 +60,13 @@ input::placeholder, textarea::placeholder {
   line-height: 1.35 !important;
 }
 
-/* No disappearing text: truncation and clamps wrap instead. */
-.truncate,
-.line-clamp-1, .line-clamp-2, .line-clamp-3, .line-clamp-4 {
-  overflow: visible !important;
-  text-overflow: clip !important;
-  white-space: normal !important;
+/* Let compact rows use their intended ellipses. Expand text on reading surfaces. */
+:where(.arctic-form-dialog, .dump-review-dialog) :is(.truncate, .line-clamp-1, .line-clamp-2, .line-clamp-3, .line-clamp-4) {
+  overflow: visible;
+  white-space: normal;
   overflow-wrap: anywhere;
-  -webkit-line-clamp: unset !important;
+  -webkit-line-clamp: unset;
   display: block;
-}
-span.truncate, a.truncate, button .truncate {
-  display: inline-block;
-  max-width: 100%;
 }
 
 /* Long words/amounts/emails never overflow their card on mobile. */

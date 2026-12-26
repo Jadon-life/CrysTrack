@@ -122,7 +122,18 @@ export function assignmentState(
 export function assignmentDate(instant: string, timezone: string) {
   return new Intl.DateTimeFormat('en-GB', {
     timeZone: timezone,
-    dateStyle: 'medium',
-    timeStyle: 'short',
+    weekday: 'short', day: 'numeric', month: 'short', year: 'numeric',
+    hour: '2-digit', minute: '2-digit',
   }).format(new Date(instant));
+}
+
+export function reminderLabel(minutes: number) {
+  if (!minutes) return 'At deadline';
+  const parts: string[] = [];
+  for (const [size, unit] of [[10080, 'week'], [1440, 'day'], [60, 'hour'], [1, 'minute']] as const) {
+    const count = Math.floor(minutes / size);
+    if (count) parts.push(`${count} ${unit}${count === 1 ? '' : 's'}`);
+    minutes %= size;
+  }
+  return parts.join(' ') + ' before';
 }

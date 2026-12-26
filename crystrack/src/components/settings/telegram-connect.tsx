@@ -10,21 +10,27 @@ import { CheckCircle2, ExternalLink, Loader2, Send } from 'lucide-react';
 
 type TelegramStatus = {
   connected: boolean;
+  canConnect: boolean;
+  deliveryReady: boolean;
   connection: { username?: string | null; first_name?: string | null } | null;
 };
 
-export function TelegramConnectPanel({ compact = false }: { compact?: boolean }) {
+export function TelegramConnectPanel({ compact = false, selected = false, onBusy }: { compact?: boolean; selected?: boolean; onBusy?: (busy: boolean) => void }) {
   const [status, setStatus] = useState<TelegramStatus | null>(null);
   const [link, setLink] = useState('');
   const [busy, setBusy] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
   const [note, setNote] = useState('');
 
   const load = useCallback(async () => {
     try {
       const res = await fetch('/api/telegram/status', { cache: 'no-store' });
-      if (res.ok) setStatus((await res.json()) as TelegramStatus);
+      if (!res.ok) throw new Error();
+      setStatus(await res.json());
+      setUnavailable(false);
     } catch {
-      // Leave status unknown; the connect button still works.
+      setStatus(null);
+      setUnavailable(true);
     }
   }, []);
 
@@ -37,6 +43,7 @@ export function TelegramConnectPanel({ compact = false }: { compact?: boolean })
 
   const connect = async () => {
     setBusy(true);
+    onBusy?.(true);
     setNote('');
     try {
       const res = await fetch('/api/telegram/connect', { method: 'POST' });
@@ -51,11 +58,13 @@ export function TelegramConnectPanel({ compact = false }: { compact?: boolean })
       setNote(reason instanceof Error ? reason.message : 'Telegram link could not be created.');
     } finally {
       setBusy(false);
+      onBusy?.(false);
     }
   };
 
   const disconnect = async () => {
     setBusy(true);
+    onBusy?.(true);
     setNote('');
     try {
       const res = await fetch('/api/telegram/status', { method: 'DELETE' });
@@ -67,6 +76,7 @@ export function TelegramConnectPanel({ compact = false }: { compact?: boolean })
       setNote(reason instanceof Error ? reason.message : 'Could not disconnect Telegram.');
     } finally {
       setBusy(false);
+      onBusy?.(false);
     }
   };
 
@@ -80,6 +90,7 @@ export function TelegramConnectPanel({ compact = false }: { compact?: boolean })
       <div className="flex items-center gap-2">
         <Send className="h-4 w-4 text-[var(--theme-primary)]" aria-hidden="true" />
         <p className="text-sm font-semibold text-white">Telegram bot</p>
+        {!status && <span role="status" className="sub">{unavailable ? 'Status unavailable' : 'Checking…'}</span>}
         {status && (
           <span
             className={
@@ -94,7 +105,10 @@ export function TelegramConnectPanel({ compact = false }: { compact?: boolean })
         )}
       </div>
       <p className="mt-2 text-sm leading-relaxed text-[var(--theme-text-muted)]">
-        {compact ? 'Receive the reminders you choose here. Tap Connect, then Start in Telegram. Connecting alone does not enable reminders.' : <>Connect Telegram, then send your WhatsApp export zip to the bot: WhatsApp group → ⋮ → More →
+        {compact ? <>Connect your bot to receive selected reminders. Tap Start in Telegram after connecting.
+          {status && <span className="block mt-1">{!status.canConnect && !connected ? 'Connection setup is unavailable.' :
+            !connected ? 'Connect first to receive reminders.' : !status.deliveryReady ? 'Delivery is currently unavailable.' :
+            !selected ? 'Telegram is off for reminders.' : 'Telegram is set up. All selected channels must be ready for delivery.'}</span>}</> : <>Connect Telegram, then send your WhatsApp export zip to the bot: WhatsApp group → ⋮ → More →
         Export chat → <span className="text-white/90">Without media</span> → share the .zip to the bot.
         CrysTrack sorts it and the bot replies with urgent items, announcements, topics and materials.
         The digest also lands in History.</>}
@@ -102,7 +116,7 @@ export function TelegramConnectPanel({ compact = false }: { compact?: boolean })
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <button
           type="button"
-          disabled={busy}
+          disabled={busy || status?.canConnect === false}
           onClick={() => void connect()}
           className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[var(--theme-border)] bg-white/10 px-4 text-sm font-semibold text-white hover:bg-white/15 disabled:cursor-wait disabled:opacity-60"
         >

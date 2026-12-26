@@ -40,7 +40,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en-GB" suppressHydrationWarning>
       <head>
         <link rel="preload" as="image" fetchPriority="high"
           imageSrcSet="/arctic/forest-828.webp 828w, /arctic/forest.webp 1672w" imageSizes="100vw" />

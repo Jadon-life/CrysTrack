@@ -6,7 +6,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { Calendar, CheckCircle2, ChevronDown, CircleSlash2, ClipboardList, Loader2, Target, Wallet, XCircle } from 'lucide-react';
 import { GlassCard } from '@/components/shared/glass-card';
 import { fetcher } from '@/lib/api';
-import { cn } from '@/lib/utils';
+import { cn, formatDate } from '@/lib/utils';
 import { type HistoryEvent } from '@/lib/history-timeline';
 import { WhatsAppDigestPanel } from '@/components/whatsapp/whatsapp-digest-panel';
 
@@ -66,7 +66,11 @@ export default function HistoryPage() {
     let active = true;
     void fetcher('/api/profile')
       .then((profile) => {
-        if (active && typeof profile?.timezone === 'string' && profile.timezone) setTimezone(profile.timezone);
+        const zone = profile?.scheduling_timezone || profile?.timezone;
+        if (active && typeof zone === 'string' && zone) {
+          new Intl.DateTimeFormat('en-GB', { timeZone: zone });
+          setTimezone(zone);
+        }
       })
       .catch(() => null);
     return () => { active = false; };
@@ -156,7 +160,7 @@ export default function HistoryPage() {
           <div className="history-summary-lead">
             <strong className="history-total">{summary?.total??(!filterType&&!searchTerm?total:null)??'—'}</strong>
             <div><h2>recorded moments</h2>
-              <p className="sub">{summary?.latest?'Latest · '+new Date(summary.latest).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',timeZone:timezone})+' · '+formatRecordedTime(new Date(summary.latest),timezone):summary?.total===0?'No recorded activity yet':'Checking recorded activity…'}</p></div>
+              <p className="sub">{summary?.latest?'Latest · '+formatDate(summary.latest, timezone)+' · '+formatRecordedTime(new Date(summary.latest),timezone):summary?.total===0?'No recorded activity yet':'Checking recorded activity…'}</p></div>
           </div>
           <div className="history-summary-counts">
             <p><span>tasks complete today</span><strong>{summary?.tasks??'—'}</strong></p>
@@ -206,7 +210,7 @@ export default function HistoryPage() {
       )}
 
       {!loading&&history.length>0&&<section className="history-timeline" aria-label="Recorded activity"><p className="history-result-count sub" role="status">{total??history.length} matching {(total??history.length)===1?'entry':'entries'}</p>
-        {history.map(item=>{const date=new Date(item.created_at),outcome=taskOutcome(item);return <article key={item.id} className="arctic-history-entry"><div className="history-time"><time dateTime={item.created_at}>{formatRecordedTime(date,timezone)}</time><span className="sub">{Number.isNaN(date.getTime())?'Date unavailable':date.toLocaleDateString('en-CA',{timeZone:timezone})===new Date().toLocaleDateString('en-CA',{timeZone:timezone})?'Today':date.toLocaleDateString('en-GB',{timeZone:timezone,day:'numeric',month:'short'})}</span></div><div className="history-message"><p className="history-message-title">{item.metadata_json?.title||item.type?.replaceAll('_',' ')||'Activity'}</p><p className="sub capitalize">{eventCategory(item.entity_type)}{outcome?' · '+outcome.label:''}</p></div></article>;})}
+        {history.map(item=>{const date=new Date(item.created_at),outcome=taskOutcome(item);return <article key={item.id} className="arctic-history-entry"><div className="history-time"><time dateTime={item.created_at}>{formatRecordedTime(date,timezone)}</time><span className="sub">{Number.isNaN(date.getTime())?'Date unavailable':date.toLocaleDateString('en-CA',{timeZone:timezone})===new Date().toLocaleDateString('en-CA',{timeZone:timezone})?'Today':formatDate(date, timezone)}</span></div><div className="history-message"><p className="history-message-title">{item.metadata_json?.title||item.type?.replaceAll('_',' ')||'Activity'}</p><p className="sub capitalize">{eventCategory(item.entity_type)}{outcome?' · '+outcome.label:''}</p></div></article>;})}
         {hasMore&&<button type="button" className="arctic-btn" disabled={loadingMore} onClick={()=>void loadOlder()}>{loadingMore?'Loading older activity…':'Load older activity'}</button>}
       </section>}</section>
       <Dialog.Root open={digestOpen} onOpenChange={setDigestOpen}><Dialog.Trigger asChild><button className="arctic-btn" type="button">WhatsApp digest</button></Dialog.Trigger><Dialog.Portal><Dialog.Overlay className="arctic-utility-overlay"/><Dialog.Content className="arctic-utility-dialog" aria-describedby={undefined}><div className="flex items-center justify-between gap-3 mb-4"><Dialog.Title className="text-lg">WhatsApp digest</Dialog.Title><Dialog.Close className="arctic-btn" aria-label="Close WhatsApp digest">×</Dialog.Close></div><WhatsAppDigestPanel historyOnly/></Dialog.Content></Dialog.Portal></Dialog.Root>

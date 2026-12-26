@@ -36,8 +36,8 @@ import { nextDailyBoundary } from '@/lib/today-streak';
 import { useWealthCurrency } from '@/lib/wealth-currency';
 import { sourceAmountToNgn, type InputMoneyCurrency } from '@/lib/wealth-input-currency';
 import { isRestrictedPreview } from '@/lib/preview/mode';
-import { AnimatePresence, motion } from 'framer-motion';
-import { X } from 'lucide-react';
+import { resolveLocalDeadline } from '@/lib/assignments';
+import { ArcticDialog } from '@/components/shared/arctic-dialog';
 import { Gauge } from '@/components/prototype/scene';
 
 const emptyData = {
@@ -71,6 +71,9 @@ export default function WealthPage() {
   const [showExpected, setShowExpected] = useState(false);
   const [repayingDebt, setRepayingDebt] = useState<any>(null);
   const [confirmingFlow, setConfirmingFlow] = useState<any>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
   const [selectedTarget, setSelectedTarget] = useState<any>(null);
 
   const [entry, setEntry] = useState({
@@ -165,11 +168,36 @@ export default function WealthPage() {
     await post('/api/finance/targets', {
       title: target.title,
       targetAmount: Number(target.targetAmount),
-      deadline: target.deadline || null,
+      deadline: target.deadline ? resolveLocalDeadline(target.deadline + 'T23:59', data.reporting.timezone) : null,
       description: target.description,
     });
     setTarget({ title: '', targetAmount: '', deadline: '', description: '' });
     await load();
+  };
+
+  const closeTarget = () => {
+    setSelectedTarget(null);
+    setConfirmDelete(false);
+    setDeleteError('');
+  };
+
+  const deleteTarget = async () => {
+    if (!selectedTarget || deleting || !confirmDelete) return;
+    setDeleting(true);
+    setDeleteError('');
+    try {
+      const id = selectedTarget.id;
+      const result = await fetcher('/api/finance/targets?id=' + encodeURIComponent(id), { method: 'DELETE' });
+      if (result.deleted !== id) throw new Error('Deletion was not confirmed. Refresh your goals.');
+      setEntry(previous => previous.targetId === id ? { ...previous, targetId: '' } : previous);
+      closeTarget();
+      await load();
+      window.dispatchEvent(new Event('crystrack-activity-updated'));
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : 'Could not delete this goal. Try again.');
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const saveDebt = async () => {
@@ -265,7 +293,7 @@ export default function WealthPage() {
   const completeRows = data.week ? data.week.days.reduce((sum, day) => sum + day.count, 0) <= data.week.entries.length : fullWeek;
   const recordRows = (selectedFlow?.rows ?? barDays.toReversed().flatMap(day => day.rows)).map(({ item }) => item);
   const flowLabel = { expense: 'Spending', income: 'Income', saving: 'Savings' }[flowTab];
-  const flowRange = `${new Date(`${barDays[0].key}T12:00:00Z`).toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'})} – ${new Date(`${anchorDay}T12:00:00Z`).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})}`;
+  const flowRange = `${new Date(`${barDays[0].key}T12:00:00Z`).toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'})} – ${formatDate(anchorDay)}`;
   return (
     <div className="arctic-secondary arctic-wealth space-y-4 pb-8">
       <div className="page-head">
@@ -285,7 +313,7 @@ export default function WealthPage() {
             </div>
           </div>
           <p className="wealth-balance"><MoneyAmount amount={summary.availableBalance || 0} currency={currency} rate={rate?.usdNgn} mode="summary" /></p>
-          <p className="balance-date sub">{new Date(`${anchorDay}T12:00:00Z`).toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'})} · {currency}</p>
+          <p className="balance-date sub">{formatDate(anchorDay)} · {currency}</p>
           <p className="mt-5 text-sm"><span style={{color:'var(--muted)'}}>Safe to spend</span>&nbsp; <strong className="tabular-nums">{money(summary.safeToSpend || 0)}</strong></p>
           <p className="sub wealth-commitment-note">After bills, expected spending &amp; due debt <button type="button" className="arctic-quiet-inline" onClick={()=>setCommitmentsOpen(true)}>Manage commitments</button></p>
           <div className="wealth-actions">
@@ -381,13 +409,13 @@ export default function WealthPage() {
             const targetAmount = Number(item.target_amount || 0);
             const percent = targetAmount > 0 ? Math.max(0, Math.min(100, Math.round((current / targetAmount) * 100))) : 0;
             return (
-              <motion.button type="button" layoutId={`target-${item.id}`} key={item.id} onClick={() => setSelectedTarget(item)}
+              <button type="button" key={item.id} onClick={() => setSelectedTarget(item)}
                 className="arctic-savings-row text-left transition-colors"
                 aria-label={`${item.title}, ${percent}% saved. View details`}>
                 <div className="savings-heading"><h3>{item.title}</h3><span className="savings-amount">{money(item.current_amount||0)}</span></div>
                 <div className="progress" role="progressbar" aria-label={item.title+' saved'} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><i style={{width:percent+'%'}}/></div>
                 <div className="savings-context"><span className="sub">of {money(item.target_amount||0)}</span><span className="sub">{percent}%</span><span aria-hidden="true">+</span></div>
-              </motion.button>
+              </button>
             );
           })}
           {!data.targets.length && <p className="md:col-span-2 text-xs text-[var(--theme-text-muted)] py-6 text-center">No savings goals yet. Add one, then use Save to put money aside.</p>}
@@ -482,8 +510,8 @@ export default function WealthPage() {
       <CreateModal isOpen={showEntry} onClose={() => setShowEntry(false)} title={entry.flowKind === 'income' ? 'Add money' : entry.flowKind === 'saving' ? 'Save' : entry.flowKind === 'savings_release' ? 'Release from savings' : 'Spent'} onSubmit={saveEntry}>
         <div className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-white/85 mb-1.5">Type</label>
-            <select value={entry.flowKind} onChange={(event) => setEntry((current) => ({ ...current, flowKind: event.target.value, category: event.target.value.includes('saving') ? 'Savings' : current.category }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white">
+            <label htmlFor="finance-create-0" className="block text-xs font-semibold text-white/85 mb-1.5">Type</label>
+            <select id="finance-create-0" value={entry.flowKind} onChange={(event) => setEntry((current) => ({ ...current, flowKind: event.target.value, category: event.target.value.includes('saving') ? 'Savings' : current.category }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white">
               <option value="income" className="bg-[#0B2A3D]">Income received</option>
               <option value="expense" className="bg-[#0B2A3D]">Expense</option>
               <option value="saving" className="bg-[#0B2A3D]">Move to savings</option>
@@ -505,8 +533,8 @@ export default function WealthPage() {
             </p>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-white/85 mb-1.5">Source / description</label>
-            <input
+            <label htmlFor="finance-create-1" className="block text-xs font-semibold text-white/85 mb-1.5">Source / description</label>
+            <input id="finance-create-1"
               value={entry.source}
               onChange={(event) => setEntry((current) => ({ ...current, source: event.target.value }))}
               onBlur={() => {
@@ -518,24 +546,24 @@ export default function WealthPage() {
             {categorySuggestion && !entry.category && <button type="button" onClick={() => setEntry((current) => ({ ...current, category: categorySuggestion }))} className="text-xs text-[var(--theme-primary)] mt-1.5">Use learned category: {categorySuggestion}</button>}
           </div>
           <div>
-            <label className="block text-xs font-semibold text-white/85 mb-1.5">Category</label>
-            <select value={entry.category} onChange={(event) => setEntry((current) => ({ ...current, category: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white">
+            <label htmlFor="finance-create-2" className="block text-xs font-semibold text-white/85 mb-1.5">Category</label>
+            <select id="finance-create-2" value={entry.category} onChange={(event) => setEntry((current) => ({ ...current, category: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white">
               <option value="" className="bg-[#0B2A3D]">Select category</option>
               {categories.map((category) => <option key={category} value={category} className="bg-[#0B2A3D]">{category}</option>)}
             </select>
           </div>
           {(entry.flowKind === 'saving' || entry.flowKind === 'savings_release') && data.targets.length > 0 && (
             <div>
-              <label className="block text-xs font-semibold text-white/85 mb-1.5">Savings goal (optional)</label>
-              <select value={entry.targetId} onChange={(event) => setEntry((current) => ({ ...current, targetId: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white">
+              <label htmlFor="finance-create-3" className="block text-xs font-semibold text-white/85 mb-1.5">Savings goal (optional)</label>
+              <select id="finance-create-3" value={entry.targetId} onChange={(event) => setEntry((current) => ({ ...current, targetId: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white">
                 <option value="" className="bg-[#0B2A3D]">General savings</option>
                 {data.targets.map((item: any) => <option key={item.id} value={item.id} className="bg-[#0B2A3D]">{item.title}</option>)}
               </select>
             </div>
           )}
           <div>
-            <label className="block text-xs font-semibold text-white/85 mb-1.5">Date</label>
-            <input type="date" value={entry.date} onChange={(event) => setEntry((current) => ({ ...current, date: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" />
+            <label htmlFor="finance-create-4" className="block text-xs font-semibold text-white/85 mb-1.5">Date</label>
+            <input id="finance-create-4" type="date" value={entry.date} onChange={(event) => setEntry((current) => ({ ...current, date: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" />
           </div>
         </div>
       </CreateModal>
@@ -610,36 +638,35 @@ export default function WealthPage() {
           <input type="number" step="0.01" inputMode="decimal" value={actualAmount} onChange={(event) => setActualAmount(event.target.value)} placeholder="Actual amount received / paid" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
         </div>
       </CreateModal>
-      <AnimatePresence>
         {selectedTarget && (() => {
           const current = Number(selectedTarget.current_amount || 0);
           const targetAmount = Number(selectedTarget.target_amount || 0);
           const percent = targetAmount > 0 ? Math.max(0, Math.min(100, Math.round((current / targetAmount) * 100))) : 0;
           return (
-            <motion.div className="proto-sheet-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-              onClick={() => setSelectedTarget(null)} role="dialog" aria-modal="true" aria-label={`${selectedTarget.title} savings goal`}>
-              <motion.div layoutId={`target-${selectedTarget.id}`} className="proto-sheet"
-                transition={{ type: 'spring', stiffness: 300, damping: 32 }} onClick={(event) => event.stopPropagation()}>
-                <div className="proto-hero__stream" aria-hidden="true" />
-                <div className="relative">
-                  <div className="flex items-start justify-between gap-3">
-                    <span className="proto-pin is-live">Savings goal</span>
-                    <button type="button" onClick={() => setSelectedTarget(null)} aria-label="Close savings goal"
-                      className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/15 bg-white/5 text-white"><X className="h-4 w-4" /></button>
+            <ArcticDialog title={selectedTarget.title} onClose={closeTarget} busy={deleting}
+              description={selectedTarget.deadline ? `Savings goal · ${formatDate(selectedTarget.deadline, data.reporting.timezone)}` : 'Savings goal · No fixed deadline'}>
+              <Gauge percent={percent} label="Saved" sub={`${money(current)} of ${money(targetAmount)}`} />
+              {confirmDelete ? (
+                <div className="mt-5 space-y-4">
+                  <p role="alert">Delete this savings goal? Its saved balance will become general savings. All past contributions and transactions stay in your ledger. You cannot undo this.</p>
+                  {deleteError && <p role="alert">{deleteError}</p>}
+                  <div className="flex flex-wrap justify-end gap-3">
+                    <button className="arctic-btn" disabled={deleting} onClick={() => setConfirmDelete(false)}>Keep goal</button>
+                    <button className="arctic-btn text-rose-200" disabled={deleting} onClick={() => void deleteTarget()}>{deleting ? 'Deleting…' : 'Delete goal permanently'}</button>
                   </div>
-                  <p className="proto-hero-title mt-4 break-words" style={{ fontSize: 'clamp(2.2rem,8vw,3.4rem)' }}>{selectedTarget.title}</p>
-                  <p className="mt-1 text-sm text-[var(--theme-text-muted)]">{selectedTarget.deadline ? `Target ${formatDate(selectedTarget.deadline, data.reporting.timezone)}` : 'No fixed deadline'}</p>
-                  <div className="mt-6"><Gauge percent={percent} label="Saved" sub={`${money(current)} of ${money(targetAmount)}`} /></div>
-                  <button type="button" className="glass-button-primary mt-6 flex min-h-12 w-full items-center justify-center gap-2"
-                    onClick={() => {setEntry(current=>({...current,targetId:selectedTarget.id}));setSelectedTarget(null);openEntry('saving');}}>
+                </div>
+              ) : (
+                <div className="mt-5 grid gap-3">
+                  <button type="button" className="glass-button-primary flex min-h-12 items-center justify-center gap-2"
+                    onClick={() => {setEntry(current=>({...current,targetId:selectedTarget.id}));closeTarget();openEntry('saving');}}>
                     <PiggyBank className="h-4 w-4" /> Save towards this
                   </button>
+                  <button className="arctic-btn text-rose-200" onClick={() => setConfirmDelete(true)}>Delete savings goal</button>
                 </div>
-              </motion.div>
-            </motion.div>
+              )}
+            </ArcticDialog>
           );
         })()}
-      </AnimatePresence>
 
     </div>
   );

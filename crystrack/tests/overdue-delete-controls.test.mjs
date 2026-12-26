@@ -42,7 +42,11 @@ test('task retirement preserves history; goal and assignment delete routes remai
   assert.match(read('src/app/api/assignments/[id]/route.ts'), /mutateAssignment\(request, 'delete'/);
   assert.match(read('src/db/migrations/0016_assignment_lifecycle.sql'), /DELETE FROM public.reminders WHERE user_id=u/);
   assert.match(read('src/app/api/tasks/[taskId]/route.ts'), /rpc\('daily_retire_routine'/);
-  assert.match(read('src/app/tasks/page.tsx'), /Your completion history will be preserved/);
-  assert.match(read('src/app/goals/page.tsx'), /Delete "\$\{goal\.title\}" permanently\?/);
-  assert.match(read('src/app/assignments/page.tsx'), /Delete "\$\{assignment\.title\}" permanently\?/);
+  assert.match(read('src/app/tasks/page.tsx'), /completion history stays available/);
+  for (const page of ['goals','assignments']) {
+    const source = read(`src/app/${page}/page.tsx`);
+    assert.match(source, /<ConfirmRemoval title=\{`Delete \$\{removing\.title\}\?`\}/);
+    assert.match(source, /description="This permanently removes/);
+  }
+  assert.match(read('src/components/shared/arctic-dialog.tsx'), /Delete permanently/);
 });

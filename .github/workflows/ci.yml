@@ -101,3 +101,47 @@ jobs:
           retention-days: 3
       - name: Verify real offline reopen and encrypted workspace in Chromium
         run: node scripts/test-offline-browser.mjs
+
+  pg17-owner-lock:
+    name: PostgreSQL 17 owner-lock concurrency
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: crystrack
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: ""
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ""
+      SUPABASE_SERVICE_ROLE_KEY: ""
+      SUPABASE_SECRET_KEY: ""
+      DATABASE_URL: ""
+      SUPABASE_ACCESS_TOKEN: ""
+      OPENROUTER_API_KEY: ""
+      CRON_SECRET: ""
+      TELEGRAM_BOT_TOKEN: ""
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: crystrack/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install checksum-pinned local Supabase CLI
+        run: python3 scripts/install-local-supabase.py
+
+      - name: Start disposable loopback Supabase with PostgreSQL 17
+        run: npm run local:start
+
+      - name: Rehearse direct ledger write against funded-target deletion
+        run: node --test tests/wealth-lock-order.integration.mjs
+
+      - name: Stop local Supabase
+        if: always()
+        run: npm run local:stop

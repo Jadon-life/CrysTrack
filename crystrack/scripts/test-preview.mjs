@@ -487,6 +487,38 @@ try {
     });
     assert.ok(spacing.gap>=12&&spacing.gap<=22&&spacing.left<1&&spacing.width<1,'Currency and Movement must remain adjacent: '+JSON.stringify(spacing));
    }
+   if (viewport.width===390 && viewport.height===844 && ['tasks','goals'].includes(name)) {
+    const clearance=await page.evaluate(async()=>{
+     const max=document.documentElement.scrollHeight-innerHeight;
+     const controls=[...document.querySelectorAll('.arctic-secondary :is(button,a,input)')]
+       .filter(el=>el.getClientRects().length && !el.disabled);
+     const dock=document.querySelector('.arctic-dock');
+     const gaps=[];
+     for(const fraction of [0,0.5,1]){
+      scrollTo({top:max*fraction,behavior:'instant'});
+      await new Promise(requestAnimationFrame);
+      const top=dock.getBoundingClientRect().top;
+      const bottoms=controls.map(el=>el.getBoundingClientRect().bottom);
+      gaps.push(top-Math.max(...bottoms));
+      // At each position even covered controls must have enough travel left.
+      if(gaps.at(-1)+max-scrollY < -1) throw Error('Unreachable control behind dock');
+     }
+     scrollTo({top:0,behavior:'instant'});
+     return {gaps, count:controls.length, padding:parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom)};
+    });
+    assert.ok(clearance.count && clearance.gaps[2]>0 && clearance.padding>=78, JSON.stringify(clearance));
+    if(name==='tasks'){
+     await page.getByRole('button',{name:'Add task',exact:true}).click();
+     const form=page.getByRole('dialog',{name:'Create task'});
+     await form.waitFor();
+     assert.equal(await form.getByLabel('Timing').inputValue(),'');
+     assert.equal(await form.locator('input[type=date]').count(),0);
+     await form.getByLabel('Timing').selectOption('deadline');
+     assert.equal(await form.locator('input[type=date]').inputValue(),'');
+     await page.keyboard.press('Escape');
+     await form.waitFor({state:'hidden'});
+    }
+   }
    const filename=name+'-'+viewport.width+'x'+viewport.height+'.png';
    await page.screenshot({path:path.join(visualDir,filename),fullPage:false,animations:'disabled'});
    if([1440,390].includes(viewport.width)){
