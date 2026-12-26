@@ -142,8 +142,13 @@ jobs:
       - name: Rehearse direct ledger write against funded-target deletion
         run: node --test tests/wealth-lock-order.integration.mjs
 
-      - name: Install headless Chromium for signed-in Dump verification
-        run: npx playwright install --only-shell chromium
+      - name: Select Chromium for signed-in Dump verification
+        run: |
+          if command -v google-chrome >/dev/null; then
+            echo "CRYSTRACK_CHROMIUM_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          else
+            timeout 6m npx playwright install --only-shell chromium
+          fi
 
       - name: Verify signed-in Dump review, confirmation and task reload
         run: node --test tests/dump-clock-browser.integration.mjs
