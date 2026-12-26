@@ -186,8 +186,11 @@ test('signed-in browser confirms a timed Dump task through the real API and Post
       if (server.exitCode === null) server.kill('SIGKILL');
     }
     if (userId) {
-      const removed = await admin.auth.admin.deleteUser(userId);
-      if (removed.error) throw removed.error;
+      // This is a disposable local-only test identity. Remove it through the
+      // isolated PostgreSQL fixture so Auth admin cleanup hooks cannot mask
+      // a successful browser-to-database assertion.
+      localSql("DELETE FROM auth.users WHERE id='" + userId + "'");
+      assert.equal(localSql("SELECT EXISTS(SELECT FROM auth.users WHERE id='" + userId + "')"), 'f');
     }
   }
 });
