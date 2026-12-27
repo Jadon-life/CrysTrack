@@ -421,7 +421,7 @@ test('signed-in browser verifies timed Dump filing and single-count savings thro
       "SELECT count(*) FROM public.savings_goal_allocations a JOIN public.savings_goal_allocation_requests r ON r.id=a.request_id WHERE r.target_id='" + goal.body.id + "'"
     ), '0');
     assert.equal(localSql(
-      "SELECT round(amount,2)::text || '|' || target_id::text FROM public.money_entries WHERE id='" + generalContribution.body.id + "' AND user_id='" + userId + "'"
+      "SELECT round(amount,2)::text || '|' || coalesce(target_id::text,'') FROM public.money_entries WHERE id='" + generalContribution.body.id + "' AND user_id='" + userId + "'"
     ), '2000.00|');
 
     // Recreate the goal and reassign part of the same existing money. No new
