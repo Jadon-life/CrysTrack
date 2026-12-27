@@ -113,37 +113,8 @@ export async function POST(request: Request) {
   }
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  if (targetId && (flowKind === 'saving' || flowKind === 'savings_release')) {
-    const delta = flowKind === 'saving' ? amount : -amount;
-    const { error: targetError } = await supabase.rpc('adjust_target', {
-      target_uuid: targetId,
-      amount_delta: delta,
-    });
-
-    if (targetError) {
-      await supabase.from('money_entries').delete().eq('id', entry.id).eq('user_id', user.id);
-      return NextResponse.json({ error: 'Could not update the linked savings target' }, { status: 500 });
-    }
-  }
-
-  const availableImpact =
-    flowKind === 'income' || flowKind === 'savings_release'
-      ? amount
-      : flowKind === 'expense' || flowKind === 'saving'
-        ? -amount
-        : 0;
-
-  await supabase.from('activity_events').insert({
-    user_id: user.id,
-    type: 'finance_entry',
-    entity_type: 'finance',
-    entity_id: entry.id,
-    metadata_json: {
-      title: entry.source || entry.category || `${flowKind} entry`,
-      amount: availableImpact,
-      type: flowKind,
-    },
-  });
-
+  // The money_entries database triggers own target-balance deltas and finance
+  // activity events. Mirroring either write here applies the same contribution
+  // twice (and creates duplicate activity rows).
   return NextResponse.json(entry, { status: 201 });
 }

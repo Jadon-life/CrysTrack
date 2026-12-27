@@ -45,7 +45,7 @@ type Item = {
     direction?: string | null; wealthCategory?: string | null; venue?: string | null; durationHours?: number | null;
     dateRole?: "deadline" | "scheduled" | null;
     question?: string | null;
-    semantic?: { disposition: string; role: string };
+    semantic?: { disposition: string; role: string; timezone?: string; temporal?: { clockTime?: string } };
   } | null;
   final_type?: string | null;
   created_record_type?: string | null;
@@ -289,12 +289,13 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
   }
 
   function needsAnswer(item: Item) {
+    if (item.extracted?.question === 'Choose a date for this time before confirming.') return !fieldEdits[item.id]?.eventDate;
     return Boolean(item.extracted?.question && (item.extracted.category === 'savings_target'
       ? !fieldEdits[item.id]?.amount?.trim() : !edits[item.id]));
   }
 
   async function act(item: Item, action: 'confirm' | 'dismiss'): Promise<'filed' | 'queued' | 'failed'> {
-    const correctedType = item.extracted?.category === 'savings_target' ? 'goal' : edits[item.id];
+    const correctedType = item.extracted?.category === 'savings_target' ? 'goal' : edits[item.id] ?? (item.extracted?.question === 'Choose a date for this time before confirming.' && fieldEdits[item.id]?.eventDate ? item.proposed_type : undefined);
     // Always-ask cards (e.g. bare "collected 3k from Faith") cannot file
     // on a default: the owner must choose the type first.
     if (action === 'confirm' && item.extracted?.semantic?.disposition === 'blocked') {
@@ -631,6 +632,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                         {(fieldEdits[item.id]?.eventDate ?? item.event_date)
                           ? ` · ${fieldEdits[item.id]?.eventDate ?? item.event_date}${(datedTask ? timing.startsWith('tentative') : fieldEdits[item.id]?.eventDate === undefined && item.date_certainty !== 'confirmed') ? ' (tentative)' : ''}`
                           : ' · no date stated'}
+                        {item.extracted?.semantic?.temporal?.clockTime && ` · ${item.extracted.semantic.temporal.clockTime} ${item.extracted.semantic.timezone}`}
                         {` · ${confidenceLabel(item)}`}
                       </p>
                       {item.extracted?.question && (

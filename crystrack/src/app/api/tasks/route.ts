@@ -114,6 +114,10 @@ export async function GET(request: Request) {
     const daily = frozen.find(row => row.routine_key === task.id);
     const undated = task.task_undated === true && !weekdays.length && !daily && !taskOccurrences.length;
     const scheduledToday = !task.task_date && (Boolean(daily) || Boolean(todayOccurrence)); // One-off dates do not alter daily routine evidence.
+    const clock = task.task_at && task.task_timezone
+      ? new Intl.DateTimeFormat('en-GB', { timeZone: task.task_timezone, hour: '2-digit', minute: '2-digit' }).format(new Date(task.task_at)) + ' ' + task.task_timezone
+      : null;
+    const overdue = task.task_at ? Date.parse(task.task_at) < Date.now() : task.task_date < context.day;
     const snapshot = daily ? {title:daily.title,description:daily.description,preferred_time:daily.preferred_time,category:daily.category} : {};
     return {
       ...task, ...snapshot,
@@ -123,8 +127,8 @@ export async function GET(request: Request) {
       scheduled_today: scheduledToday,
       can_complete_dated: undated || Boolean(task.task_date && (task.task_tentative || task.task_date_role === 'deadline' || task.task_date <= context.day || task.task_completed_at)),
       due_label: undated ? 'No date' : task.task_date ? (task.task_tentative ? 'Tentative ' + (task.task_date_role === 'deadline' ? 'deadline' : 'plan')
-        : task.task_date_role === 'scheduled' ? 'Scheduled' : task.task_date < context.day && !task.task_completed_at ? 'Overdue' : 'Due') + ' · ' + task.task_date
-        : task.task_schedules?.find((s:any)=>s.start_date && s.start_date===s.end_date)?.start_date?.slice(0,10),
+        : task.task_date_role === 'scheduled' ? 'Scheduled' : overdue && !task.task_completed_at ? 'Overdue' : 'Due') + ' · ' + task.task_date + (clock ? ' · ' + clock : '')
+        : task.preferred_time || task.task_schedules?.find((s:any)=>s.start_date && s.start_date===s.end_date)?.start_date?.slice(0,10),
       today_status: (undated || task.task_date) ? (task.task_completed_at ? 'completed' : 'pending') : scheduledToday ? (daily?.status || todayOccurrence?.status || 'pending') : 'not_scheduled',
       today_occurrence_id: daily?.compatibility_occurrence_id || todayOccurrence?.id || null,
       streak: calculateStreak(weekdays, taskOccurrences, todayKey),

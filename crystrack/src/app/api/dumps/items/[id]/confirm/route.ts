@@ -95,6 +95,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         timezone: semantic.timezone, model: modelWeights(semantic.model) ?? undefined,
       }).cards[item.position];
       if (!original || original.raw !== item.raw_segment || original.semantic.role !== semantic.role || original.currency !== item.currency ||
+          (semantic.temporal?.clockTime && semantic.temporal.clockTime !== original.semantic.temporal.clockTime) ||
           (semantic.role === 'contribution' && (original.title !== item.title || (parsed.data.title && parsed.data.title !== original.title)))) {
         return NextResponse.json({ error: 'The original capture no longer matches this card.' }, { status: 409, ...noStore });
       }
