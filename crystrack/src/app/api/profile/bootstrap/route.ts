@@ -44,7 +44,14 @@ async function readInitialTimezone(request: Request): Promise<string | null> {
 export async function POST(request: Request) {
   const origin = request.headers.get('origin');
   // A signed-in user's first profile must never be initialised cross-site.
-  if (origin !== new URL(request.url).origin) return errorResponse('Request origin not permitted.', 403);
+  // Next can normalise 127.0.0.1 to localhost in Request.url. Browser
+  // origins must match the actual request authority, including the port.
+  const url = new URL(request.url);
+  const authority = request.headers.get('host') || url.host;
+  if (request.headers.get('sec-fetch-site') === 'cross-site' ||
+      origin !== url.protocol + '//' + authority) {
+    return errorResponse('Request origin not permitted.', 403);
+  }
 
   const supabase = await createClient();
   const { data: { user }, error: authError } = await supabase.auth.getUser();

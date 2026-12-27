@@ -69,6 +69,11 @@ test('signed-in browser verifies timed Dump filing and single-count savings and 
   if (localSql("SELECT to_regclass('public.wealth_commitment_receipts') IS NULL") === 't') {
     applyLocalMigration('../src/db/migrations/0052_commitment_retries.sql');
   }
+  // The serial suites rehearse legacy consent. This separate product
+  // stack must expose the current policy before testing the web client.
+  if (localSql("SELECT position('2026-11-12-free-no-training-v2' in pg_get_functiondef('public.ai_privacy_state()'::regprocedure))>0") !== 't') {
+    applyLocalMigration('../src/db/migrations/0025_free_ai_no_training_consent.sql');
+  }
   applyLocalMigration('./wealth-integrity.sql');
 
   const email = 'dump-clock-' + randomUUID() + '@example.invalid';
@@ -81,12 +86,6 @@ test('signed-in browser verifies timed Dump filing and single-count savings and 
     const created = await admin.auth.admin.createUser({ email, password, email_confirm: true });
     if (created.error) throw created.error;
     userId = created.data.user.id;
-
-    localSql(
-      "INSERT INTO public.profiles(user_id,timezone,scheduling_timezone) VALUES('" + userId +
-      "','Africa/Lagos','Africa/Lagos') ON CONFLICT (user_id) DO UPDATE SET " +
-      "timezone=excluded.timezone,scheduling_timezone=excluded.scheduling_timezone"
-    );
 
     // Start the app through the guarded local-only launcher. It replaces any
     // inherited hosted Supabase values with the verified loopback credentials.
@@ -484,6 +483,10 @@ test('signed-in browser verifies timed Dump filing and single-count savings and 
       assert.equal(response.status(), expected, method+' '+path+' returned '+response.status());
       return response.json();
     };
+    assert.equal((await api('/api/profile')).timezone,'Africa/Lagos');
+    assert.equal(localSql("SELECT initial_timezone FROM daily_tracking_states WHERE user_id='"+userId+"'"),'Africa/Lagos');
+    await api('/api/account/export','POST',{mode:'review',categories:['tasks','settings']});
+    await api('/api/account/export','POST',{mode:'review',categories:['ai']},403);
     await api('/api/wealth');
     await api('/api/profile','PUT',{avatarPath:randomUUID()+'/avatar-123.jpg'},400);
     const upload = await page.request.post(origin+'/api/profile/avatar',{multipart:{
