@@ -4,6 +4,12 @@ import fs from 'node:fs';
 import ts from 'typescript';
 import { apiWriterInventory } from '../scripts/preview-write-audit.mjs';
 
+// Reviewed 2026-12-27: POST src/app/api/finance/savings/allocate/route.ts is authenticated,
+// and its single SECURITY DEFINER RPC verifies auth.uid(), locks the owner's Wealth
+// ledger, validates an active owner goal and available unallocated contributions,
+// and records idempotent allocation receipts without inserting money_entries.
+// Allocation tables have RLS enabled with no client policies or direct grants.
+// The generic preview fence blocks this POST in synthetic preview modes.
 // Reviewed 2026-12-17: POST src/app/api/dumps/cancel/route.ts (discard pending dump items) is
 // authenticated and owner-scoped, and transitions only proposed/needs_review rows to dismissed.
 // It does not write to the ledger or correction memory. The generic preview fence

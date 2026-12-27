@@ -213,7 +213,6 @@ export default function WealthPage() {
     if (!data.targets.length || availableGeneralSavingsKobo <= BigInt(0)) return;
     setAllocationTargetId(data.targets[0].id);
     setAllocationAmount('');
-    allocationIntent.current = null;
     setShowAllocation(true);
   };
 

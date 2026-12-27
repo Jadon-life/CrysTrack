@@ -134,6 +134,12 @@
   ]
  },
  {
+  "file": "src/app/api/finance/savings/allocate/route.ts",
+  "methods": [
+   "POST"
+  ]
+ },
+ {
   "file": "src/app/api/finance/targets/route.ts",
   "methods": [
    "POST",
