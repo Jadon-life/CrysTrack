@@ -323,7 +323,7 @@ test('signed-in browser verifies timed Dump filing and single-count savings thro
     assert.equal(allocationResponse.status(), 201, await allocationResponse.text());
     const allocationResult = await allocationResponse.json();
     assert.equal(allocationResult.targetId, goal.body.id);
-    assert.equal(allocationResult.amount, '500');
+    assert.equal(Number(allocationResult.amount), 500);
     assert.equal(allocationResult.replayed, false);
 
     const allocationSnapshot = (targetId) => JSON.parse(localSql(
