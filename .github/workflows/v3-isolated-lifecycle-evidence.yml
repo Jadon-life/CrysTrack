@@ -1,0 +1,70 @@
+name: V3 isolated lifecycle evidence
+
+on:
+  pull_request:
+    branches:
+      - feat/v3-readiness
+    paths:
+      - ".github/workflows/v3-isolated-lifecycle-evidence.yml"
+      - "crystrack/scripts/audit-account-lifecycle-local.mjs"
+      - "crystrack/tests/account-lifecycle-audit.test.mjs"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v3-isolated-lifecycle-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  synthetic-database:
+    # Deliberately scoped to the owner-authorized evidence PR. No recurring
+    # heavyweight test on unrelated PRs, no hosted environment, no deploy.
+    if: github.event.pull_request.head.ref == 'review/phase5-lifecycle-evidence' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: crystrack
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: ""
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ""
+      SUPABASE_SECRET_KEY: ""
+      SUPABASE_SERVICE_ROLE_KEY: ""
+      DATABASE_URL: ""
+      SUPABASE_ACCESS_TOKEN: ""
+      OPENROUTER_API_KEY: ""
+      EXCHANGE_RATE_API_KEY: ""
+      CRON_SECRET: ""
+      TELEGRAM_BOT_TOKEN: ""
+      TELEGRAM_WEBHOOK_SECRET: ""
+      NEXT_PUBLIC_APP_URL: "http://127.0.0.1:3000"
+    steps:
+      - name: Checkout exact candidate head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: crystrack/package-lock.json
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Verify disposable runner and install checksum-verified CLI
+        run: |
+          test -S /var/run/docker.sock
+          test ! -f supabase/.temp/project-ref
+          npm run local:install
+      - name: Start guarded loopback synthetic Supabase
+        id: local_start
+        run: npm run local:start
+      - name: Full serial database regression
+        run: npm run test:local:db
+      - name: Read-only account lifecycle dependency inventory
+        run: node scripts/audit-account-lifecycle-local.mjs
+      - name: Stop isolated stack
+        if: always() && steps.local_start.outcome == 'success'
+        run: npm run local:stop
