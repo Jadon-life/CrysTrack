@@ -640,7 +640,7 @@ export default function WealthPage() {
       <CreateModal isOpen={showAllocation} onClose={() => setShowAllocation(false)} title="Allocate existing savings" onSubmit={allocateSavings}>
         <div className="space-y-4">
           <p className="text-sm text-white/75">
-            Move money already in General savings into a goal. This does not create a new deposit or change the goal's target amount.
+            Move money already in General savings into a goal. This does not create a new deposit or change the goal&apos;s target amount.
           </p>
           <p className="text-xs text-[var(--theme-text-muted)]">
             Available to allocate: <strong className="text-white">{money(availableGeneralSavings)}</strong>
