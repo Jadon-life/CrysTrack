@@ -58,6 +58,11 @@ test('signed-in browser verifies timed Dump filing and single-count savings thro
     "AND table_name='recurring_tasks' AND column_name IN ('task_at','task_timezone')"
   )), 2, 'The local test database must have both timed-task columns');
 
+  if (localSql("SELECT to_regclass('public.savings_goal_allocation_requests') IS NOT NULL") !== 't') {
+    applyLocalMigration('../src/db/migrations/0050_general_savings_allocation.sql');
+  }
+  assert.equal(localSql("SELECT to_regprocedure('public.allocate_general_savings(uuid,numeric,uuid)') IS NOT NULL"), 't');
+
   const email = 'dump-clock-' + randomUUID() + '@example.invalid';
   const password = 'CrysTrack-' + randomUUID() + '!Aa9';
   let userId = null;
@@ -273,6 +278,182 @@ test('signed-in browser verifies timed Dump filing and single-count savings thro
       ")::text FROM public.finance_targets t WHERE t.id='" + legacyGoal.body.id + "' AND t.user_id='" + userId + "'"
     ));
     assert.deepEqual(legacySnapshot, { currentAmount: 250, entryCount: 1, entryTotal: 250 });
+
+    // Create genuinely unallocated savings. This remains one ordinary ledger
+    // contribution; allocation below must never manufacture another deposit.
+    const generalContribution = await page.evaluate(async (payload) => {
+      const response = await fetch('/api/finance/entries', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      return { status: response.status, body: await response.json() };
+    }, {
+      flowKind: 'saving',
+      amount: 2000,
+      targetId: null,
+      source: 'Synthetic general savings',
+      category: 'Savings',
+      date: '2026-12-27T09:00:00.000Z',
+      requestId: randomUUID(),
+    });
+    assert.equal(generalContribution.status, 201, JSON.stringify(generalContribution.body));
+
+    // Exercise the actual Wealth card and allocation dialog as a signed-in user.
+    await page.goto(origin + '/finance', { waitUntil: 'domcontentloaded' });
+    const generalSavingsButton = page.getByRole('button', { name: /General savings.*Allocate to a goal/ });
+    await generalSavingsButton.waitFor({ state: 'visible' });
+    await generalSavingsButton.click();
+    const allocationDialog = page.getByRole('dialog');
+    await allocationDialog.getByText('Allocate existing savings').waitFor({ state: 'visible' });
+    await allocationDialog.getByLabel('Savings goal').selectOption(goal.body.id);
+    await allocationDialog.getByLabel('Amount to allocate').fill('500');
+    const allocationRequestPromise = page.waitForRequest((request) =>
+      new URL(request.url()).pathname === '/api/finance/savings/allocate' &&
+      request.method() === 'POST'
+    );
+    const allocationResponsePromise = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === '/api/finance/savings/allocate' &&
+      response.request().method() === 'POST'
+    );
+    await allocationDialog.getByRole('button', { name: 'Save', exact: true }).click();
+    const allocationRequest = await allocationRequestPromise;
+    const firstAllocationPayload = allocationRequest.postDataJSON();
+    const allocationResponse = await allocationResponsePromise;
+    assert.equal(allocationResponse.status(), 201, await allocationResponse.text());
+    const allocationResult = await allocationResponse.json();
+    assert.equal(allocationResult.targetId, goal.body.id);
+    assert.equal(allocationResult.amount, '500');
+    assert.equal(allocationResult.replayed, false);
+
+    const allocationSnapshot = (targetId) => JSON.parse(localSql(
+      "SELECT json_build_object(" +
+      "'targetAmount',t.target_amount::text," +
+      "'currentAmount',t.current_amount::text," +
+      "'ledgerCount',(SELECT count(*)::int FROM public.money_entries m WHERE m.user_id=t.user_id)," +
+      "'ledgerTotal',(SELECT coalesce(sum(m.amount),0)::text FROM public.money_entries m WHERE m.user_id=t.user_id AND coalesce(m.flow_kind,m.type::text)='saving')," +
+      "'allocationTotal',(SELECT coalesce(sum(a.amount),0)::text FROM public.savings_goal_allocations a JOIN public.savings_goal_allocation_requests r ON r.id=a.request_id WHERE r.target_id=t.id)," +
+      "'allocationRows',(SELECT count(*)::int FROM public.savings_goal_allocations a JOIN public.savings_goal_allocation_requests r ON r.id=a.request_id WHERE r.target_id=t.id)," +
+      "'general',(SELECT (coalesce(sum(CASE coalesce(m.flow_kind,m.type::text) WHEN 'saving' THEN m.amount WHEN 'savings_release' THEN -m.amount ELSE 0 END),0) - " +
+      "(SELECT coalesce(sum(x.current_amount),0) FROM public.finance_targets x WHERE x.user_id=t.user_id AND x.status='active'))::text FROM public.money_entries m WHERE m.user_id=t.user_id)" +
+      ")::text FROM public.finance_targets t WHERE t.id='" + targetId + "' AND t.user_id='" + userId + "'"
+    ));
+    const afterFirstAllocation = allocationSnapshot(goal.body.id);
+    assert.deepEqual(afterFirstAllocation, {
+      targetAmount: '10000.00',
+      currentAmount: '1000.00',
+      ledgerCount: 3,
+      ledgerTotal: '2750.00',
+      allocationTotal: '500.00',
+      allocationRows: 1,
+      general: '1500.00',
+    }, 'Allocating ₦500 must move existing savings, not add a deposit or change the goal target');
+
+    // Replaying the same request returns its receipt and cannot increment the
+    // goal a second time.
+    const allocationReplay = await page.evaluate(async (payload) => {
+      const response = await fetch('/api/finance/savings/allocate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      return { status: response.status, body: await response.json() };
+    }, firstAllocationPayload);
+    assert.equal(allocationReplay.status, 200, JSON.stringify(allocationReplay.body));
+    assert.equal(allocationReplay.body.replayed, true);
+    assert.deepEqual(allocationSnapshot(goal.body.id), afterFirstAllocation);
+
+    // A second, partial allocation can consume the remaining part of the same
+    // original contribution without modifying that ledger row.
+    const partialAllocation = await page.evaluate(async (payload) => {
+      const response = await fetch('/api/finance/savings/allocate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      return { status: response.status, body: await response.json() };
+    }, { targetId: goal.body.id, amount: '250', requestId: randomUUID() });
+    assert.equal(partialAllocation.status, 201, JSON.stringify(partialAllocation.body));
+    const afterPartialAllocation = allocationSnapshot(goal.body.id);
+    assert.deepEqual(afterPartialAllocation, {
+      targetAmount: '10000.00',
+      currentAmount: '1250.00',
+      ledgerCount: 3,
+      ledgerTotal: '2750.00',
+      allocationTotal: '750.00',
+      allocationRows: 2,
+      general: '1250.00',
+    });
+
+    // The server refuses an allocation larger than General savings.
+    const excessiveAllocation = await page.evaluate(async (payload) => {
+      const response = await fetch('/api/finance/savings/allocate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      return { status: response.status, body: await response.json() };
+    }, { targetId: goal.body.id, amount: '2000', requestId: randomUUID() });
+    assert.equal(excessiveAllocation.status, 400);
+    assert.deepEqual(allocationSnapshot(goal.body.id), afterPartialAllocation);
+
+    // An allocated source contribution cannot be silently edited or deleted.
+    assert.throws(() => localSql(
+      "BEGIN; SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claims='{\"sub\":\"" + userId +
+      "\",\"role\":\"authenticated\"}'; UPDATE public.money_entries SET amount=1999 WHERE id='" +
+      generalContribution.body.id + "'; COMMIT;"
+    ));
+    assert.equal(localSql(
+      "SELECT amount::text FROM public.money_entries WHERE id='" + generalContribution.body.id + "' AND user_id='" + userId + "'"
+    ), '2000.00');
+
+    // Deleting the goal returns its allocations to General savings while
+    // preserving the original ledger rows and their dates.
+    const deletedGoal = await page.evaluate(async (id) => {
+      const response = await fetch('/api/finance/targets?id=' + encodeURIComponent(id), { method: 'DELETE' });
+      return { status: response.status, body: await response.json() };
+    }, goal.body.id);
+    assert.equal(deletedGoal.status, 200, JSON.stringify(deletedGoal.body));
+    assert.equal(localSql(
+      "SELECT count(*) FROM public.savings_goal_allocation_requests WHERE target_id='" + goal.body.id + "'"
+    ), '0');
+    assert.equal(localSql(
+      "SELECT count(*) FROM public.savings_goal_allocations a JOIN public.savings_goal_allocation_requests r ON r.id=a.request_id WHERE r.target_id='" + goal.body.id + "'"
+    ), '0');
+    assert.equal(localSql(
+      "SELECT amount::text || '|' || target_id::text FROM public.money_entries WHERE id='" + generalContribution.body.id + "' AND user_id='" + userId + "'"
+    ), '2000.00|');
+
+    // Recreate the goal and reassign part of the same existing money. No new
+    // ledger entry is needed to restore progress on the replacement goal.
+    const replacementGoal = await page.evaluate(async (payload) => {
+      const response = await fetch('/api/finance/targets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      return { status: response.status, body: await response.json() };
+    }, { title: 'Synthetic replacement goal', targetAmount: 10000 });
+    assert.equal(replacementGoal.status, 201, JSON.stringify(replacementGoal.body));
+    const replacementAllocation = await page.evaluate(async (payload) => {
+      const response = await fetch('/api/finance/savings/allocate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      return { status: response.status, body: await response.json() };
+    }, { targetId: replacementGoal.body.id, amount: '500', requestId: randomUUID() });
+    assert.equal(replacementAllocation.status, 201, JSON.stringify(replacementAllocation.body));
+    const replacementSnapshot = allocationSnapshot(replacementGoal.body.id);
+    assert.deepEqual(replacementSnapshot, {
+      targetAmount: '10000.00',
+      currentAmount: '500.00',
+      ledgerCount: 3,
+      ledgerTotal: '2750.00',
+      allocationTotal: '500.00',
+      allocationRows: 1,
+      general: '2000.00',
+    });
   } finally {
     if (browser) await browser.close();
     if (server && server.exitCode === null) {

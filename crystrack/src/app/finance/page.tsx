@@ -75,6 +75,10 @@ export default function WealthPage() {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const [selectedTarget, setSelectedTarget] = useState<any>(null);
+  const [showAllocation, setShowAllocation] = useState(false);
+  const [allocationTargetId, setAllocationTargetId] = useState('');
+  const [allocationAmount, setAllocationAmount] = useState('');
+  const allocationIntent = useRef<{key:string;id:string}|null>(null);
 
   const [entry, setEntry] = useState({
     flowKind: 'expense',
@@ -126,6 +130,11 @@ export default function WealthPage() {
     moneyPresentation(value, currency, rate?.usdNgn, {}).text;
 
   const summary = data.summary;
+  const generalSavingsKobo = summary
+    ? kobo(summary.savedBalance) - data.targets.reduce((sum, item) => sum + kobo(item.current_amount), BigInt(0))
+    : BigInt(0);
+  const availableGeneralSavingsKobo = generalSavingsKobo > BigInt(0) ? generalSavingsKobo : BigInt(0);
+  const availableGeneralSavings = decimal(availableGeneralSavingsKobo);
   const savingsLinkHandled=useRef(false);
   useEffect(()=>{
     if(savingsLinkHandled.current||!data.summary)return;
@@ -198,6 +207,52 @@ export default function WealthPage() {
     } finally {
       setDeleting(false);
     }
+  };
+
+  const openAllocation = () => {
+    if (!data.targets.length || availableGeneralSavingsKobo <= BigInt(0)) return;
+    setAllocationTargetId(data.targets[0].id);
+    setAllocationAmount('');
+    allocationIntent.current = null;
+    setShowAllocation(true);
+  };
+
+  const allocateSavings = async () => {
+    if (!allocationTargetId) throw new Error('Choose a savings goal.');
+    const normalized = sourceAmountToNgn(
+      allocationAmount,
+      currency as InputMoneyCurrency,
+      rate?.usdNgn,
+      rate?.stale,
+    );
+    if (!normalized) throw new Error('Enter a valid amount, or refresh the USD quote before allocating.');
+    const amountKobo = kobo(normalized.ngn);
+    if (amountKobo <= BigInt(0)) throw new Error('Enter an amount greater than zero.');
+    if (amountKobo > availableGeneralSavingsKobo) {
+      throw new Error('That amount is greater than your available General savings.');
+    }
+
+    const key = JSON.stringify({ targetId: allocationTargetId, amount: normalized.ngn });
+    if (!allocationIntent.current || allocationIntent.current.key !== key) {
+      allocationIntent.current = { key, id: crypto.randomUUID() };
+    }
+
+    const result = await post('/api/finance/savings/allocate', {
+      targetId: allocationTargetId,
+      amount: normalized.ngn,
+      requestId: allocationIntent.current.id,
+    });
+    if (isQueued(result)) {
+      throw new Error('Connect to the internet to complete this allocation. No money has been moved yet.');
+    }
+
+    const selected = data.targets.find((item: any) => item.id === allocationTargetId);
+    allocationIntent.current = null;
+    setAllocationAmount('');
+    setAllocationTargetId('');
+    await load();
+    setStatus(`Moved ${money(normalized.ngn)} from General savings to ${selected?.title || 'your goal'}. No new deposit was recorded.`);
+    window.dispatchEvent(new Event('crystrack-crystal-updated'));
   };
 
   const saveDebt = async () => {
@@ -419,7 +474,22 @@ export default function WealthPage() {
             );
           })}
           {!data.targets.length && <p className="md:col-span-2 text-xs text-[var(--theme-text-muted)] py-6 text-center">No savings goals yet. Add one, then use Save to put money aside.</p>}
-          {(()=>{const unallocated=kobo(summary.savedBalance)-data.targets.reduce((sum,item)=>sum+kobo(item.current_amount),BigInt(0));return unallocated>BigInt(0)?<div className="unallocated-savings"><span>General savings</span><strong>{money(decimal(unallocated))}</strong></div>:null;})()}
+          {availableGeneralSavingsKobo > BigInt(0) && (data.targets.length > 0 ? (
+            <button
+              type="button"
+              className="unallocated-savings flex w-full items-center justify-between gap-3 text-left transition-colors hover:border-[#A9E4F7]/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#A9E4F7]"
+              onClick={openAllocation}
+              aria-label={`General savings ${money(availableGeneralSavings)}. Allocate to a goal`}
+            >
+              <span className="min-w-0">
+                <span className="block">General savings</span>
+                <span className="mt-1 block text-xs text-[var(--theme-text-muted)]">Allocate to a goal</span>
+              </span>
+              <strong className="shrink-0">{money(availableGeneralSavings)}</strong>
+            </button>
+          ) : (
+            <div className="unallocated-savings"><span>General savings</span><strong>{money(availableGeneralSavings)}</strong></div>
+          ))}
         </div>
       </GlassCard></div>
 
@@ -564,6 +634,52 @@ export default function WealthPage() {
           <div>
             <label htmlFor="finance-create-4" className="block text-xs font-semibold text-white/85 mb-1.5">Date</label>
             <input id="finance-create-4" type="date" value={entry.date} onChange={(event) => setEntry((current) => ({ ...current, date: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" />
+          </div>
+        </div>
+      </CreateModal>
+
+      <CreateModal isOpen={showAllocation} onClose={() => setShowAllocation(false)} title="Allocate existing savings" onSubmit={allocateSavings}>
+        <div className="space-y-4">
+          <p className="text-sm text-white/75">
+            Move money already in General savings into a goal. This does not create a new deposit or change the goal's target amount.
+          </p>
+          <p className="text-xs text-[var(--theme-text-muted)]">
+            Available to allocate: <strong className="text-white">{money(availableGeneralSavings)}</strong>
+          </p>
+          <div>
+            <label htmlFor="savings-allocation-target" className="mb-1.5 block text-xs font-semibold text-white/85">Savings goal</label>
+            <select
+              id="savings-allocation-target"
+              aria-label="Savings goal"
+              value={allocationTargetId}
+              onChange={(event) => setAllocationTargetId(event.target.value)}
+              className="w-full rounded-lg border border-white/10 bg-white/5 px-4 py-2.5 text-sm text-white"
+              required
+            >
+              <option value="" className="bg-[#0B2A3D]">Choose a goal</option>
+              {data.targets.map((item: any) => (
+                <option key={item.id} value={item.id} className="bg-[#0B2A3D]">
+                  {item.title} · {money(item.current_amount || 0)} of {money(item.target_amount || 0)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="savings-allocation-amount" className="mb-1.5 block text-xs font-semibold text-white/85">Amount to allocate</label>
+            <input
+              id="savings-allocation-amount"
+              aria-label="Amount to allocate"
+              type="number"
+              min="0.01"
+              step="0.01"
+              max={availableGeneralSavings}
+              inputMode="decimal"
+              value={allocationAmount}
+              onChange={(event) => setAllocationAmount(event.target.value)}
+              placeholder={currency === 'NGN' ? 'Amount in NGN' : 'Amount in USD'}
+              className="w-full rounded-lg border border-white/10 bg-white/5 px-4 py-2.5 text-sm text-white"
+              required
+            />
           </div>
         </div>
       </CreateModal>
