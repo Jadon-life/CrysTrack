@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { isOpenTask, isDueToday } from '@/lib/today-progress';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
@@ -160,10 +161,10 @@ export default function TasksPage() {
     }
   };
 
-  const openList = tasks.filter((t: any) => t.today_status !== 'completed');
+  const openList = tasks.filter(isOpenTask);
   const doneList = tasks.filter((t: any) => t.today_status === 'completed');
-  const watchList = tasks.filter((t: any) => (!t.task_date || t.task_tentative) && !t.scheduled_today && !(t.task_schedules || []).length);
-  const focusTask = tasks.find((t: any) => t.id === focusId) || openList.find((t: any) => t.scheduled_today) || openList[0] || tasks[0] || null;
+  const watchList = openList.filter((t: any) => (!t.task_date || t.task_tentative) && !t.scheduled_today && !(t.task_schedules || []).length);
+  const focusTask = tasks.find((t: any) => t.id === focusId) || openList.find(isDueToday) || openList[0] || tasks[0] || null;
   const listedTasks = listFilter === 'open' ? openList : listFilter === 'done' ? doneList : listFilter === 'watchlist' ? watchList : tasks;
   const taskLabel = (task: any) => {
     const due = task.task_date ? task.due_label?.replace(task.task_date, formatDate(task.task_date)) : task.due_label;

@@ -90,7 +90,7 @@ export default function WealthPage() {
     targetId: '',
   });
   const [target, setTarget] = useState({ title: '', targetAmount: '', deadline: '', description: '' });
-  const [debt, setDebt] = useState({ kind: 'receivable', counterparty: '', amount: '', dueDate: '', note: '' });
+  const [debt, setDebt] = useState({ movement: '', kind: 'receivable', counterparty: '', amount: '', dueDate: '', note: '' });
   const [expected, setExpected] = useState({
     direction: 'income',
     title: '',
@@ -254,19 +254,33 @@ export default function WealthPage() {
     window.dispatchEvent(new Event('crystrack-crystal-updated'));
   };
 
+  // Retain the same key on a lost response. Independent dialogs cannot
+  // displace each other's pending submission.
+  const commitments = useRef(new Map<string, {key:string;id:string}>());
+  const submit = async (method: typeof post, path: string, fields: object) => {
+    const slot = (method === post ? 'POST ' : 'PATCH ') + path;
+    const key = JSON.stringify(fields);
+    const prior = commitments.current.get(slot);
+    const intent = prior?.key === key ? prior : {key,id:crypto.randomUUID()};
+    commitments.current.set(slot,intent);
+    await method(path,{...fields,requestId:intent.id});
+    if (commitments.current.get(slot) === intent) commitments.current.delete(slot);
+  };
+
   const saveDebt = async () => {
-    await post('/api/wealth/debts', {
+    if (!debt.movement) throw new Error('Choose whether money changed hands.');
+    await submit(post, '/api/wealth/debts', {
       ...debt,
       amount: Number(debt.amount),
       dueDate: debt.dueDate || null,
     });
-    setDebt({ kind: 'receivable', counterparty: '', amount: '', dueDate: '', note: '' });
+    setDebt({ movement: '', kind: 'receivable', counterparty: '', amount: '', dueDate: '', note: '' });
     await load();
   };
 
   const repayDebt = async () => {
     if (!repayingDebt) return;
-    await patch('/api/wealth/debts', {
+    await submit(patch, '/api/wealth/debts', {
       debtId: repayingDebt.id,
       amount: Number(repaymentAmount),
     });
@@ -276,7 +290,7 @@ export default function WealthPage() {
   };
 
   const saveExpected = async () => {
-    await post('/api/wealth/expected', {
+    await submit(post, '/api/wealth/expected', {
       ...expected,
       amountMin: Number(expected.amountMin),
       amountMax: expected.amountMax ? Number(expected.amountMax) : null,
@@ -298,7 +312,7 @@ export default function WealthPage() {
 
   const confirmFlow = async () => {
     if (!confirmingFlow) return;
-    await patch('/api/wealth/expected', {
+    await submit(patch, '/api/wealth/expected', {
       flowId: confirmingFlow.id,
       action: 'confirm',
       actualAmount: Number(actualAmount),
@@ -695,7 +709,14 @@ export default function WealthPage() {
       <CreateModal isOpen={showDebt} onClose={() => setShowDebt(false)} title="Record money owed" onSubmit={saveDebt}>
         <div className="space-y-4">
           <p className="text-xs text-[var(--theme-text-muted)]">{manualMoneyHint}</p>
-          <select value={debt.kind} onChange={(event) => setDebt((current) => ({ ...current, kind: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white">
+          <select required aria-label="Debt cash movement" value={debt.movement}
+            onChange={event=>setDebt(current=>({...current,movement:event.target.value}))}
+            className="w-full bg-white/5 border border-white/10 rounded-xl p-3">
+            <option value="" disabled>Did money change hands?</option>
+            <option value="existing">Existing balance · no cash movement</option>
+            <option value="new">New loan · record cash movement</option>
+          </select>
+          <select aria-label="Who owes whom" value={debt.kind} onChange={(event) => setDebt((current) => ({ ...current, kind: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white">
             <option value="receivable" className="bg-[#0B2A3D]">Someone owes me</option>
             <option value="liability" className="bg-[#0B2A3D]">I owe someone</option>
           </select>

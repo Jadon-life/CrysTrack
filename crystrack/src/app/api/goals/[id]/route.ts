@@ -26,7 +26,7 @@ export async function DELETE(_request: Request, props: { params: Promise<{ id: s
 
   const cleanup = await Promise.all([
     supabase.from('reminders').delete().eq('user_id', user.id).eq('entity_type', 'goal').eq('entity_id', goal.id),
-    supabase.from('activity_events').delete().eq('user_id', user.id).eq('entity_type', 'goal').eq('entity_id', goal.id),
+    // Keep historical check-in events. The FK removes private check-in details.
   ]);
   const cleanupWarning = cleanup.some((result) => Boolean(result.error));
   if (cleanupWarning) console.error('Goal deleted, but related non-FK cleanup was incomplete.');

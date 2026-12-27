@@ -33,7 +33,7 @@ function applyLocalMigration(path) {
   localSql('SET search_path=public,extensions;\n' + sql);
 }
 
-test('signed-in browser verifies timed Dump filing and single-count savings through PostgreSQL 17', { timeout: 120000 }, async () => {
+test('signed-in browser verifies timed Dump filing and single-count savings and account journeys through local Supabase', { timeout: 240000 }, async () => {
   assertTarget();
 
   // The preceding owner-lock rehearsal installs this historical Wealth fixture
@@ -62,6 +62,14 @@ test('signed-in browser verifies timed Dump filing and single-count savings thro
     applyLocalMigration('../src/db/migrations/0050_general_savings_allocation.sql');
   }
   assert.equal(localSql("SELECT to_regprocedure('public.allocate_general_savings(uuid,numeric,uuid)') IS NOT NULL"), 't');
+
+  if (localSql("SELECT to_regclass('crystrack_overview.active_entries') IS NULL") === 't') {
+    applyLocalMigration('../src/db/migrations/0051_active_savings_integrity.sql');
+  }
+  if (localSql("SELECT to_regclass('public.wealth_commitment_receipts') IS NULL") === 't') {
+    applyLocalMigration('../src/db/migrations/0052_commitment_retries.sql');
+  }
+  applyLocalMigration('./wealth-integrity.sql');
 
   const email = 'dump-clock-' + randomUUID() + '@example.invalid';
   const password = 'CrysTrack-' + randomUUID() + '!Aa9';
@@ -92,7 +100,17 @@ test('signed-in browser verifies timed Dump filing and single-count savings thro
       executablePath: process.env.CRYSTRACK_CHROMIUM_PATH || undefined,
       args: ['--no-sandbox'],
     });
-    const page = await browser.newPage();
+    const page = await browser.newPage({timezoneId:'Africa/Lagos'});
+    const unauthenticated = await page.request.get(origin+'/api/tasks',{maxRedirects:0});
+    assert.ok([401,403,307].includes(unauthenticated.status()));
+    const interactive = () => page.locator('#ct-intro').waitFor({state:'hidden'});
+    const capture = async name => {
+      await interactive();
+      await page.evaluate(()=>document.fonts.ready);
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+      fs.mkdirSync(ROOT+'/.preview-test/qa',{recursive:true});
+      await page.screenshot({path:ROOT+'/.preview-test/qa/'+name+'.png',animations:'disabled'});
+    };
     await page.goto(origin + '/auth', { waitUntil: 'domcontentloaded' });
     await page.locator('#crys-auth-email').fill(email);
     await page.locator('#crys-auth-password').fill(password);
@@ -180,6 +198,10 @@ test('signed-in browser verifies timed Dump filing and single-count savings thro
       utc_time: '2026-12-27 22:00:00',
       preferred_time: null,
     });
+
+    await page.reload();
+    await page.getByText(/23:00 Africa\/Lagos/).first().waitFor();
+    await capture('desktop-tasks');
 
     // A savings contribution is recorded once in the ledger. The database
     // trigger is the sole owner of finance_targets.current_amount and the
@@ -454,6 +476,91 @@ test('signed-in browser verifies timed Dump filing and single-count savings thro
       allocationRows: 1,
       general: '2000.00',
     });
+
+    // The browser context shares the real session. Keep response bodies and
+    // cookies out of logs, including on a failed assertion.
+    const api = async (path, method='GET', data, expected=200) => {
+      const response = await page.request.fetch(origin+path, {method, data, headers:{Origin:origin}, maxRedirects:0});
+      assert.equal(response.status(), expected, method+' '+path+' returned '+response.status());
+      return response.json();
+    };
+    await api('/api/wealth');
+    await api('/api/profile','PUT',{avatarPath:randomUUID()+'/avatar-123.jpg'},400);
+    const upload = await page.request.post(origin+'/api/profile/avatar',{multipart:{
+      file:{name:'invalid.png',mimeType:'image/png',buffer:Buffer.from('not a picture')},
+    }});
+    assert.equal(upload.status(),415);
+    await api('/api/preferences','PUT',{dndStart:'26:30'},400);
+    await api('/api/preferences','PUT',{dndStart:'21:30',dndEnabled:true,defaultReminderChannels:[]});
+    assert.match((await api('/api/preferences')).dnd_start_time,/^21:30/);
+    const removed = await api('/api/finance/entries','POST',{flowKind:'income',amount:123,requestId:randomUUID()},201);
+    localSql(`BEGIN; SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claims='{"sub":"${userId}","role":"authenticated"}';
+      UPDATE money_entries SET deleted_at=now() WHERE id='${removed.id}'; COMMIT;`);
+    assert.equal((await api('/api/finance')).entries.some(row=>row.id===removed.id),false);
+    const insight = (await api('/api/insights')).find(row=>row.type==='finance');
+    assert.match(insight.summary,/Recorded income: ₦0\.00/);
+    const release = {requestId:randomUUID(), flowKind:'savings_release', amount:2000};
+    await api('/api/finance/entries','POST',{...release,amount:2001},409);
+    await api('/api/finance/entries','POST',release,201);
+    await api('/api/finance/entries','POST',release);
+    await api('/api/finance/entries','POST',{...release,amount:1},409);
+    const extra = {requestId:randomUUID(), flowKind:'saving', amount:1};
+    await api('/api/finance/entries','POST',{...extra,amount:'1.001'},400);
+    await api('/api/finance/entries','POST',extra,201);
+    await api('/api/finance/entries','POST',extra);
+    assert.equal(allocationSnapshot(replacementGoal.body.id).general,'1.00');
+
+    const debt = {requestId:randomUUID(), kind:'liability', movement:'existing', counterparty:'QA', amount:250};
+    const twice = fn => Promise.all([fn(),fn()]);
+    const loans = await twice(()=>api('/api/wealth/debts','POST',debt,201));
+    assert.ok(loans[0].id);
+    assert.equal(loans[0].id,loans[1].id);
+    await api('/api/wealth/debts','POST',{...debt,movement:'new'},409);
+    const repayment = {requestId:randomUUID(), debtId:loans[0].id, amount:50};
+    const paid = await twice(()=>api('/api/wealth/debts','PATCH',repayment));
+    assert.deepEqual(paid.map(row=>Number(row.outstanding_amount)),[200,200]);
+    assert.equal(localSql("SELECT count(*) FROM money_entries WHERE user_id='"+userId+"' AND debt_id='"+loans[0].id+"'"),'1');
+
+    const tracked = await api('/api/goals','POST',{title:'QA reading',progressMode:'percentage',
+      targetValue:100, startingValue:0, checkinConfig:{frequency:'daily',enabled:true}},201);
+    const goalPath = '/api/goals/'+tracked.id;
+    await api(goalPath+'/checkins','POST',{progressValue:30},201);
+    await api(goalPath+'/checkins','POST',{progressValue:30},409);
+    await api(goalPath,'DELETE');
+    const events = await api('/api/history?type=goal');
+    assert.equal(events.filter(row=>row.entity_id===tracked.id && row.type==='goal_checkin').length,1);
+
+    await api('/api/tasks','POST',{kind:'one_off',title:'Check library'},201);
+    await page.setViewportSize({width:390,height:844});
+    await page.goto(origin+'/');
+    await page.locator('.day-context').getByText('2 open tasks',{exact:true}).waitFor();
+    await capture('mobile-today');
+    await page.goto(origin+'/tasks');
+    const toggle = async name => {
+      const target = page.getByRole('button',{name,exact:true});
+      await target.waitFor();
+      await interactive();
+      await target.focus();
+      assert.equal(await target.evaluate(el=>el===document.activeElement),true);
+      const result = page.waitForResponse(r=>r.url()===origin+'/api/tasks' && r.request().method()==='PATCH');
+      await target.press('Enter');
+      assert.equal((await result).status(),200);
+      await page.reload();
+    };
+    await toggle('Complete Check library');
+    await page.getByRole('button',{name:'Mark Check library incomplete'}).waitFor();
+    await capture('mobile-tasks');
+    await page.goto(origin+'/');
+    await page.locator('.day-context').getByText('1 open task',{exact:true}).waitFor();
+    await page.goto(origin+'/tasks');
+    await toggle('Mark Check library incomplete');
+    await page.getByRole('button',{name:'Complete Check library'}).waitFor();
+    await page.goto(origin+'/settings');
+    await interactive();
+    await page.getByRole('button',{name:'Sign out',exact:true}).click();
+    await page.waitForURL(url=>url.pathname==='/auth');
+    const signedOut = await page.request.get(origin+'/api/tasks',{maxRedirects:0});
+    assert.ok([401,403,307].includes(signedOut.status()));
   } finally {
     if (browser) await browser.close();
     if (server && server.exitCode === null) {

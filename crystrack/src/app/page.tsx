@@ -27,7 +27,7 @@ import {
   dayInTimezone,
   dueSoonAssignments,
   nextTodayTaskStatus,
-  summarizeToday,
+  summarizeToday, isOpenTask, isDueToday,
   type TodayMutation,
 } from '@/lib/today-progress';
 
@@ -291,8 +291,8 @@ export default function DashboardPage() {
   // The approved next-move card includes the upcoming task as well as today's work.
   // Only the authoritative current occurrence can be completed from this card.
   const todayTasks = useMemo(() => [...tasks].sort((a,b) =>
-    Number(a.today_status==='completed')-Number(b.today_status==='completed') ||
-    Number(!a.scheduled_today)-Number(!b.scheduled_today)
+    Number(isOpenTask(b))-Number(isOpenTask(a)) ||
+    Number(isDueToday(b))-Number(isDueToday(a)) || Number(!!b.can_complete_dated)-Number(!!a.can_complete_dated)
   ), [tasks]);
   const progress = summarizeToday(tasks);
   const completedTasks = progress.completed;
@@ -316,7 +316,8 @@ export default function DashboardPage() {
     const key = day.toISOString().slice(0, 10);
     const weekday = (i + 1) % 7;
     const count = (weekClasses[weekday] || 0)
-      + tasks.filter((t: any) => (t.task_schedules || []).some((sc: any) => sc.weekday === weekday)).length
+      + tasks.filter((t: any) => t.task_date ? t.task_date === key && !t.task_tentative
+        : (t.task_schedules || []).some((sc: any) => sc.weekday === weekday && (!sc.start_date || sc.start_date <= key) && (!sc.end_date || sc.end_date >= key))).length
       + assignments.filter((item) => item.deadline && dayInTimezone(dayContext?.timezone || 'UTC', new Date(item.deadline)).dateKey === key).length;
     return { key, label: ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][i], count, today: dayContext?.dateKey === key };
   });
@@ -340,7 +341,7 @@ export default function DashboardPage() {
   const recent = wealthSummary ? recentBalance(wealth) : null;
   const activeAssignments = assignments.filter(item => item.status !== 'completed' && item.status !== 'archived');
   const overdueCount = activeAssignments.filter(item => item.computed_status === 'overdue').length;
-  const openTasks = progress.remaining;
+  const openTasks = tasks.filter(isOpenTask).length;
   const dueThisWeek = activeAssignments.filter(item => {
     if (!item.deadline) return false;
     const date = dayInTimezone(dayContext?.timezone || 'UTC', new Date(item.deadline)).dateKey;
@@ -386,7 +387,7 @@ export default function DashboardPage() {
             </div>
           </div>
           <div className="kpi-secondary">
-            <div className="kpi-copy"><p className="kpi-label">Tasks completed</p><p className="kpi-detail">{openTasks} remaining</p></div>
+            <div className="kpi-copy"><p className="kpi-label">Today’s tasks</p><p className="kpi-detail">{progress.remaining} remaining today</p></div>
             <p className="stat-value">{completedTasks}<small>/ {progress.total}</small></p>
             <div className="progress" style={{gridColumn:'1 / -1'}} role="progressbar" aria-valuenow={progress.percent} aria-valuemin={0} aria-valuemax={100} aria-label="Task completion"><i style={{width:`${progress.percent}%`}} /></div>
           </div>

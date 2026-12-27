@@ -1,3 +1,4 @@
+import { submitCommitment } from '@/lib/wealth-commitment-server';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 
@@ -6,7 +7,8 @@ export async function POST(request: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const body = await request.json();
+  const body = await request.json().catch(() => null);
+  if (!body) return NextResponse.json({error:'Invalid request.'},{status:400});
   const kind = String(body.kind || '');
   const counterparty = String(body.counterparty || '').trim();
   const amount = Number(body.amount);
@@ -19,16 +21,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Amount must be greater than zero' }, { status: 400 });
   }
 
-  const { data, error } = await supabase.rpc('create_wealth_debt', {
-    p_kind: kind,
-    p_counterparty: counterparty,
-    p_amount: amount,
-    p_due_date: body.dueDate || null,
-    p_note: body.note || null,
-  });
-
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json(data, { status: 201 });
+  if (body.movement !== undefined && !['existing','new'].includes(body.movement)) {
+    return NextResponse.json({ error: 'Specify whether money changed hands.' }, { status: 400 });
+  }
+  return submitCommitment(supabase, body.requestId, body.movement === 'existing' ? 'declare' : 'borrow_lend',
+    { kind, counterparty, amount, due: body.dueDate || null, note: body.note || null });
 }
 
 export async function PATCH(request: Request) {
@@ -36,7 +33,8 @@ export async function PATCH(request: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const body = await request.json();
+  const body = await request.json().catch(() => null);
+  if (!body) return NextResponse.json({error:'Invalid request.'},{status:400});
   const debtId = String(body.debtId || '');
   const amount = Number(body.amount);
 
@@ -45,11 +43,5 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: 'Repayment amount must be greater than zero' }, { status: 400 });
   }
 
-  const { data, error } = await supabase.rpc('repay_wealth_debt', {
-    p_debt_id: debtId,
-    p_amount: amount,
-  });
-
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json(data);
+  return submitCommitment(supabase, body.requestId, 'repay', { id: debtId, amount });
 }

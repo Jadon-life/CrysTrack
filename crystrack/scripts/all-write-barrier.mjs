@@ -36,7 +36,11 @@ function guardCount() {
 function guardedCount() {
   return Number(sql('SELECT count(*) ' + PROTECTED +
     " AND EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid=c.oid " +
-    "AND t.tgname='crys_complete_stop' AND t.tgenabled='A' AND t.tgtype=62 " +
+    "AND t.tgname='crys_complete_stop' AND t.tgenabled='A' AND t.tgqual IS NULL " +
+    "AND CASE WHEN c.oid='public.assignments'::regclass THEN t.tgtype=46 AND EXISTS (" +
+    "SELECT FROM pg_trigger u WHERE u.tgrelid=c.oid AND u.tgname='crys_complete_assignment_update' " +
+    "AND u.tgenabled='A' AND u.tgtype=19 AND u.tgqual IS NULL AND u.tgattr=''::int2vector " +
+    "AND u.tgfoid=t.tgfoid AND NOT u.tgisinternal) ELSE t.tgtype=62 END " +
     "AND NOT t.tgisinternal AND t.tgfoid='crystrack_release_complete.deny()'::regprocedure)"));
 }
 
@@ -66,7 +70,7 @@ function verify(shouldBeActive) {
   assertHooks(shouldBeActive);
   const total = guardCount();
   const covered = shouldBeActive ? guardedCount() : Number(sql(
-    "SELECT count(*) FROM pg_trigger WHERE tgname='crys_complete_stop'"));
+    "SELECT count(*) FROM pg_trigger WHERE tgname IN ('crys_complete_stop','crys_complete_assignment_update')"));
   if (shouldBeActive ? covered !== total : covered !== 0) {
     throw Error('Release guard coverage drift');
   }
@@ -90,7 +94,7 @@ function preflight() {
   }
   if (!exists()) {
     if (sql('SELECT count(*) FROM pg_event_trigger') !== '0' ||
-      sql("SELECT count(*) FROM pg_trigger WHERE tgname='crys_complete_stop'") !== '0') {
+      sql("SELECT count(*) FROM pg_trigger WHERE tgname IN ('crys_complete_stop','crys_complete_assignment_update')") !== '0') {
       throw Error('Unknown preexisting hooks; managed/event-trigger compatibility not proven');
     }
     return { installed: false, protectedTables: guardCount() };
@@ -122,6 +126,7 @@ function disable() {
   if (!state.installed || !state.active) throw Error('No active full gate to disable');
   verify(true); // Prove every expected guard is intact before dropping any.
   transaction("DROP EVENT TRIGGER crys_complete_new_table;" +
+    "DROP TRIGGER crys_complete_assignment_update ON public.assignments;" +
     "DO $body$ DECLARE r record; BEGIN FOR r IN " +
     "SELECT n.nspname AS schema_name,c.relname AS table_name " +
     "FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid " +

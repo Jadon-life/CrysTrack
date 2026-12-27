@@ -23,7 +23,8 @@ before(async()=>{
  prepare();owned=true;
  const keys=readLocalKeys();const auth=createClient(keys.NEXT_PUBLIC_SUPABASE_URL,keys.NEXT_PUBLIC_SUPABASE_ANON_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
  const user=await auth.auth.signUp({email:`barrier-${randomUUID()}@example.invalid`,password:randomUUID()+'aA1!'});assert.equal(user.error,null);uid=user.data.user.id;
- const localFetch=(input,init)=>{const url=new URL(input);assert.equal(url.origin,`http://127.0.0.1:${PORT}`);url.pathname=url.pathname.replace(/^\/rest\/v1/,'');return fetch(url,init);};
+ // Long synchronous DDL rehearsals can outlive a pooled HTTP socket.
+ const localFetch=(input,init)=>{const url=new URL(input);assert.equal(url.origin,`http://127.0.0.1:${PORT}`);url.pathname=url.pathname.replace(/^\/rest\/v1/,'');const headers=new Headers(init.headers);headers.set('Connection','close');return fetch(url,{...init,headers});};
  const options={auth:{persistSession:false,autoRefreshToken:false},global:{fetch:localFetch,headers:{Authorization:'Bearer '+user.data.session.access_token}}};
  client=createClient(`http://127.0.0.1:${PORT}`,keys.NEXT_PUBLIC_SUPABASE_ANON_KEY,options);client.auth.getUser=()=>auth.auth.getUser();
  admin=createClient(`http://127.0.0.1:${PORT}`,keys.SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false},global:{fetch:localFetch}});
@@ -207,6 +208,10 @@ test('failed 0013 and 0020 roll back; exact 0013–0024 sequence installs while 
  }
  assert.equal(action('check'),true);
  const frozen=digest();
+ // Check that the isolated adapter responds before exercising its guard.
+ sql("NOTIFY pgrst, 'reload schema'");
+ const root=await fetch(`http://127.0.0.1:${PORT}/`,{headers:{Connection:'close'}});
+ assert.ok(root.ok,'PostgREST unavailable after DDL');
  for(const [name,args,c] of [['daily_context',undefined,client],['daily_create_routine',{p_payload:{title:'Denied',schedules:[1]}},client],['daily_retire_routine',{p_routine:task},client],['daily_set_outcome',{p_day:'2026-09-21',p_routine:task,p_status:'completed',p_expected_revision:1,p_request_id:randomUUID()},client],['daily_save_note',{p_day:'2026-09-21',p_body:'Denied',p_expected_revision:0},client],['daily_request_timezone',{p_timezone:'America/New_York',p_expected_revision:1},client],['daily_read_window',{p_from:'2026-09-21',p_to:'2026-09-22'},client],['recover_daily_records',{p_user_id:uid,p_limit:31},admin]]){
   const result=await postDdlRpc(name,args,c);assert.equal(result.status,503,`${name}: ${result.error?.code??'no-code'}`);assert.equal(result.error.code,'PT503');
  }

@@ -5,6 +5,9 @@ export interface TodayTask {
   preferred_time?: string | null;
   today_status?: string | null;
   scheduled_today?: boolean;
+  task_date?: string | null;
+  task_tentative?: boolean;
+  daily_day?: string;
 }
 
 export interface TodayAssignment {
@@ -32,8 +35,18 @@ export function dayInTimezone(timezone: string, now = new Date()): { dateKey: st
   return { dateKey, weekday };
 }
 
+// Open spans the whole list. A skipped/missed occurrence is closed for
+// the current day, even though the routine can recur on a later day.
+export function isOpenTask(task: TodayTask) {
+  return !['completed', 'skipped', 'missed'].includes(task.today_status ?? '');
+}
+
+export function isDueToday(task: TodayTask) {
+  return task.task_date ? !task.task_tentative && task.task_date === task.daily_day : !!task.scheduled_today;
+}
+
 export function summarizeToday(tasks: TodayTask[]) {
-  const scheduled = tasks.filter((task) => task.scheduled_today);
+  const scheduled = tasks.filter(isDueToday);
   const total = scheduled.length;
   const completed = scheduled.filter((task) => task.today_status === 'completed').length;
   const skipped = scheduled.filter((task) => task.today_status === 'skipped').length;
@@ -41,7 +54,7 @@ export function summarizeToday(tasks: TodayTask[]) {
     total,
     completed,
     skipped,
-    remaining: total - completed - skipped,
+    remaining: scheduled.filter(isOpenTask).length,
     percent: total ? Math.round((completed / total) * 100) : 0,
     allDone: total > 0 && completed === total,
   };

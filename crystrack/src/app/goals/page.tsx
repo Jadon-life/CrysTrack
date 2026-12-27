@@ -264,7 +264,7 @@ export default function GoalsPage() {
         <SavingsPurpose/>
       </div>}
       {removing && <ConfirmRemoval title={`Delete ${removing.title}?`}
-        description="This permanently removes its check-ins, insights and reminders."
+        description="This permanently removes its check-ins, insights and reminders. Past activity stays in History."
         onClose={() => setRemoving(null)} onRemove={() => handleDeleteGoal(removing)} />}
       <CreateModal isOpen={showCreate} onClose={() => setShowCreate(false)} title="Create goal" onSubmit={handleCreate}>
         <div className="space-y-4">

@@ -123,7 +123,9 @@ test('authenticated PostgREST cannot override the locked Dump reading', async t 
     assert.equal((await file(target, answer)).data.replayed, true);
     assert.equal(localSql("SELECT count(*) FROM public.finance_targets WHERE user_id='" + owner +
       "' AND current_amount=0 AND target_amount IN (30000,50000);"), '2');
-    localSql("INSERT INTO public.finance_targets(user_id,title,target_amount) VALUES ('" + owner + "','fees',123);");
+    // Use the owner session here too. The Wealth guard rejects unbound SQL.
+    const second = await client.from('finance_targets').insert({user_id:owner,title:'fees',target_amount:123});
+    assert.ifError(second.error);
     await deny(ambiguous, {});
     const results = await Promise.all([file(saved, {}), file(saved, {})]);
     for (const result of results) assert.ifError(result.error);

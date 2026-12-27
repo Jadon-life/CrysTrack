@@ -20,7 +20,11 @@ export async function POST(request: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const body = await request.json();
+  const body = await request.json().catch(() => null);
+  if (!body || !['number','string'].includes(typeof body.amount) ||
+      !/^\d{1,10}(?:\.\d{1,2})?$/.test(String(body.amount))) {
+    return NextResponse.json({ error: 'Enter an exact amount with up to two decimal places.' }, { status: 400 });
+  }
   const amount = Number(body.amount);
   const requested = String(body.flowKind || body.type || '');
   const flowKind = requested === 'transfer' ? 'transfer' : requested;
@@ -32,26 +36,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Amount must be greater than zero' }, { status: 400 });
   }
 
-  if (flowKind === 'savings_release') {
-    const { data: savingsEntries, error: savingsError } = await supabase
-      .from('money_entries')
-      .select('amount, type, flow_kind')
-      .eq('user_id', user.id);
-
-    if (savingsError) return NextResponse.json({ error: savingsError.message }, { status: 500 });
-
-    const savedBalance = (savingsEntries || []).reduce((sum: number, item: any) => {
-      const kind = String(item.flow_kind || item.type || '');
-      const value = Number(item.amount || 0);
-      if (kind === 'saving') return sum + value;
-      if (kind === 'savings_release') return sum - value;
-      return sum;
-    }, 0);
-
-    if (amount > savedBalance) {
-      return NextResponse.json({ error: 'Release amount exceeds your recorded savings balance' }, { status: 400 });
-    }
-  }
+  // The ledger guards check releases under the owner lock. A client-side
+  // sum here was capped by PostgREST and rejected legitimate retries.
+  const category = body.category || (flowKind === 'saving' || flowKind === 'savings_release' ? 'Savings' : null);
 
   // Optional receipt ID for every flow kind. Replays return the real
   // persisted entry; clients cannot pass shard values or create a second
@@ -69,7 +56,7 @@ export async function POST(request: Request) {
     const decimalKey = (value: unknown) => String(value).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
     const same = existing.type === storageTypeFor(flowKind) && (existing.flow_kind || existing.type) === flowKind &&
       decimalKey(existing.amount) === decimalKey(amount) && existing.source === (body.source || null) &&
-      existing.category === (body.category || null) && existing.note === (body.note || null) && existing.target_id === targetId &&
+      existing.category === category && existing.note === (body.note || null) && existing.target_id === targetId &&
       (!body.date || new Date(existing.date).getTime() === new Date(body.date).getTime());
     return same ? NextResponse.json(existing) : NextResponse.json({ error: 'This entry submission changed. Start a new entry.' }, { status: 409 });
   };
@@ -85,9 +72,6 @@ export async function POST(request: Request) {
       .maybeSingle();
 
     if (!target) return NextResponse.json({ error: 'Savings target not found' }, { status: 404 });
-    if (flowKind === 'savings_release' && Number(target.current_amount || 0) < amount) {
-      return NextResponse.json({ error: 'Release amount exceeds this target balance' }, { status: 400 });
-    }
   }
 
   const { data: entry, error } = await supabase
@@ -100,18 +84,22 @@ export async function POST(request: Request) {
       amount,
       date: body.date || new Date().toISOString(),
       source: body.source || null,
-      category: body.category || (flowKind === 'saving' || flowKind === 'savings_release' ? 'Savings' : null),
+      category,
       note: body.note || null,
       target_id: targetId,
     })
     .select()
     .single();
 
-  if (error?.code === '23505' && expenseId) {
+  if (error && expenseId) {
     const existing = await replay();
-    return existing || NextResponse.json({ error: 'Entry submission is unavailable' }, { status: 409 });
+    if (existing) return existing;
+    if (error.code === '23505') return NextResponse.json({ error: 'Entry submission is unavailable' }, { status: 409 });
   }
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error?.code === '23514') return NextResponse.json({
+    error: flowKind === 'savings_release' ? 'Check the available balance and lock on the selected savings goal or General savings.' : 'Check the amount, entry date and account.',
+  }, { status: 409 });
+  if (error) return NextResponse.json({ error: 'Could not confirm this entry. Retry the same submission.' }, { status: 500 });
 
   // The money_entries database triggers own target-balance deltas and finance
   // activity events. Mirroring either write here applies the same contribution

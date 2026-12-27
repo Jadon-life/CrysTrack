@@ -8,7 +8,7 @@ export async function GET() {
 
   const [{ data: targets }, { data: entries }] = await Promise.all([
     supabase.from('finance_targets').select('*').eq('user_id', user.id).eq('status', 'active'),
-    supabase.from('money_entries').select('*').eq('user_id', user.id).order('date', { ascending: false }).limit(20),
+    supabase.from('money_entries').select('*').is('deleted_at', null).eq('user_id', user.id).order('date', { ascending: false }).limit(20),
   ]);
 
   return NextResponse.json({ targets: targets || [], entries: entries || [] });

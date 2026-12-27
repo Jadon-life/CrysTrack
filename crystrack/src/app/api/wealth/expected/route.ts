@@ -1,3 +1,4 @@
+import { submitCommitment } from '@/lib/wealth-commitment-server';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 
@@ -9,7 +10,8 @@ export async function POST(request: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const body = await request.json();
+  const body = await request.json().catch(() => null);
+  if (!body) return NextResponse.json({error:'Invalid request.'},{status:400});
   const title = String(body.title || '').trim();
   const direction = String(body.direction || '');
   const frequency = String(body.frequency || 'monthly');
@@ -24,25 +26,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Maximum amount must be at least the minimum amount' }, { status: 400 });
   }
 
-  const { data, error } = await supabase
-    .from('wealth_expected_flows')
-    .insert({
-      user_id: user.id,
-      direction,
-      title,
-      category: body.category || null,
-      amount_min: amountMin,
-      amount_max: amountMax,
-      frequency,
-      expected_on: body.expectedOn || null,
-      timing_hint: body.timingHint || null,
-      note: body.note || null,
-    })
-    .select()
-    .single();
-
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json(data, { status: 201 });
+  return submitCommitment(supabase, body.requestId, 'plan', {
+    direction, title, category: body.category || null, amount: amountMin, maximum: amountMax,
+    frequency, due: body.expectedOn || null, timing: body.timingHint || null, note: body.note || null,
+  });
 }
 
 export async function PATCH(request: Request) {
@@ -50,7 +37,8 @@ export async function PATCH(request: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const body = await request.json();
+  const body = await request.json().catch(() => null);
+  if (!body) return NextResponse.json({error:'Invalid request.'},{status:400});
   const flowId = String(body.flowId || '');
   const action = String(body.action || 'confirm');
 
@@ -62,12 +50,7 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: 'Actual amount must be greater than zero' }, { status: 400 });
     }
 
-    const { data, error } = await supabase.rpc('confirm_expected_flow', {
-      p_flow_id: flowId,
-      p_actual_amount: actualAmount,
-    });
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-    return NextResponse.json(data);
+    return submitCommitment(supabase, body.requestId, 'confirm', {id: flowId, amount: actualAmount});
   }
 
   if (action === 'pause' || action === 'resume') {
@@ -76,10 +59,12 @@ export async function PATCH(request: Request) {
       .update({ status: action === 'pause' ? 'paused' : 'active' })
       .eq('id', flowId)
       .eq('user_id', user.id)
+      .neq('status','completed')
       .select()
-      .single();
+      .maybeSingle();
 
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (!data) return NextResponse.json({error:'This forecast is no longer active.'},{status:409});
     return NextResponse.json(data);
   }
 
