@@ -28,13 +28,7 @@ export async function POST(request: Request) {
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  // Update target if applicable
-  if (body.target_id && body.type === 'saving') {
-    await supabase.rpc('increment_target', {
-      target_uuid: body.target_id,
-      amount_num: body.amount,
-    });
-  }
-
+  // The money_entries database trigger already applies the target delta.
+  // Do not increment the same goal again in this compatibility endpoint.
   return NextResponse.json(entry);
 }

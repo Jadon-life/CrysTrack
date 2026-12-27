@@ -33,7 +33,7 @@ function applyLocalMigration(path) {
   localSql('SET search_path=public,extensions;\n' + sql);
 }
 
-test('signed-in browser confirms a timed Dump task through the real API and PostgreSQL 17', { timeout: 120000 }, async () => {
+test('signed-in browser verifies timed Dump filing and single-count savings through PostgreSQL 17', { timeout: 120000 }, async () => {
   assertTarget();
 
   // The preceding owner-lock rehearsal installs this historical Wealth fixture
@@ -175,6 +175,104 @@ test('signed-in browser confirms a timed Dump task through the real API and Post
       utc_time: '2026-12-27 22:00:00',
       preferred_time: null,
     });
+
+    // A savings contribution is recorded once in the ledger. The database
+    // trigger is the sole owner of finance_targets.current_amount and the
+    // finance activity event; the HTTP route must not repeat either write.
+    const goal = await page.evaluate(async (payload) => {
+      const response = await fetch('/api/finance/targets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      return { status: response.status, body: await response.json() };
+    }, { title: 'Synthetic single-count goal', targetAmount: 10000 });
+    assert.equal(goal.status, 201, JSON.stringify(goal.body));
+    assert.ok(goal.body.id);
+
+    const contributionPayload = {
+      flowKind: 'saving',
+      amount: 500,
+      targetId: goal.body.id,
+      source: 'Synthetic goal contribution',
+      category: 'Savings',
+      date: '2026-12-27T08:00:00.000Z',
+      requestId: randomUUID(),
+    };
+    const contribution = await page.evaluate(async (payload) => {
+      const response = await fetch('/api/finance/entries', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      return { status: response.status, body: await response.json() };
+    }, contributionPayload);
+    assert.equal(contribution.status, 201, JSON.stringify(contribution.body));
+    assert.equal(contribution.body.target_id, goal.body.id);
+    assert.equal(Number(contribution.body.amount), 500);
+
+    const savingsSnapshot = () => JSON.parse(localSql(
+      "SELECT json_build_object(" +
+      "'currentAmount',t.current_amount," +
+      "'entryCount',(SELECT count(*)::int FROM public.money_entries m WHERE m.user_id=t.user_id AND m.target_id=t.id AND m.flow_kind='saving')," +
+      "'entryTotal',(SELECT coalesce(sum(m.amount),0) FROM public.money_entries m WHERE m.user_id=t.user_id AND m.target_id=t.id AND m.flow_kind='saving')," +
+      "'activityCount',(SELECT count(*)::int FROM public.activity_events a WHERE a.user_id=t.user_id AND a.entity_id='" + contribution.body.id + "' AND a.type='finance_entry')" +
+      ")::text FROM public.finance_targets t WHERE t.id='" + goal.body.id + "' AND t.user_id='" + userId + "'"
+    ));
+    const expectedSavings = { currentAmount: 500, entryCount: 1, entryTotal: 500, activityCount: 1 };
+    assert.deepEqual(savingsSnapshot(), expectedSavings,
+      'A ₦500 contribution must create one ₦500 ledger entry and increase its goal by exactly ₦500');
+
+    // Replaying the same receipt is a read of the original entry, not another
+    // deposit or target adjustment.
+    const replay = await page.evaluate(async (payload) => {
+      const response = await fetch('/api/finance/entries', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      return { status: response.status, body: await response.json() };
+    }, contributionPayload);
+    assert.equal(replay.status, 200, JSON.stringify(replay.body));
+    assert.equal(replay.body.id, contribution.body.id);
+    assert.deepEqual(savingsSnapshot(), expectedSavings);
+
+    // Keep the older compatibility endpoint safe as well: its insert trigger
+    // owns the same target update, so the handler must not add a second one.
+    const legacyGoal = await page.evaluate(async (payload) => {
+      const response = await fetch('/api/finance/targets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      return { status: response.status, body: await response.json() };
+    }, { title: 'Synthetic legacy goal', targetAmount: 5000 });
+    assert.equal(legacyGoal.status, 201, JSON.stringify(legacyGoal.body));
+    const legacyContribution = await page.evaluate(async (payload) => {
+      const response = await fetch('/api/finance', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      return { status: response.status, body: await response.json() };
+    }, {
+      type: 'saving',
+      flow_kind: 'saving',
+      amount: 250,
+      date: '2026-12-27T08:30:00.000Z',
+      source: 'Synthetic legacy contribution',
+      category: 'Savings',
+      target_id: legacyGoal.body.id,
+    });
+    assert.equal(legacyContribution.status, 200, JSON.stringify(legacyContribution.body));
+    const legacySnapshot = JSON.parse(localSql(
+      "SELECT json_build_object(" +
+      "'currentAmount',t.current_amount," +
+      "'entryCount',(SELECT count(*)::int FROM public.money_entries m WHERE m.user_id=t.user_id AND m.target_id=t.id AND m.flow_kind='saving')," +
+      "'entryTotal',(SELECT coalesce(sum(m.amount),0) FROM public.money_entries m WHERE m.user_id=t.user_id AND m.target_id=t.id AND m.flow_kind='saving')" +
+      ")::text FROM public.finance_targets t WHERE t.id='" + legacyGoal.body.id + "' AND t.user_id='" + userId + "'"
+    ));
+    assert.deepEqual(legacySnapshot, { currentAmount: 250, entryCount: 1, entryTotal: 250 });
   } finally {
     if (browser) await browser.close();
     if (server && server.exitCode === null) {
