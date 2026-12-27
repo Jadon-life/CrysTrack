@@ -672,7 +672,6 @@ export default function WealthPage() {
               type="number"
               min="0.01"
               step="0.01"
-              max={availableGeneralSavings}
               inputMode="decimal"
               value={allocationAmount}
               onChange={(event) => setAllocationAmount(event.target.value)}

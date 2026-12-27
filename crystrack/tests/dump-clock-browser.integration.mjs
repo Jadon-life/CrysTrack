@@ -328,14 +328,14 @@ test('signed-in browser verifies timed Dump filing and single-count savings thro
 
     const allocationSnapshot = (targetId) => JSON.parse(localSql(
       "SELECT json_build_object(" +
-      "'targetAmount',t.target_amount::text," +
-      "'currentAmount',t.current_amount::text," +
+      "'targetAmount',round(t.target_amount,2)::text," +
+      "'currentAmount',round(t.current_amount,2)::text," +
       "'ledgerCount',(SELECT count(*)::int FROM public.money_entries m WHERE m.user_id=t.user_id)," +
-      "'ledgerTotal',(SELECT coalesce(sum(m.amount),0)::text FROM public.money_entries m WHERE m.user_id=t.user_id AND coalesce(m.flow_kind,m.type::text)='saving')," +
-      "'allocationTotal',(SELECT coalesce(sum(a.amount),0)::text FROM public.savings_goal_allocations a JOIN public.savings_goal_allocation_requests r ON r.id=a.request_id WHERE r.target_id=t.id)," +
+      "'ledgerTotal',(SELECT round(coalesce(sum(m.amount),0),2)::text FROM public.money_entries m WHERE m.user_id=t.user_id AND coalesce(m.flow_kind,m.type::text)='saving')," +
+      "'allocationTotal',(SELECT round(coalesce(sum(a.amount),0),2)::text FROM public.savings_goal_allocations a JOIN public.savings_goal_allocation_requests r ON r.id=a.request_id WHERE r.target_id=t.id)," +
       "'allocationRows',(SELECT count(*)::int FROM public.savings_goal_allocations a JOIN public.savings_goal_allocation_requests r ON r.id=a.request_id WHERE r.target_id=t.id)," +
-      "'general',(SELECT (coalesce(sum(CASE coalesce(m.flow_kind,m.type::text) WHEN 'saving' THEN m.amount WHEN 'savings_release' THEN -m.amount ELSE 0 END),0) - " +
-      "(SELECT coalesce(sum(x.current_amount),0) FROM public.finance_targets x WHERE x.user_id=t.user_id AND x.status='active'))::text FROM public.money_entries m WHERE m.user_id=t.user_id)" +
+      "'general',(SELECT round((coalesce(sum(CASE coalesce(m.flow_kind,m.type::text) WHEN 'saving' THEN m.amount WHEN 'savings_release' THEN -m.amount ELSE 0 END),0) - " +
+      "(SELECT coalesce(sum(x.current_amount),0) FROM public.finance_targets x WHERE x.user_id=t.user_id AND x.status='active')),2)::text FROM public.money_entries m WHERE m.user_id=t.user_id)" +
       ")::text FROM public.finance_targets t WHERE t.id='" + targetId + "' AND t.user_id='" + userId + "'"
     ));
     const afterFirstAllocation = allocationSnapshot(goal.body.id);
@@ -421,7 +421,7 @@ test('signed-in browser verifies timed Dump filing and single-count savings thro
       "SELECT count(*) FROM public.savings_goal_allocations a JOIN public.savings_goal_allocation_requests r ON r.id=a.request_id WHERE r.target_id='" + goal.body.id + "'"
     ), '0');
     assert.equal(localSql(
-      "SELECT amount::text || '|' || target_id::text FROM public.money_entries WHERE id='" + generalContribution.body.id + "' AND user_id='" + userId + "'"
+      "SELECT round(amount,2)::text || '|' || target_id::text FROM public.money_entries WHERE id='" + generalContribution.body.id + "' AND user_id='" + userId + "'"
     ), '2000.00|');
 
     // Recreate the goal and reassign part of the same existing money. No new

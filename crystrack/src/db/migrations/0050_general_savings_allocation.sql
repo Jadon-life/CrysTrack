@@ -67,14 +67,16 @@ BEGIN
     FROM public.savings_goal_allocations a
     WHERE a.source_entry_id = entry_id
   ) THEN
-    IF TG_OP = 'DELETE' OR
-       NEW.user_id IS DISTINCT FROM OLD.user_id OR
-       NEW.amount IS DISTINCT FROM OLD.amount OR
-       NEW.type IS DISTINCT FROM OLD.type OR
-       NEW.flow_kind IS DISTINCT FROM OLD.flow_kind OR
-       NEW.target_id IS DISTINCT FROM OLD.target_id OR
-       NEW.deleted_at IS DISTINCT FROM OLD.deleted_at OR
-       NEW.date IS DISTINCT FROM OLD.date THEN
+    IF TG_OP = 'DELETE' THEN
+      RAISE EXCEPTION 'This saving is allocated to a goal. Reassign it before editing or deleting the original contribution.'
+        USING ERRCODE = '23514';
+    ELSIF NEW.user_id IS DISTINCT FROM OLD.user_id
+       OR NEW.amount IS DISTINCT FROM OLD.amount
+       OR NEW.type IS DISTINCT FROM OLD.type
+       OR NEW.flow_kind IS DISTINCT FROM OLD.flow_kind
+       OR NEW.target_id IS DISTINCT FROM OLD.target_id
+       OR NEW.deleted_at IS DISTINCT FROM OLD.deleted_at
+       OR NEW.date IS DISTINCT FROM OLD.date THEN
       RAISE EXCEPTION 'This saving is allocated to a goal. Reassign it before editing or deleting the original contribution.'
         USING ERRCODE = '23514';
     END IF;
