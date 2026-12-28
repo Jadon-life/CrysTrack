@@ -47,6 +47,7 @@ export interface OutboxEntry {
   /** True once a send may have reached the server. Immutable after this. */
   attempted: boolean;
   nextAttemptAt: number;
+  failure?: 'rejected' | 'conflict';
 }
 
 export interface ReadCacheRecord {
@@ -63,6 +64,7 @@ export const READ_CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const DB_NAME = 'crystrack-offline-first-v1';
 const SYNC_LOCK = 'crystrack-offline-first-sync';
 const LAST_SYNC_KEY = 'crystrack-offline-last-sync';
+export const OUTBOX_SIGNAL_KEY = 'crystrack-outbox-change';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const OUTCOME_RE = /^\/api\/tasks\/([0-9a-f-]{36})\/occurrences\/(\d{4}-\d{2}-\d{2})\/(toggle|skip)$/i;
@@ -282,16 +284,69 @@ export async function pendingClassAttendance(day: string) {
 }
 
 export async function pendingCount(): Promise<number> {
-  if (!storageAvailable() || !currentOwner) return 0;
+  const { pending, failed } = await outboxStatus();
+  return pending + failed;
+}
+
+export async function outboxStatus() {
+  const owner = currentOwner;
+  if (!storageAvailable() || !owner) return { pending: 0, failed: 0 };
   try {
-    return (await pendingEntries(currentOwner)).length;
+    const entries = await pendingEntries(owner);
+    if (currentOwner !== owner) return { pending: 0, failed: 0 };
+    const failed = entries.filter(isFailedCapture).length;
+    return { pending: entries.length - failed, failed };
   } catch {
-    return 0;
+    return { pending: 0, failed: 0 };
+  }
+}
+
+export async function failedCaptures() {
+  const owner = currentOwner;
+  if (!owner || !storageAvailable()) return [];
+  const entries = await pendingEntries(owner);
+  return currentOwner === owner ? entries.filter(isFailedCapture) : [];
+}
+
+function isFailedCapture(entry: OutboxEntry) {
+  return Boolean(entry.failure) && (entry.kind === 'finance-entry' || entry.kind === 'dump');
+}
+
+/** Compare the displayed version and update it in one IndexedDB transaction. */
+export async function resolveFailedCapture(displayed: OutboxEntry, action: 'retry' | 'dismiss') {
+  const owner = currentOwner;
+  if (!owner || !storageAvailable() || owner !== displayed.owner) throw new Error('Your offline workspace changed.');
+  const database = await db();
+  await new Promise<void>((resolve, reject) => {
+    const transaction = database.transaction('outbox', 'readwrite');
+    const store = transaction.objectStore('outbox');
+    const read = store.get(displayed.id);
+    let changed = false;
+    transaction.oncomplete = () => changed ? resolve() : reject(new Error('This capture changed. Refresh the review and try again.'));
+    transaction.onabort = transaction.onerror = () => reject(new Error('Could not update this device’s offline storage.'));
+    read.onsuccess = () => {
+      const entry = read.result;
+      if (currentOwner !== owner || !validEntry(entry, owner) || !isFailedCapture(entry) ||
+          entry.attempts !== displayed.attempts || entry.failure !== displayed.failure ||
+          JSON.stringify(entry.body) !== JSON.stringify(displayed.body)) return;
+      if (action === 'dismiss') store.delete(entry.id);
+      else {
+        // A write may have landed. Only retry an identical request.
+        store.put({ ...entry, nextAttemptAt: 0, failure: undefined });
+      }
+      changed = true;
+    };
+  });
+  await publishPending();
+  if (action === 'retry') {
+    scheduleRetry(3_000);
+    void syncOutbox();
   }
 }
 
 async function publishPending() {
-  emit('crystrack-outbox-changed', { pending: await pendingCount() });
+  emit('crystrack-outbox-changed', await outboxStatus());
+  try { localStorage.setItem(OUTBOX_SIGNAL_KEY, crypto.randomUUID()); } catch { /* storage events are optional */ }
 }
 
 /** Delete every device record that does not belong to `owner`. */
@@ -411,8 +466,11 @@ async function migrateLegacyQueue(owner: string) {
 export function setOfflineOwner(owner: string | null) {
   if (!storageAvailable()) return;
   const previous = currentOwner;
+  // At cold start a null owner may mean the session is still resolving.
+  // Only a transition away from an initialized owner can clear its data.
+  if (previous === owner && (owner === null || started)) return;
   currentOwner = owner;
-  if (previous === owner && started) return;
+  if (previous !== owner) emit('crystrack-outbox-changed', { pending: 0, failed: 0 });
   void (async () => {
     if (!owner) {
       await purgeOtherOwners(null);
@@ -621,17 +679,24 @@ type SendResult =
   | { outcome: 'paused' };
 
 async function sendEntry(entry: OutboxEntry): Promise<SendResult> {
+  if (currentOwner !== entry.owner) return { outcome: 'paused' };
   let response: Response;
   try {
+    const body = { ...entry.body };
+    if (entry.kind === 'dump' && !body.capturedAt) body.capturedAt = new Date(entry.createdAt).toISOString();
+    if (entry.kind === 'finance-entry' && !body.date) body.date = new Date(entry.createdAt).toISOString();
     response = await fetch(entry.url, {
       method: entry.method,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(entry.body),
+      headers: { 'Content-Type': 'application/json', 'X-CrysTrack-Offline-Owner': entry.owner },
+      body: JSON.stringify(body),
       cache: 'no-store',
       signal: AbortSignal.timeout(15_000),
     });
   } catch {
     return { outcome: 'retry', status: null };
+  }
+  if (response.redirected || (response.ok && !response.headers.get('content-type')?.includes('application/json'))) {
+    return { outcome: 'retry', status: response.status };
   }
   if (response.ok) return { outcome: 'confirmed' };
   if (response.status === 401 || response.status === 403) return { outcome: 'paused' };
@@ -666,10 +731,11 @@ async function reconcileOutcome(entry: OutboxEntry): Promise<boolean> {
     if (task.today_status === entry.body.desiredStatus) return true;
     const revision = task.daily_revision;
     if (typeof revision !== 'number' || revision <= 0) return false;
+    if (currentOwner !== entry.owner) return false;
     const action = entry.body.desiredStatus === 'skipped' ? 'skip' : 'toggle';
     const retry = await fetch(`/api/tasks/${routineId}/occurrences/${day}/${action}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-CrysTrack-Offline-Owner': entry.owner },
       body: JSON.stringify({
         desiredStatus: entry.body.desiredStatus,
         expectedRevision: revision,
@@ -689,6 +755,7 @@ async function syncPass(owner: string): Promise<void> {
   let confirmedAny = false;
   for (const entry of entries) {
     if (currentOwner !== owner) return; // account changed mid-sync
+    if (isFailedCapture(entry)) continue;
     if (entry.nextAttemptAt > Date.now()) break; // strict FIFO ordering
     // Persist "attempted" BEFORE sending: if the app dies mid-request the
     // retry is byte-identical under the same idempotency key.
@@ -707,15 +774,19 @@ async function syncPass(owner: string): Promise<void> {
       await saveEntry({ ...attempted, nextAttemptAt: Date.now() + 60_000 });
       break;
     }
+    if ((entry.kind === 'finance-entry' || entry.kind === 'dump') &&
+        (result.outcome === 'conflict' || result.outcome === 'drop')) {
+      // Neither a rejection nor a conflict proves that the intended record exists.
+      await saveEntry({ ...attempted, failure: result.outcome === 'conflict' ? 'conflict' : 'rejected' });
+      continue;
+    }
     if (result.outcome === 'conflict') {
       if (entry.kind === 'class-attendance') {
         await removeEntry(entry.id);
         emit('crystrack-outbox-dropped', { kind: entry.kind });
         continue;
       }
-      const resolved = entry.kind === 'routine-outcome'
-        ? await reconcileOutcome(attempted)
-        : true; // idempotency-key conflict = already recorded server-side
+      const resolved = await reconcileOutcome(attempted);
       if (resolved) {
         await removeEntry(entry.id);
         confirmedAny = true;
@@ -740,7 +811,7 @@ async function syncPass(owner: string): Promise<void> {
     emit('crystrack-crystal-updated');
   }
   await publishPending();
-  const remaining = await pendingEntries(owner).catch(() => []);
+  const remaining = (await pendingEntries(owner).catch(() => [])).filter(entry => !isFailedCapture(entry));
   if (remaining.length) {
     const nextAt = Math.min(...remaining.map((e) => e.nextAttemptAt));
     scheduleRetry(Math.min(5 * 60_000, Math.max(5_000, nextAt - Date.now())));

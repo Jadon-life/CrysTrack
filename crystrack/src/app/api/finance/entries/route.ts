@@ -19,6 +19,10 @@ export async function POST(request: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const replayOwner = request.headers.get('X-CrysTrack-Offline-Owner');
+  if (replayOwner !== null && replayOwner !== user.id) {
+    return NextResponse.json({error:'Offline account changed.'},{status:403});
+  }
 
   const body = await request.json().catch(() => null);
   if (!body || !['number','string'].includes(typeof body.amount) ||

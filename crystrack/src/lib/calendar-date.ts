@@ -21,3 +21,15 @@ export function calendarDeadlineDay(value: unknown, timezone: string): string | 
   if (Number.isNaN(instant.getTime())) return null;
   return dayInTimezone(timezone, instant).dateKey;
 }
+
+/** Project a routine using the same saved-zone [start, end) days as 0013/0017. */
+export function routineOnDay(
+  schedule: {weekday:number; start_date?: string | null; end_date?: string | null},
+  key: string, weekday: number, timezone: string,
+) {
+  if (schedule.weekday !== weekday) return false;
+  const start = schedule.start_date == null ? undefined : calendarDeadlineDay(schedule.start_date, timezone);
+  const end = schedule.end_date == null ? undefined : calendarDeadlineDay(schedule.end_date, timezone);
+  return (start === undefined || (start !== null && start <= key)) &&
+    (end === undefined || (end !== null && key < end));
+}

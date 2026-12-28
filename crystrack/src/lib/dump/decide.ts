@@ -1,5 +1,5 @@
 import { clauses } from './clauses';
-import { frame } from './frames';
+import { frame, mentions } from './frames';
 import { resolve, moneyTypes } from './resolve';
 import { dumpCalendarAnchor, resolveDumpTimezone, type DumpCorrection, type SortDumpOptions } from '../dump-sorter';
 
@@ -45,6 +45,17 @@ export function interpret(text:string, now:Date | null, corrections:DumpCorrecti
       f.start=prev.f.start;
       f.raw=text.slice(prev.f.start,f.end);
       events.pop();
+    }
+    // A bare amount can inherit a completed payment only across the
+    // immediately adjacent conjunction. Never infer NGN after foreign money.
+    if (prev && prev.f.id+1===f.id && f.link==='continuation' &&
+        prev.p.type==='expense' && prev.p.currency==='NGN' && prev.p.amount &&
+        !prev.block && !prev.ask && prev.f.actor==='owner' && !prev.f.attributed &&
+        prev.f.modality==='actual' && !prev.f.negative && !f.negative && !f.attributed &&
+        /^(?:paid|spent|pay)$/.test(prev.f.predicate ?? '') &&
+        /^\s+(and|plus)\s+$/i.test(text.slice(prev.f.end,f.start)) &&
+        /^\d[\d,.]*\s+for\s+[a-z]/i.test(f.raw)) {
+      f.money=mentions(f,true);
     }
     const elliptical=!!prev && prev.p.type==='expense' && !!f.money.length &&
       /^(?:NGN\s*|[₦$£€])?\d[\d,.]*k?\s+(?:for|on)\b/i.test(f.raw);

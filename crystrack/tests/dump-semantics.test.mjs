@@ -84,6 +84,26 @@ for(const weights of ['dump-model-live','dump-model']){
   });
   assert.deepEqual(errors,[]);
  });
+ test(weights+' attaches a bare second price only to an adjacent completed NGN payment',()=>{
+  const {cards}=parse('I paid 2k for data and 850 for a cab');
+  assert.deepEqual(cards.map(c=>[c.type,c.amount,c.currency,c.title,c.semantic.disposition]),[
+   ['expense',2000,'NGN','Data','confirm'],['expense',850,'NGN','Cab','confirm']]);
+  assert.equal(cards[1].semantic.frame.money[0].start,23);
+  for(const text of ['I paid $5 for data and 850 for a cab','I did not pay 2k for data and 850 for a cab',
+    'If I paid 2k for data and 850 for a cab','Tola said I paid 2k for data and 850 for a cab']) {
+   assert.ok(!parse(text).cards.some(c=>c.amount===850 && c.semantic.disposition==='confirm'),text);
+  }
+ });
+ test(weights+' separates tentative course tests from people and keeps unsupported repeat days for review',()=>{
+  const [exam]=parse('CHE102 test might be next Tuesday').cards;
+  assert.deepEqual([exam.type,exam.courseCode,exam.dateCertainty,exam.semantic.disposition],
+    ['assignment','CHE 102','tentative','clarify']);
+  assert.equal(parse('Ada will submit CHE102 assignment Friday').cards[0].type,'note');
+  const [routine]=parse('Read for 30 minutes every weekday').cards;
+  assert.equal(routine.semantic.disposition,'blocked');
+  assert.ok(filingError(routine,{}));
+  assert.equal(parse('Read MTH 101 every Monday').cards[0].weekday,1);
+ });
  test(weights+' savings intentions, actual contributions and ownership',()=>{
   const first=text=>parse(text).cards[0];
   const ask=first('I want to save for an earpiece');

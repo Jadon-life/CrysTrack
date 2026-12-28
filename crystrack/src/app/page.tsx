@@ -1,4 +1,5 @@
 'use client';
+import { routineOnDay } from '@/lib/calendar-date';
 import { formatDate } from '@/lib/utils';
 
 import React, { useEffect, useMemo, useState, useRef } from 'react';
@@ -317,7 +318,7 @@ export default function DashboardPage() {
     const weekday = (i + 1) % 7;
     const count = (weekClasses[weekday] || 0)
       + tasks.filter((t: any) => t.task_date ? t.task_date === key && !t.task_tentative
-        : (t.task_schedules || []).some((sc: any) => sc.weekday === weekday && (!sc.start_date || sc.start_date <= key) && (!sc.end_date || sc.end_date >= key))).length
+        : (t.task_schedules || []).some((sc: any) => routineOnDay(sc, key, weekday, dayContext?.timezone || 'UTC'))).length
       + assignments.filter((item) => item.deadline && dayInTimezone(dayContext?.timezone || 'UTC', new Date(item.deadline)).dateKey === key).length;
     return { key, label: ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][i], count, today: dayContext?.dateKey === key };
   });
