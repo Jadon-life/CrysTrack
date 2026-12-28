@@ -33,6 +33,16 @@ const now=new Date('2026-12-21T08:00Z');
 for(const weights of ['dump-model-live','dump-model']){
  const opts={model:load('src/lib/'+weights+'.ts').default,timezone:'Africa/Lagos'};
  const parse=(text,at=now,mem=[])=>interpret(text,at,mem,opts);
+ test(weights+' keeps uncertainty and duration while cleaning review labels',()=>{
+  const first=text=>parse(text).cards[0];
+  const exam=first('CHE102 test might be next Tuesday');
+  assert.deepEqual([exam.title,exam.dateCertainty,exam.type],['CHE 102 Test','tentative','assignment']);
+  const expense=first('I spnt 1.5k on transport');
+  assert.deepEqual([expense.title,expense.amount,expense.currency],['Transport',1500,'NGN']);
+  const task=first('Study for my GST exam for 45 minutes tonight');
+  assert.deepEqual([task.type,task.durationHours],['task',0.75]);
+  assert.equal(first('Read chapter 45 tonight').durationHours,null);
+ });
  test(weights+' development comparison',()=>{
   const inputs=[...pilot,...history].map(r=>[r.input??r.canonicalInput,new Date(r.captureAt??r.semantic.temporalAnchor.captureTimestamp??'2026-12-16T23:30Z')]);
   const baseline=inputs.map(([t,d])=>sortDump(t,d,[],opts));

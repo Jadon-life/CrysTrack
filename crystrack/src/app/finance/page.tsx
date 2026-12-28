@@ -153,7 +153,7 @@ export default function WealthPage() {
     if (!normalized) throw new Error('Use a positive exact amount, or refresh the USD quote before saving.');
     const amount = Number(normalized.ngn);
 
-    const key = JSON.stringify(entry);
+    const key = JSON.stringify({entry,entryCurrency});
     if (!expenseIntent.current || expenseIntent.current.key !== key) expenseIntent.current = {key,id:crypto.randomUUID(),date:entry.date || new Date().toISOString()};
     // Every money entry carries a stable receipt ID + fixed date, so an
     // offline replay is the same entry, never a second one (no double
@@ -161,6 +161,7 @@ export default function WealthPage() {
     const saved = await post('/api/finance/entries', {
       ...entry,
       amount,
+      origin:entryCurrency==='USD' ? {currency:'USD',amount:entry.amount,rate:normalized.quote} : null,
       note: entryCurrency === 'USD' ? [entry.note, `Source ${normalized.origin}, at $1 = ₦${normalized.quote} (reference quote at entry time)`].filter(Boolean).join(' · ') : entry.note,
       targetId: entry.targetId || null,
       date: expenseIntent.current.date,
@@ -240,6 +241,7 @@ export default function WealthPage() {
       targetId: allocationTargetId,
       amount: normalized.ngn,
       requestId: allocationIntent.current.id,
+      origin:currency==='USD' ? {currency:'USD',amount:allocationAmount,rate:normalized.quote} : null,
     });
     if (isQueued(result)) {
       throw new Error('Connect to the internet to complete this allocation. No money has been moved yet.');
@@ -730,7 +732,7 @@ export default function WealthPage() {
       <CreateModal isOpen={Boolean(repayingDebt)} onClose={() => setRepayingDebt(null)} title={repayingDebt?.kind === 'receivable' ? 'Record repayment received' : 'Record debt repayment'} onSubmit={repayDebt}>
         <div className="space-y-3">
           <p className="text-xs text-[var(--theme-text-muted)]">Outstanding: {repayingDebt ? money(repayingDebt.outstanding_amount) : '—'}</p>
-          <input type="number" step="0.01" inputMode="decimal" value={repaymentAmount} onChange={(event) => setRepaymentAmount(event.target.value)} placeholder="Actual repayment amount" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
+          <input type="number" step="0.01" inputMode="decimal" value={repaymentAmount} onChange={(event) => setRepaymentAmount(event.target.value)} placeholder="Actual repayment amount in NGN" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
         </div>
       </CreateModal>
 
@@ -770,7 +772,7 @@ export default function WealthPage() {
             {confirmingFlow?.amount_max && Number(confirmingFlow.amount_max) !== Number(confirmingFlow.amount_min) ? ` – ${money(confirmingFlow.amount_max)}` : ''}
           </p>
           <p className="text-xs text-white/70">The actual amount can be below or above the forecast range. CrysTrack records what really happened.</p>
-          <input type="number" step="0.01" inputMode="decimal" value={actualAmount} onChange={(event) => setActualAmount(event.target.value)} placeholder="Actual amount received / paid" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
+          <input type="number" step="0.01" inputMode="decimal" value={actualAmount} onChange={(event) => setActualAmount(event.target.value)} placeholder="Actual amount received / paid in NGN" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
         </div>
       </CreateModal>
         {selectedTarget && (() => {

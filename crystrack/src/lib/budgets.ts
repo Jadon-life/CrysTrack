@@ -1,3 +1,4 @@
+import { entryOrigin } from './entry-origin';
 import { z } from 'zod';
 import { EXPERIENCE_CONFIG } from '../config/experience';
 import { dayKeySchema } from './daily-records';
@@ -35,7 +36,7 @@ const base = {
   requestId: z.string().uuid(),
   timezone: z.string().min(1).max(100),
 };
-export const budgetSetSchema = z.object({ ...base, limit: limitSchema }).strict();
+export const budgetSetSchema = z.object({ ...base, origin: entryOrigin.optional(), limit: limitSchema }).strict();
 export const budgetRemoveSchema = z
   .object(base)
   .strict()

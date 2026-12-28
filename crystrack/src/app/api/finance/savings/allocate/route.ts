@@ -1,3 +1,4 @@
+import { entryOrigin, matchesOrigin } from '@/lib/entry-origin';
 import { createClient } from '@/lib/supabase/server';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -12,6 +13,7 @@ const requestSchema = z.object({
   targetId: z.string().uuid(),
   amount,
   requestId: z.string().uuid(),
+  origin: entryOrigin.nullish(),
 }).strict();
 
 export async function POST(request: Request) {
@@ -21,13 +23,16 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
+  const replayOwner = request.headers.get('X-CrysTrack-Offline-Owner');
+  if (replayOwner!==null && replayOwner!==user.id) return NextResponse.json({error:'Account changed.'},{status:403});
   const body = await request.json().catch(() => null);
   const parsed = requestSchema.safeParse(body);
-  if (!parsed.success) {
+  if (!parsed.success || !matchesOrigin(parsed.data.origin,parsed.data.amount)) {
     return NextResponse.json({ error: 'Choose a goal and enter a valid allocation amount.' }, { status: 400 });
   }
 
-  const { data, error } = await supabase.rpc('allocate_general_savings', {
+  const { data, error } = await supabase.rpc('submit_savings_allocation', {
+    p_origin:parsed.data.origin ?? null,
     p_target_id: parsed.data.targetId,
     p_amount: parsed.data.amount,
     p_request_id: parsed.data.requestId,

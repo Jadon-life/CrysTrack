@@ -18,7 +18,9 @@ test('offline workspace JS is valid and no private responses enter the service-w
   assert.match(sw,/addEventListener\('push'/);
   assert.match(sw,/pushDisplayAllowed/);
   assert.match(sw,/renotify: false/);
-  assert.match(settings,/works offline automatically/);
+  assert.match(settings,/Connect after reopening to unlock/);
+  assert.match(settings,/Signing out locks pending changes/);
+  assert.match(settings,/permanently removes any unsynced changes/);
   assert.doesNotMatch(settings,/registerCrysTrackServiceWorker/);
 });
 
@@ -112,7 +114,8 @@ test('safe workspace never locks out online access when no or invalid vault exis
   assert.match(html,/Try again/);
   assert.match(html,/will sync automatically/);
   assert.doesNotMatch(html,/unlock-form|type="password"|Your progress doesn't stop offline/i);
-  assert.match(settings,/removeLocalWorkspace\(\)/);
+  assert.doesNotMatch(settings,/removeLocalWorkspace\(\)/);
+  assert.match(settings,/deleteVault\(pass,userId\)/);
   assert.match(settings,/Clear device copy/);
 
   const idb=mockIndexedDB();

@@ -18,7 +18,8 @@ export default function TasksPage() {
   const [tasks, setTasks] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [listFilter, setListFilter] = useState<'all'|'open'|'watchlist'|'done'>('all');
+  const [listFilter, setListFilter] = useState<'all'|'open'|'watchlist'|'done'>(searchParams.get('view')==='watchlist'?'watchlist':'all');
+  const [editing,setEditing]=useState<any>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [archiveTarget, setArchiveTarget] = useState<any>(null);
@@ -196,6 +197,7 @@ export default function TasksPage() {
           <div className="focus-header"><p className="sub">One thing now</p><p className="sub">{focusTask?.today_status==='completed' ? 'Complete' : focusTask?.today_status==='skipped'?'Skipped today':'In focus'}</p></div>
           {focusTask ? <>
             <h2 className="focus-title">{focusTask.title}</h2>
+            {focusTask.task_revision!=null && !focusTask.task_completed_at && <button type="button" className="arctic-quiet-button" onClick={()=>setEditing({...focusTask,title:focusTask.definition_title??focusTask.title})}>Edit task</button>}
             <p className="focus-date sub"><Calendar className="inline h-4 w-4 mr-1" />{taskLabel(focusTask)}</p>
             <button type="button" disabled={(!focusTask.can_complete_dated && !focusTask.scheduled_today) || focusTask.today_status==='skipped'}
               onClick={() => void toggleTaskCompletion(focusTask.id)}
@@ -266,6 +268,18 @@ export default function TasksPage() {
         </ArcticDialog>
       )}
 
+      <CreateModal isOpen={!!editing} title="Edit task" onClose={()=>setEditing(null)} onSubmit={async()=>{
+        await patch('/api/tasks/'+editing.id,{title:editing.title,revision:editing.task_revision,
+          date:editing.task_date||null,role:editing.task_date?editing.task_date_role||'scheduled':null});
+        await loadTasks();
+      }}>
+        {editing&&<div className="space-y-4">
+          <label>Task name<input className="w-full rounded-xl bg-white/5 p-3" maxLength={255} required value={editing.title} onChange={e=>setEditing({...editing,title:e.target.value})}/></label>
+          {editing.task_date||editing.task_undated?<><label>Date<input className="w-full rounded-xl bg-white/5 p-3" type="date" required={!!editing.task_at} value={editing.task_date||''} onChange={e=>setEditing({...editing,task_date:e.target.value})}/></label>
+          {editing.task_date&&<label>Date meaning<select value={editing.task_date_role||'scheduled'} onChange={e=>setEditing({...editing,task_date_role:e.target.value})}><option value="scheduled">Scheduled</option><option value="deadline">Deadline</option></select></label>}
+          {editing.task_at&&<p>Changing the day keeps the original time and timezone.</p>}</>:<p>Routine changes apply from tomorrow.</p>}
+        </div>}
+      </CreateModal>
       <CreateModal isOpen={showCreate} onClose={() => setShowCreate(false)} title="Create task" onSubmit={handleCreate}>
         <div className="space-y-4">
           <div><label htmlFor="tasks-create-0" className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Task name *</label><input id="tasks-create-0" value={newTask.title} onChange={(e) => setNewTask({ ...newTask, title: e.target.value })} placeholder="e.g. Collect my textbook" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white placeholder:text-[#104E6F] focus:outline-none focus:border-[#1E7EA0]/50" required /></div>

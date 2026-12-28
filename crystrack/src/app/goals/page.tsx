@@ -10,7 +10,7 @@ import { Progress } from '@/components/ui/progress';
 import { resolveLocalDeadline } from '@/lib/assignments';
 import { ConfirmRemoval } from '@/components/shared/arctic-dialog';
 import { CreateModal } from '@/components/shared/create-modal';
-import { del, fetcher, post } from '@/lib/api';
+import { del, fetcher, patch, post } from '@/lib/api';
 import { cn, getRelativeTime, formatDate } from '@/lib/utils';
 import { goalCheckinState } from '@/lib/goals/checkin-occurrence';
 import { dayInTimezone } from '@/lib/today-progress';
@@ -62,6 +62,8 @@ function SavingsPurpose(){
 }
 export default function GoalsPage() {
   const searchParams = useSearchParams();
+  const [editing,setEditing]=useState<any>(null);
+  const [finished,setFinished]=useState<any[]>([]);
   const [goals, setGoals] = useState<any[]>([]);
   const [weekContext, setWeekContext] = useState<{ day: string; timezone: string } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -76,10 +78,11 @@ export default function GoalsPage() {
     setLoading(true); setError('');
     try {
       const [rows, context] = await Promise.all([
-        fetcher('/api/goals'),
+        fetcher('/api/goals?includeCompleted=1'),
         fetcher('/api/daily-records/context').catch(() => null),
       ]);
-      setGoals(rows);
+      setGoals(rows.filter((g:any)=>g.status!=='completed'));
+      setFinished(rows.filter((g:any)=>g.status==='completed'));
       setWeekContext(context);
     }
     catch (e: any) { setError(e.message || 'Failed to load goals'); }
@@ -256,6 +259,7 @@ export default function GoalsPage() {
                 <p className="sub">{overdue?'Deadline passed':state.completed?'Checked in today':state.available?'Not checked in today':'Not scheduled today'}{percent!=null?' · '+percent+'% toward target':''}</p>
               </div><div className="arctic-habit-count"><strong>{slots?done:'—'}<span>{slots?' / '+planned:''}</span></strong><span className="sub">this week</span></div>
               <button type="button" className="arctic-btn goal-check" disabled={overdue||!state.available} onClick={()=>{setCheckInGoal(goal);setCheckIn({...emptyCheckIn,progressValue:percent!=null?String(goal.progress_value??goal.starting_value??0):''});}}>{state.completed?'Checked in':overdue?'Closed':state.available?'Check in today':'Not scheduled'}</button>
+              <button type="button" className="arctic-quiet-button" onClick={()=>setEditing({...goal,done:false})} aria-label={'Edit '+goal.title}>Edit</button>
               <button type="button" className="arctic-quiet-icon habit-delete" aria-label={'Delete '+goal.title} onClick={()=>setRemoving(goal)}>×</button>
             </article>;
           })}
@@ -266,6 +270,21 @@ export default function GoalsPage() {
       {removing && <ConfirmRemoval title={`Delete ${removing.title}?`}
         description="This permanently removes its check-ins, insights and reminders. Past activity stays in History."
         onClose={() => setRemoving(null)} onRemove={() => handleDeleteGoal(removing)} />}
+      {finished.length>0&&<section className="panel mt-4"><h2 className="proto-eyebrow">Completed goals</h2>
+        {finished.map(goal=><div key={goal.id} className="flex flex-wrap items-center gap-3 py-2">
+          <span className="flex-1 break-words">{goal.title}</span>
+          <button type="button" className="arctic-btn" onClick={()=>setEditing({...goal,done:false})}>Reopen</button>
+          <button type="button" aria-label={'Delete '+goal.title} onClick={()=>setRemoving(goal)}>Delete</button>
+        </div>)}</section>}
+      <CreateModal isOpen={!!editing} title={editing?.status==='completed'?'Reopen goal':'Edit goal'} onClose={()=>setEditing(null)} onSubmit={async()=>{
+        await patch('/api/goals/'+editing.id,{title:editing.title,revision:editing.lifecycle_revision,done:editing.done});
+        await loadGoals();
+      }}>
+        {editing&&<div className="space-y-4">
+          <label>Goal name<input className="w-full rounded-xl bg-white/5 p-3" required maxLength={255} value={editing.title} onChange={e=>setEditing({...editing,title:e.target.value})}/></label>
+          <label className="flex gap-3"><input type="checkbox" checked={editing.done} onChange={e=>setEditing({...editing,done:e.target.checked})}/> Mark as completed</label>
+        </div>}
+      </CreateModal>
       <CreateModal isOpen={showCreate} onClose={() => setShowCreate(false)} title="Create goal" onSubmit={handleCreate}>
         <div className="space-y-4">
           <div><label htmlFor="goals-create-0" className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Goal *</label><input id="goals-create-0" value={newGoal.title} onChange={(e) => setNewGoal({ ...newGoal, title: e.target.value })} placeholder="e.g. Gain 10kg by December 13" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white placeholder:text-[#1E7EA0]" /></div>

@@ -16,8 +16,7 @@
  *   Anything else fails exactly as it did before, so a replay can never
  *   double-count money, tasks, or rewards.
  * - Owner isolation: every cache/outbox record is keyed by owner id.
- *   Changing account or signing out purges the previous owner's device
- *   data; records for another owner are never read or replayed.
+ *   Sign-out locks pending data. Only explicit device clearing removes it.
  * - An entry that may already have reached the server ("attempted") is
  *   immutable: its idempotency key and body never change, so a retry is
  *   the same request, not a second one. Unsent routine changes coalesce
@@ -28,16 +27,17 @@
  *   "saved on this device" pill while something is pending.
  */
 
+import { sealOffline, unsealOffline, sameStoredOfflineValue, type OfflineEnvelope } from './offline-seal';
 import { isRestrictedPreview } from './preview/mode';
 
-export type OutboxKind = 'routine-outcome' | 'finance-entry' | 'dump' | 'class-attendance';
+export type OutboxKind = 'finance-submit' | 'routine-outcome' | 'finance-entry' | 'dump' | 'class-attendance';
 
 export interface OutboxEntry {
   /** Stable local id (also the dedupe identity for coalescing). */
   id: string;
   owner: string;
   kind: OutboxKind;
-  method: 'POST';
+  method: 'POST' | 'PATCH';
   url: string;
   body: Record<string, unknown>;
   /** Entries with the same coalesceKey merge while still unsent. */
@@ -47,7 +47,7 @@ export interface OutboxEntry {
   /** True once a send may have reached the server. Immutable after this. */
   attempted: boolean;
   nextAttemptAt: number;
-  failure?: 'rejected' | 'conflict';
+  failure?: 'uncertain' | 'rejected' | 'conflict';
 }
 
 export interface ReadCacheRecord {
@@ -79,11 +79,17 @@ export function classifyMutation(
   url: string,
   body: unknown,
 ): { kind: OutboxKind; coalesceKey: string | null } | null {
-  if (method.toUpperCase() !== 'POST') return null;
+
   if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
   const record = body as Record<string, unknown>;
   const path = url.split('?')[0];
 
+  if ((method==='POST' && path==='/api/finance/savings/allocate') ||
+      (['POST','PATCH'].includes(method) && ['/api/wealth/debts','/api/wealth/expected'].includes(path))) {
+    return typeof record.requestId==='string' && UUID_RE.test(record.requestId)
+      ? {kind:'finance-submit',coalesceKey:null} : null;
+  }
+  if (method.toUpperCase() !== 'POST') return null;
   const outcome = OUTCOME_RE.exec(path);
   if (outcome) {
     const desired = record.desiredStatus;
@@ -125,7 +131,7 @@ export function classifyMutation(
 export function isCacheableRead(url: string): boolean {
   const path = url.split('?')[0];
   if (!path.startsWith('/api/')) return false;
-  if (path.startsWith('/api/auth') || path === '/api/health') return false;
+  if (path.startsWith('/api/offline/') || path.startsWith('/api/auth') || path === '/api/health') return false;
   if (path.startsWith('/api/ai')) return false;
   // Review proposals are actionable and can be cancelled in another session.
   // Never re-offer a dismissed item from a stale offline read cache.
@@ -193,8 +199,8 @@ export function validEntry(value: unknown, owner: string): value is OutboxEntry 
   const e = value as OutboxEntry;
   return (
     typeof e.id === 'string' && e.owner === owner &&
-    (e.kind === 'routine-outcome' || e.kind === 'finance-entry' || e.kind === 'dump' || e.kind === 'class-attendance') &&
-    e.method === 'POST' && typeof e.url === 'string' && e.url.startsWith('/api/') &&
+    (e.kind === 'finance-submit' || e.kind === 'routine-outcome' || e.kind === 'finance-entry' || e.kind === 'dump' || e.kind === 'class-attendance') &&
+    (e.method === 'POST' || e.method === 'PATCH') && typeof e.url === 'string' && e.url.startsWith('/api/') &&
     !!e.body && typeof e.body === 'object' && !Array.isArray(e.body) &&
     typeof e.createdAt === 'number' && typeof e.attempts === 'number' &&
     typeof e.attempted === 'boolean' && typeof e.nextAttemptAt === 'number' &&
@@ -269,10 +275,15 @@ function emit(name: string, detail?: Record<string, unknown>) {
 }
 
 async function pendingEntries(owner: string): Promise<OutboxEntry[]> {
-  const all = await tx<OutboxEntry[]>('outbox', false, (s) => s.getAll() as IDBRequest<OutboxEntry[]>);
-  return (all ?? [])
-    .filter((entry) => validEntry(entry, owner))
-    .sort((a, b) => a.createdAt - b.createdAt);
+  const key = requireKey(owner);
+  const all = await tx<StoredEntry[]>('outbox',false,s=>s.getAll());
+  const entries=await Promise.all(all.filter(row=>row.owner===owner && row.envelope).map(async row=>{
+    const entry=await unsealOffline<OutboxEntry>(key,owner,'outbox',row.id,row.envelope);
+    if (!validEntry(entry,owner) || entry.id!==row.id) throw Error('Capture integrity check failed.');
+    return entry;
+  }));
+  if (key!==activeKey) throw Error('Account changed.');
+  return entries.sort((a,b)=>a.createdAt-b.createdAt);
 }
 
 export async function pendingClassAttendance(day: string) {
@@ -297,7 +308,7 @@ export async function outboxStatus() {
     const failed = entries.filter(isFailedCapture).length;
     return { pending: entries.length - failed, failed };
   } catch {
-    return { pending: 0, failed: 0 };
+    return { pending: 0, failed: 1 };
   }
 }
 
@@ -309,34 +320,19 @@ export async function failedCaptures() {
 }
 
 function isFailedCapture(entry: OutboxEntry) {
-  return Boolean(entry.failure) && (entry.kind === 'finance-entry' || entry.kind === 'dump');
+  return Boolean(entry.failure) && (entry.kind === 'finance-entry' || entry.kind === 'finance-submit' || entry.kind === 'dump');
 }
 
 /** Compare the displayed version and update it in one IndexedDB transaction. */
 export async function resolveFailedCapture(displayed: OutboxEntry, action: 'retry' | 'dismiss') {
   const owner = currentOwner;
   if (!owner || !storageAvailable() || owner !== displayed.owner) throw new Error('Your offline workspace changed.');
-  const database = await db();
-  await new Promise<void>((resolve, reject) => {
-    const transaction = database.transaction('outbox', 'readwrite');
-    const store = transaction.objectStore('outbox');
-    const read = store.get(displayed.id);
-    let changed = false;
-    transaction.oncomplete = () => changed ? resolve() : reject(new Error('This capture changed. Refresh the review and try again.'));
-    transaction.onabort = transaction.onerror = () => reject(new Error('Could not update this device’s offline storage.'));
-    read.onsuccess = () => {
-      const entry = read.result;
-      if (currentOwner !== owner || !validEntry(entry, owner) || !isFailedCapture(entry) ||
-          entry.attempts !== displayed.attempts || entry.failure !== displayed.failure ||
-          JSON.stringify(entry.body) !== JSON.stringify(displayed.body)) return;
-      if (action === 'dismiss') store.delete(entry.id);
-      else {
-        // A write may have landed. Only retry an identical request.
-        store.put({ ...entry, nextAttemptAt: 0, failure: undefined });
-      }
-      changed = true;
-    };
-  });
+  const before=await tx<StoredEntry>('outbox',false,s=>s.get(displayed.id));
+  if(!before || before.owner!==owner) throw Error('Capture is no longer available.');
+  const entry=await unsealOffline<OutboxEntry>(requireKey(owner),owner,'outbox',before.id,before.envelope);
+  if(!isFailedCapture(entry) || !sameStoredOfflineValue(entry,displayed)) throw Error('Capture changed. Review it again.');
+  const after=action==='retry' ? await encodeEntry({...entry,nextAttemptAt:0,failure:undefined}) : undefined;
+  await replaceStored(before,after);
   await publishPending();
   if (action === 'retry') {
     scheduleRetry(3_000);
@@ -349,22 +345,6 @@ async function publishPending() {
   try { localStorage.setItem(OUTBOX_SIGNAL_KEY, crypto.randomUUID()); } catch { /* storage events are optional */ }
 }
 
-/** Delete every device record that does not belong to `owner`. */
-async function purgeOtherOwners(owner: string | null) {
-  if (!storageAvailable()) return;
-  try {
-    const entries = await tx<OutboxEntry[]>('outbox', false, (s) => s.getAll() as IDBRequest<OutboxEntry[]>);
-    for (const entry of entries ?? []) {
-      if (!owner || entry.owner !== owner) await tx('outbox', true, (s) => s.delete(entry.id));
-    }
-    const reads = await tx<ReadCacheRecord[]>('reads', false, (s) => s.getAll() as IDBRequest<ReadCacheRecord[]>);
-    for (const record of reads ?? []) {
-      if (!owner || record.owner !== owner) await tx('reads', true, (s) => s.delete(record.key));
-    }
-  } catch {
-    /* storage trouble must never block sign-in */
-  }
-}
 
 async function clearShellCaches(): Promise<void> {
   try {
@@ -376,19 +356,36 @@ async function clearShellCaches(): Promise<void> {
   } catch { /* ignore */ }
 }
 
-export async function clearDeviceData(): Promise<void> {
-  if (!storageAvailable()) return;
-  await purgeOtherOwners(null);
-  try { localStorage.removeItem(LAST_SYNC_KEY); } catch { /* ignore */ }
-  // Also drop the app-shell cache: cached authenticated navigations must
-  // not survive a device-data clear.
+// Clear is the only destructive action. Count and delete within the same
+// transaction so a second tab cannot add an unseen capture to the deletion.
+export async function clearDeviceData(owner:string, expectedCount:number):Promise<void> {
+  const key=requireKey(owner);
+  const database=await db();
+  await new Promise<void>((resolve,reject)=>{
+    const transaction=database.transaction(['reads','outbox'],'readwrite');
+    for(const name of ['outbox','reads']) {
+      const store=transaction.objectStore(name);
+      const get=store.getAll();
+      get.onsuccess=()=>{
+        const mine=get.result.filter(row=>row.owner===owner);
+        if (key!==activeKey || (name==='outbox' && mine.length!==expectedCount)) {
+          transaction.abort();
+          return;
+        }
+        for(const row of mine) store.delete(name==='reads' ? row.key : row.id);
+      };
+    }
+    transaction.oncomplete=()=>resolve();
+    transaction.onerror=transaction.onabort=()=>reject(Error('Pending changes or account changed. Review before clearing.'));
+  });
+  try { localStorage.removeItem(LAST_SYNC_KEY+owner); } catch { /* optional */ }
   await clearShellCaches();
   await publishPending();
 }
 
 export function lastSyncAt(): number | null {
   try {
-    const value = Number(localStorage.getItem(LAST_SYNC_KEY));
+    const value = Number(localStorage.getItem(LAST_SYNC_KEY+currentOwner));
     return Number.isFinite(value) && value > 0 ? value : null;
   } catch {
     return null;
@@ -399,7 +396,7 @@ export function lastSyncAt(): number | null {
  * One-time migration of the old opt-in routine queue. Unsent/attempted
  * actions become outbox entries under their original requestId, so
  * nothing the user did on this device is silently dropped. A queue for a
- * different owner is deleted unread.
+ * different owner stays untouched until they return.
  */
 async function migrateLegacyQueue(owner: string) {
   try {
@@ -421,8 +418,9 @@ async function migrateLegacyQueue(owner: string) {
       request.onerror = () => resolve(null);
     });
     const queue = legacy as { owner?: string; items?: Array<{ intent?: Record<string, unknown> }> } | null;
+    if (!queue || queue.owner!==owner || owner!==currentOwner) return;
     if (queue && queue.owner === owner && Array.isArray(queue.items)) {
-      for (const item of queue.items.slice(0, OUTBOX_LIMIT)) {
+      for (const item of queue.items) {
         const intent = item.intent ?? {};
         const routineId = String(intent.routineId ?? '');
         const day = String(intent.day ?? '');
@@ -434,7 +432,8 @@ async function migrateLegacyQueue(owner: string) {
           expectedRevision: intent.expectedRevision,
           requestId: intent.requestId,
         };
-        if (classifyMutation('POST', url, body)) {
+        if (!classifyMutation('POST', url, body)) return;
+        if (!(await pendingEntries(owner)).some(e=>e.body.requestId===intent.requestId)) {
           await enqueue({
             id: `legacy:${String(intent.requestId)}`,
             owner,
@@ -451,6 +450,7 @@ async function migrateLegacyQueue(owner: string) {
         }
       }
     }
+    if (!Array.isArray(queue.items) || currentOwner!==owner) return;
     localStorage.removeItem('crystrack-offline-enabled-v1');
     indexedDB.deleteDatabase('crystrack-offline-today-v1');
   } catch {
@@ -458,34 +458,112 @@ async function migrateLegacyQueue(owner: string) {
   }
 }
 
-/**
- * Called by AuthProvider whenever the signed-in owner is known/changes.
- * Starts the always-on engine for that owner, purges other owners' data,
- * and kicks a background sync. Signing out (owner null) purges everything.
- */
+// Never persist decryption material. A session hint is not authorization:
+// only a matching authenticated RPC response unlocks this generation.
+let selectedOwner: string | null = null;
+let generation = 0;
+let activeKey: CryptoKey | null = null;
+let unlocking: Promise<void> | null = null;
+
+type StoredEntry = { owner:string; id:string; envelope:OfflineEnvelope };
+type StoredRead = Omit<ReadCacheRecord,'data'|'url'> & {envelope:OfflineEnvelope};
+
+function requireKey(owner: string) {
+  if (!activeKey || owner !== currentOwner) throw Error('Reconnect and sign in to unlock this device.');
+  return activeKey;
+}
+
+export function offlineUnlocked() {
+  return !!activeKey && !!currentOwner;
+}
+
+async function unlock(owner:string, epoch:number) {
+  const response = await fetch('/api/offline/key', {
+    method:'POST', cache:'no-store', redirect:'error', signal:AbortSignal.timeout(10000),
+    headers:{'X-CrysTrack-Offline-Owner':owner},
+  });
+  if (!response.ok) throw Error('Could not verify the offline account.');
+  const grant = await response.json();
+  if (grant.owner!==owner) throw Error('Account changed.');
+  const key = await crypto.subtle.importKey('raw', Uint8Array.from(atob(grant.material),c=>c.charCodeAt(0)),
+    'AES-GCM',false,['encrypt','decrypt']);
+  if (epoch!==generation) return;
+  activeKey=key;
+  currentOwner=owner;
+  // Expire obsolete plaintext GET responses only. Never evict outbox entries.
+  await tx('reads',true,store=>{
+    const cursor=store.openCursor();
+    cursor.onsuccess=()=>{
+      const item=cursor.result;
+      if (!item) return;
+      if (!item.value.envelope) item.delete();
+      item.continue();
+    };
+  });
+  // Replace each legacy plaintext value only if exactly the version read is
+  // still present. A crash between entries leaves the rest recoverable.
+  const existing = await tx<(StoredEntry|OutboxEntry)[]>('outbox',false,s=>s.getAll());
+  for (const row of existing) {
+    if (epoch!==generation) return;
+    if (row.owner===owner && !('envelope' in row) && validEntry(row,owner)) {
+      const sealed = await encodeEntry(row);
+      await replaceStored(row,sealed);
+    }
+  }
+  if (epoch!==generation) return;
+  await migrateLegacyQueue(owner);
+  if (epoch!==generation) return;
+  await publishPending();
+  void syncOutbox();
+}
+
 export function setOfflineOwner(owner: string | null) {
   if (!storageAvailable()) return;
-  const previous = currentOwner;
-  // At cold start a null owner may mean the session is still resolving.
-  // Only a transition away from an initialized owner can clear its data.
-  if (previous === owner && (owner === null || started)) return;
-  currentOwner = owner;
-  if (previous !== owner) emit('crystrack-outbox-changed', { pending: 0, failed: 0 });
-  void (async () => {
-    if (!owner) {
-      await purgeOtherOwners(null);
-      // Cached authenticated page shells belong to the signed-out owner.
-      await clearShellCaches();
-      await publishPending();
-      return;
-    }
-    if (previous && previous !== owner) await clearShellCaches();
-    await purgeOtherOwners(owner);
-    await migrateLegacyQueue(owner);
-    startEngine();
-    await publishPending();
-    void syncOutbox();
-  })();
+  if (selectedOwner === owner && (!owner || unlocking || currentOwner)) return;
+  const previous=selectedOwner;
+  selectedOwner=owner;
+  const epoch=++generation;
+  activeKey=null;
+  currentOwner=null;
+  unlocking=null;
+  emit('crystrack-outbox-changed',{pending:0,failed:0});
+  if (previous && previous!==owner) void clearShellCaches();
+  if (!owner) return;
+  startEngine();
+  unlocking=unlock(owner,epoch).catch(()=>{
+    if (epoch!==generation) return;
+    activeKey=null;
+    currentOwner=null;
+    emit('crystrack-outbox-changed');
+    scheduleRetry(15_000);
+  }).finally(()=>{ if (epoch===generation) unlocking=null; });
+}
+
+export function mutationOwner() {
+  return selectedOwner;
+}
+
+async function encodeEntry(entry:OutboxEntry): Promise<StoredEntry> {
+  const {owner,id}=entry;
+  return {id,owner,envelope:await sealOffline(requireKey(owner),owner,'outbox',id,entry)};
+}
+
+async function replaceStored(before:StoredEntry|OutboxEntry, after?:StoredEntry) {
+  const database=await db();
+  await new Promise<void>((resolve,reject)=>{
+    const transaction=database.transaction('outbox','readwrite');
+    const store=transaction.objectStore('outbox');
+    const get=store.get(before.id);
+    let changed=false;
+    get.onsuccess=()=>{
+      if(currentOwner!==before.owner || !sameStoredOfflineValue(get.result,before)) return;
+      if(after) store.put(after);
+      else store.delete(before.id);
+      changed=true;
+    };
+    transaction.oncomplete=()=>changed ? resolve() : reject(Error('Capture changed. Refresh before continuing.'));
+    transaction.onerror=transaction.onabort=()=>reject(Error('Could not update the capture.'));
+  });
 }
 
 function startEngine() {
@@ -540,16 +618,20 @@ async function requestBackgroundSync() {
 /* Read cache                                                          */
 /* ------------------------------------------------------------------ */
 
-const readKey = (owner: string, url: string) => `${owner}\n${url}`;
+async function readKey(owner:string,url:string) {
+  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([owner,url])));
+  return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
+}
 
 export async function cacheRead(url: string, data: unknown): Promise<void> {
   if (!storageAvailable() || !currentOwner || !isCacheableRead(url)) return;
   const owner = currentOwner;
   try {
     if (JSON.stringify(data)?.length > 2_000_000) return;
-    const record: ReadCacheRecord = {
-      key: readKey(owner, url), owner, url, data, savedAt: Date.now(),
-    };
+    const key = await readKey(owner,url);
+    const cipher=requireKey(owner);
+    const record:StoredRead={owner,key,savedAt:Date.now(),envelope:await sealOffline(cipher,owner,'reads',key,data)};
+    if (cipher!==activeKey) return;
     await tx('reads', true, (s) => s.put(record));
     const all = await tx<ReadCacheRecord[]>('reads', false, (s) => s.getAll() as IDBRequest<ReadCacheRecord[]>);
     const mine = (all ?? []).filter((r) => r.owner === owner)
@@ -566,16 +648,20 @@ export async function cachedRead(url: string): Promise<unknown | undefined> {
   if (!storageAvailable() || !currentOwner || !isCacheableRead(url)) return undefined;
   const owner = currentOwner;
   try {
-    const record = await tx<ReadCacheRecord | undefined>(
-      'reads', false, (s) => s.get(readKey(owner, url)) as IDBRequest<ReadCacheRecord | undefined>,
+    const key=await readKey(owner,url);
+    const record = await tx<StoredRead | undefined>(
+      'reads', false, (s) => s.get(key) as IDBRequest<StoredRead | undefined>,
     );
     if (!record || record.owner !== owner) return undefined;
     if (Date.now() - record.savedAt > READ_CACHE_MAX_AGE_MS) return undefined;
+    const cipher=requireKey(owner);
+    const data=await unsealOffline(cipher,owner,'reads',record.key,record.envelope);
+    if (cipher!==activeKey) return undefined;
     if (url.split('?')[0] === '/api/tasks') {
       const day = new URL(url, 'http://device.invalid').searchParams.get('date');
-      return overlayPendingOutcomes(record.data, await pendingEntries(owner), day);
+      return overlayPendingOutcomes(data, await pendingEntries(owner), day);
     }
-    return record.data;
+    return data;
   } catch {
     return undefined;
   }
@@ -605,14 +691,15 @@ async function enqueue(entry: OutboxEntry): Promise<OutboxEntry> {
     const match = existing.find((e) => e.coalesceKey === entry.coalesceKey && !e.attempted);
     if (match) {
       const merged = coalesceEntry(match, entry);
-      await tx('outbox', true, (s) => s.put(merged));
+      await saveEntry(merged);
       return merged;
     }
   }
   if (existing.length >= OUTBOX_LIMIT) {
     throw new Error('Too many changes are waiting to sync on this device.');
   }
-  await tx('outbox', true, (s) => s.put(entry));
+  const encoded=await encodeEntry(entry);
+  await tx('outbox',true,s=>s.add(encoded));
   return entry;
 }
 
@@ -626,13 +713,15 @@ export async function queueMutation(
   url: string,
   body: unknown,
 ): Promise<boolean> {
-  if (!storageAvailable() || !currentOwner) return false;
+  const owner=selectedOwner;
+  await unlocking;
+  if (!storageAvailable() || !owner || owner!==currentOwner) return false;
   const classified = classifyMutation(method, url, body);
-  if (!classified) return false;
+  if (!classified || classified.kind==='finance-submit') return false;
   try {
     await enqueue({
       id: crypto.randomUUID(),
-      owner: currentOwner,
+      owner,
       kind: classified.kind,
       method: 'POST',
       url,
@@ -654,6 +743,70 @@ export async function queueMutation(
   return true;
 }
 
+/** Write ahead of the first fetch. The prepared row is deliberately not
+ * eligible for automatic replay: even a terminated tab may have committed.
+ * The review button resends the original bytes and never creates a fresh ID.
+ */
+export async function financialFetch(method:string,url:string,options:RequestInit) {
+  if (isRestrictedPreview() || typeof window==='undefined' || typeof options.body!=='string') return;
+  const body=JSON.parse(options.body);
+  const kind=classifyMutation(method,url,body)?.kind;
+  if (kind!=='finance-entry' && kind!=='finance-submit') return;
+  const owner=selectedOwner;
+  if (!owner || !storageAvailable()) throw Error('Sign in and enable device storage before recording money.');
+  await unlocking;
+  const key=requireKey(owner);
+  const send=async()=>{
+    const entries=await pendingEntries(owner);
+    const pending=entries.filter(e=>e.url===url && e.method===method);
+    if (pending.some(e=>e.body.requestId===body.requestId)) {
+      throw Error('This submission is already on this device. Review it before retrying.');
+    }
+    if (pending.length && !window.confirm('There is a pending transaction here. Cancel to check it first. Record a separate transaction?')) {
+      throw Error('Check the pending transaction before continuing.');
+    }
+    const offline=!navigator.onLine;
+    if (offline && kind!=='finance-entry') throw Error('Reconnect to submit this change.');
+    if (key!==activeKey) throw Error('Account changed. Refresh before continuing.');
+    const entry:OutboxEntry={
+      owner,id:owner+':'+body.requestId,kind,method:method==='PATCH'?'PATCH':'POST',url,body,
+      coalesceKey:null,createdAt:Date.now(),attempts:offline?0:1,attempted:!offline,nextAttemptAt:0,
+      failure:offline?undefined:'uncertain',
+    };
+    await enqueue(entry);
+    if (key!==activeKey) throw Error('Account changed. Review your saved submission after signing in.');
+    if (offline) {
+      await publishPending();
+      void requestBackgroundSync();
+      return {queued:true,offline:true} as const;
+    }
+    const unresolved = 'Outcome uncertain. Check Wealth and use Retry on the saved submission before entering another.';
+    try {
+      const response=await fetch(url,{...options,method,redirect:'error',signal:AbortSignal.timeout(15000),
+        headers:{'Content-Type':'application/json','X-CrysTrack-Offline-Owner':owner}});
+      if (!response.headers.get('content-type')?.includes('application/json') || response.status>=500 ||
+          [401,403,408,429].includes(response.status)) throw Error(unresolved);
+      const data=await response.json();
+      if (key!==activeKey) throw Error(unresolved);
+      if (!response.ok) {
+        if (response.status===409) await saveEntry({...entry,failure:'conflict'});
+        else await removeEntry(entry.id);
+        throw Error(data.error || 'Check the transaction.');
+      }
+      await removeEntry(entry.id);
+      await invalidateReads();
+      emit('crystrack-crystal-updated');
+      return data;
+    } catch (error) {
+      if (error instanceof Error && error.constructor===Error) throw error;
+      throw Error(unresolved);
+    } finally {
+      await publishPending();
+    }
+  };
+  return navigator.locks ? navigator.locks.request(SYNC_LOCK,send) : send();
+}
+
 function scheduleRetry(delayMs: number) {
   if (typeof window === 'undefined') return;
   if (retryTimer !== null) window.clearTimeout(retryTimer);
@@ -668,7 +821,9 @@ async function removeEntry(id: string) {
 }
 
 async function saveEntry(entry: OutboxEntry) {
-  await tx('outbox', true, (s) => s.put(entry));
+  const stored=await tx<StoredEntry>('outbox',false,s=>s.get(entry.id));
+  if(!stored || stored.owner!==entry.owner) throw Error('Capture changed.');
+  await replaceStored(stored,await encodeEntry(entry));
 }
 
 type SendResult =
@@ -684,7 +839,7 @@ async function sendEntry(entry: OutboxEntry): Promise<SendResult> {
   try {
     const body = { ...entry.body };
     if (entry.kind === 'dump' && !body.capturedAt) body.capturedAt = new Date(entry.createdAt).toISOString();
-    if (entry.kind === 'finance-entry' && !body.date) body.date = new Date(entry.createdAt).toISOString();
+    if (entry.kind === 'finance-entry' && !body.date && !entry.attempted) body.date = new Date(entry.createdAt).toISOString();
     response = await fetch(entry.url, {
       method: entry.method,
       headers: { 'Content-Type': 'application/json', 'X-CrysTrack-Offline-Owner': entry.owner },
@@ -759,7 +914,10 @@ async function syncPass(owner: string): Promise<void> {
     if (entry.nextAttemptAt > Date.now()) break; // strict FIFO ordering
     // Persist "attempted" BEFORE sending: if the app dies mid-request the
     // retry is byte-identical under the same idempotency key.
-    const attempted = { ...entry, attempted: true, attempts: entry.attempts + 1 };
+    const money=entry.kind==='finance-entry' || entry.kind==='finance-submit';
+    const attempted:OutboxEntry = { ...entry, attempted: true,
+      body:entry.kind==='finance-entry' && !entry.body.date ? {...entry.body,date:new Date(entry.createdAt).toISOString()} : entry.body, attempts: entry.attempts + 1,
+      failure:money?'uncertain':undefined };
     await saveEntry(attempted);
     const result = await sendEntry(attempted);
     if (currentOwner !== owner) return;
@@ -768,13 +926,17 @@ async function syncPass(owner: string): Promise<void> {
       confirmedAny = true;
       continue;
     }
+    if (money && (result.outcome==='retry' || result.outcome==='paused')) {
+      // A lost response must go through review even after process termination.
+      continue;
+    }
     if (result.outcome === 'paused') {
       // Signed out / session expired: keep everything for the same owner
       // to sync after signing back in. Never replay under another owner.
       await saveEntry({ ...attempted, nextAttemptAt: Date.now() + 60_000 });
       break;
     }
-    if ((entry.kind === 'finance-entry' || entry.kind === 'dump') &&
+    if ((entry.kind === 'finance-entry' || entry.kind === 'finance-submit' || entry.kind === 'dump') &&
         (result.outcome === 'conflict' || result.outcome === 'drop')) {
       // Neither a rejection nor a conflict proves that the intended record exists.
       await saveEntry({ ...attempted, failure: result.outcome === 'conflict' ? 'conflict' : 'rejected' });
@@ -804,7 +966,7 @@ async function syncPass(owner: string): Promise<void> {
     break; // connectivity is down; stop hammering, timer/online will retry
   }
   if (confirmedAny) {
-    try { localStorage.setItem(LAST_SYNC_KEY, String(Date.now())); } catch { /* ignore */ }
+    try { localStorage.setItem(LAST_SYNC_KEY+owner, String(Date.now())); } catch { /* ignore */ }
     await invalidateReads();
     emit('crystrack-offline-confirmed');
     emit('crystrack-activity-updated');
@@ -820,6 +982,7 @@ async function syncPass(owner: string): Promise<void> {
 
 /** Single-flight background sync; safe to call from anywhere, any time. */
 export function syncOutbox(): Promise<void> {
+  if (!currentOwner && selectedOwner && !unlocking) setOfflineOwner(selectedOwner);
   if (!storageAvailable() || !currentOwner) return Promise.resolve();
   if (syncing) return syncing;
   const owner = currentOwner;

@@ -1,3 +1,4 @@
+import { entryOrigin } from './entry-origin';
 import { z } from 'zod';
 import { dayKeySchema } from './daily-records';
 import { limitSchema, budgetCategorySchema, exactAmountSchema } from './budgets';
@@ -33,6 +34,7 @@ export const billQuerySchema = z
   .strict()
   .refine((v) => v.page === 0 || v.revision, 'Refresh before paging');
 const envelope = {
+  origin: entryOrigin.optional(),
   id: z.string().uuid(),
   revision: z.number().int().nonnegative(),
   requestId: z.string().uuid(),

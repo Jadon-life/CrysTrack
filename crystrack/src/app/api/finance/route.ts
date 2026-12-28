@@ -1,3 +1,4 @@
+import {POST as writeEntry} from './entries/route';
 import { createClient } from '@/lib/supabase/server';
 import { NextResponse } from 'next/server';
 
@@ -14,21 +15,12 @@ export async function GET() {
   return NextResponse.json({ targets: targets || [], entries: entries || [] });
 }
 
+// Compatibility clients must supply a stable ID. A key generated on the
+// server after every retry could silently duplicate a payment.
 export async function POST(request: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-
-  const body = await request.json();
-  const { data: entry, error } = await supabase
-    .from('money_entries')
-    .insert({ ...body, user_id: user.id })
-    .select()
-    .single();
-
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-
-  // The money_entries database trigger already applies the target delta.
-  // Do not increment the same goal again in this compatibility endpoint.
-  return NextResponse.json(entry);
+  const body=await request.json().catch(()=>null);
+  const payload={...body, requestId:body?.requestId ?? body?.id, flowKind:body?.flowKind ?? body?.flow_kind ?? body?.type,
+    targetId:body?.targetId ?? body?.target_id};
+  const response=await writeEntry(new Request(request.url,{method:'POST',headers:request.headers,body:JSON.stringify(payload)}));
+  return response.status===201 ? NextResponse.json(await response.json()) : response;
 }

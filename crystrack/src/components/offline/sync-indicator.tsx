@@ -18,6 +18,7 @@ export function SyncIndicator() {
       void outboxStatus().then((status) => {
         if (alive) setStatus(status);
       });
+      if (!offlineOwner()) setRows([]);
       if (open) void failedCaptures().then(entries => {
         if (alive) setRows(entries);
       }).catch(() => { if (alive) setError('This device’s offline storage is unavailable.'); });
@@ -61,7 +62,11 @@ export function SyncIndicator() {
 
 function CaptureRow({ entry, finish }: { entry: OutboxEntry; finish: (entry: OutboxEntry, action: 'retry' | 'dismiss') => Promise<void> }) {
   const dump = entry.kind === 'dump';
-  const original = String(dump ? entry.body.text ?? '' : entry.body.amount ?? '');
+  const original = String(dump ? entry.body.text ?? '' : entry.body.amount ?? entry.body.actualAmount ?? entry.body.amountMin ?? '');
+  const label = entry.url.endsWith('/allocate') ? 'Savings allocation'
+    : entry.url.endsWith('/debts') ? entry.method==='PATCH' ? 'Debt repayment' : 'Debt'
+    : entry.url.endsWith('/expected') ? entry.method==='PATCH' ? 'Expected money confirmation' : 'Expected money'
+    : 'Money entry';
   const [confirmDismiss, setConfirmDismiss] = useState(false);
   const [busy, setBusy] = useState(false);
   const run = async (action: 'retry' | 'dismiss') => {
@@ -70,9 +75,10 @@ function CaptureRow({ entry, finish }: { entry: OutboxEntry; finish: (entry: Out
     finally { setBusy(false); }
   };
   return <section className="my-4 space-y-2 rounded-lg border border-white/15 p-3">
-    <h3>{dump ? 'Dump capture' : `Money entry · ${String(entry.body.flowKind ?? entry.body.type ?? '')}`}</h3>
+    <h3>{dump ? 'Dump capture' : `${label} · ${String(entry.body.flowKind ?? entry.body.type ?? '')}`}</h3>
+    {entry.failure==='uncertain' && <p role="alert">Outcome uncertain. Check Wealth first. Retry resends this exact transaction once.</p>}
     <p>{String(entry.body.capturedAt || entry.body.date || new Date(entry.createdAt).toISOString())} {String(entry.body.timezone ?? '')}</p>
-    {!dump && <p>{[entry.body.source, entry.body.category, entry.body.note].filter(Boolean).map(String).join(' · ')}</p>}
+    {!dump && <p>{[entry.body.source,entry.body.counterparty,entry.body.title,entry.body.category,entry.body.note].filter(Boolean).map(String).join(' · ')}</p>}
     <p className="whitespace-pre-wrap">{dump ? original : 'Amount (NGN) ' + original}</p>
     <button type="button" className="arctic-btn" disabled={busy} onClick={() => void run('retry')}>Retry</button>{' '}
     <button type="button" className="arctic-btn" disabled={busy} onClick={() => confirmDismiss ? void run('dismiss') : setConfirmDismiss(true)}>

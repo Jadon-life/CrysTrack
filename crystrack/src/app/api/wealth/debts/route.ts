@@ -7,8 +7,10 @@ export async function POST(request: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
+  const replayOwner = request.headers.get('X-CrysTrack-Offline-Owner');
+  if (replayOwner!==null && replayOwner!==user.id) return NextResponse.json({error:'Account changed.'},{status:403});
   const body = await request.json().catch(() => null);
-  if (!body) return NextResponse.json({error:'Invalid request.'},{status:400});
+  if (!body || (body.currency != null && body.currency!=='NGN')) return NextResponse.json({error:'Invalid request.'},{status:400});
   const kind = String(body.kind || '');
   const counterparty = String(body.counterparty || '').trim();
   const amount = Number(body.amount);
@@ -33,8 +35,10 @@ export async function PATCH(request: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
+  const replayOwner = request.headers.get('X-CrysTrack-Offline-Owner');
+  if (replayOwner!==null && replayOwner!==user.id) return NextResponse.json({error:'Account changed.'},{status:403});
   const body = await request.json().catch(() => null);
-  if (!body) return NextResponse.json({error:'Invalid request.'},{status:400});
+  if (!body || (body.currency != null && body.currency!=='NGN')) return NextResponse.json({error:'Invalid request.'},{status:400});
   const debtId = String(body.debtId || '');
   const amount = Number(body.amount);
 

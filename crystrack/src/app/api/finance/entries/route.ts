@@ -1,3 +1,4 @@
+import { matchesOrigin } from '@/lib/entry-origin';
 import { createClient } from '@/lib/supabase/server';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -25,7 +26,7 @@ export async function POST(request: Request) {
   }
 
   const body = await request.json().catch(() => null);
-  if (!body || !['number','string'].includes(typeof body.amount) ||
+  if (!body || (body.currency!=null && body.currency!=='NGN') || !matchesOrigin(body.origin,body.amount) || !['number','string'].includes(typeof body.amount) ||
       !/^\d{1,10}(?:\.\d{1,2})?$/.test(String(body.amount))) {
     return NextResponse.json({ error: 'Enter an exact amount with up to two decimal places.' }, { status: 400 });
   }
@@ -44,13 +45,13 @@ export async function POST(request: Request) {
   // sum here was capped by PostgREST and rejected legitimate retries.
   const category = body.category || (flowKind === 'saving' || flowKind === 'savings_release' ? 'Savings' : null);
 
-  // Optional receipt ID for every flow kind. Replays return the real
+  // Required receipt ID for every flow kind. Replays return the real
   // persisted entry; clients cannot pass shard values or create a second
   // entry (or a second target adjustment) for the same submission. This
   // is what makes offline outbox replay safe for money.
-  const parsedRequest = body.requestId == null ? null : z.string().uuid().safeParse(body.requestId);
-  if (parsedRequest && !parsedRequest.success) return NextResponse.json({ error: 'Invalid entry submission ID' }, { status: 400 });
-  const expenseId = parsedRequest?.success ? parsedRequest.data : null;
+  const parsedRequest = z.string().uuid().safeParse(body.requestId);
+  if (!parsedRequest.success) return NextResponse.json({ error: 'Invalid entry submission ID' }, { status: 400 });
+  const expenseId = parsedRequest.data;
   const targetId: string | null = body.targetId || null;
   const replay = async () => {
     const { data: existing, error: readError } = await supabase.from('money_entries').select('*').eq('id', expenseId!).eq('user_id', user.id).maybeSingle();
@@ -58,7 +59,9 @@ export async function POST(request: Request) {
     if (!existing) return null;
     // Decimal text comparison only: no rounding or financial arithmetic is added.
     const decimalKey = (value: unknown) => String(value).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
-    const same = existing.type === storageTypeFor(flowKind) && (existing.flow_kind || existing.type) === flowKind &&
+    const same = (existing.entry_origin?.currency ?? null)===(body.origin?.currency ?? null) &&
+      (existing.entry_origin?.amount ?? null)===(body.origin?.amount ?? null) &&
+      (existing.entry_origin?.rate ?? null)===(body.origin?.rate ?? null) && existing.type === storageTypeFor(flowKind) && (existing.flow_kind || existing.type) === flowKind &&
       decimalKey(existing.amount) === decimalKey(amount) && existing.source === (body.source || null) &&
       existing.category === category && existing.note === (body.note || null) && existing.target_id === targetId &&
       (!body.date || new Date(existing.date).getTime() === new Date(body.date).getTime());
@@ -81,7 +84,8 @@ export async function POST(request: Request) {
   const { data: entry, error } = await supabase
     .from('money_entries')
     .insert({
-      ...(expenseId ? { id: expenseId } : {}),
+      id:expenseId,
+      entry_origin:body.origin ?? null,
       user_id: user.id,
       type: storageTypeFor(flowKind),
       flow_kind: flowKind,

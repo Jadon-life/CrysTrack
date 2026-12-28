@@ -1,3 +1,4 @@
+import { verifyRecovery, verifyMoneyAndControls, verifyQuotes } from './reliability-recovery.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -33,7 +34,56 @@ function applyLocalMigration(path) {
   localSql('SET search_path=public,extensions;\n' + sql);
 }
 
-test('signed-in browser verifies timed Dump filing and single-count savings and account journeys through local Supabase', { timeout: 240000 }, async () => {
+// Start with committed 0050 rows. Check transactional rollback of the DDL
+// and compare the original rows again after the actual upgrade.
+function rehearseUpgrade() {
+  assertTarget();
+  const owner=randomUUID(), target=randomUUID(), request=randomUUID();
+  const session=`SET LOCAL ROLE authenticated;
+    SET LOCAL request.jwt.claims='{"sub":"${owner}","role":"authenticated"}';`;
+  const args=`'${target}',800.25,'${request}'`;
+  localSql(`BEGIN;
+    INSERT INTO auth.users(id,email) VALUES ('${owner}','${owner}@example.invalid');
+    ${session}
+    INSERT INTO finance_targets(id,user_id,title,target_amount,current_amount)
+      VALUES ('${target}',auth.uid(),'Pre-upgrade savings',5000,0);
+    INSERT INTO money_entries(user_id,flow_kind,type,amount,date)
+      VALUES(auth.uid(),'saving','saving',1000.25,now());
+    SELECT allocate_general_savings(${args});
+    COMMIT;`);
+  const snapshot=()=>JSON.parse(localSql(`BEGIN; ${session}
+    SELECT jsonb_build_array(
+      (SELECT count(*) FROM money_entries WHERE user_id=auth.uid()),
+      (SELECT sum(amount) FROM money_entries WHERE user_id=auth.uid()),
+      (SELECT current_amount FROM finance_targets WHERE id='${target}'),
+      (SELECT target_amount FROM finance_targets WHERE id='${target}'),
+      (SELECT id FROM money_entries WHERE user_id=auth.uid()),
+      (SELECT created_at FROM money_entries WHERE user_id=auth.uid()));
+    COMMIT;`));
+  const before=snapshot();
+  assert.deepEqual(before.slice(0,4),[1,1000.25,800.25,5000]);
+  const sql=['0051_active_savings_integrity','0052_commitment_retries'].map(name=>{
+    const text=fs.readFileSync(new URL('../src/db/migrations/'+name+'.sql',import.meta.url),'utf8');
+    assert.match(text,/^BEGIN;[\s\S]*COMMIT;\s*$/);
+    return text.replace(/^BEGIN;/,'').replace(/COMMIT;\s*$/,'');
+  });
+  localSql('BEGIN; SET LOCAL search_path=public,extensions;\n'+sql.join('\n')+'\nROLLBACK;');
+  assert.equal(localSql("SELECT to_regclass('public.wealth_commitment_receipts') IS NULL AND to_regclass('crystrack_overview.active_entries') IS NULL"),'t');
+  assert.deepEqual(snapshot(),before);
+  return ()=>{
+    assert.deepEqual(snapshot(),before);
+    for (const rpc of [`allocate_general_savings(${args})`,`submit_savings_allocation(${args},NULL)`]) {
+      assert.equal(localSql(`BEGIN; ${session} SELECT ${rpc}->>'replayed'; COMMIT;`),'true');
+    }
+    assert.deepEqual(snapshot(),before);
+    // An older client still uses the original allocation signature.
+    localSql(`BEGIN; ${session} SELECT allocate_general_savings('${target}',200,gen_random_uuid()); COMMIT;`);
+    assert.deepEqual(snapshot().slice(0,4),[1,1000.25,1000.25,5000]);
+    console.log('PASS pre-upgrade money and goal, DDL rollback, old/new replay, legacy write');
+  };
+}
+
+test('signed-in browser verifies timed Dump filing and single-count savings and account journeys through local Supabase', { timeout: 480000 }, async () => {
   assertTarget();
 
   // The preceding owner-lock rehearsal installs this historical Wealth fixture
@@ -63,7 +113,9 @@ test('signed-in browser verifies timed Dump filing and single-count savings and 
   }
   assert.equal(localSql("SELECT to_regprocedure('public.allocate_general_savings(uuid,numeric,uuid)') IS NOT NULL"), 't');
 
+  let checkUpgrade;
   if (localSql("SELECT to_regclass('crystrack_overview.active_entries') IS NULL") === 't') {
+    checkUpgrade = rehearseUpgrade();
     applyLocalMigration('../src/db/migrations/0051_active_savings_integrity.sql');
   }
   if (localSql("SELECT to_regclass('public.wealth_commitment_receipts') IS NULL") === 't') {
@@ -76,6 +128,26 @@ test('signed-in browser verifies timed Dump filing and single-count savings and 
   }
   applyLocalMigration('./wealth-integrity.sql');
 
+  if (localSql("SELECT to_regprocedure('public.owner_capture_key()') IS NULL") === 't') {
+    applyLocalMigration('../src/db/migrations/0053_offline_keys.sql');
+  }
+  if (localSql("SELECT to_regprocedure('public.submit_savings_allocation(uuid,numeric,uuid,jsonb)') IS NULL") === 't') {
+    applyLocalMigration('../src/db/migrations/0054_allocation_receipts.sql');
+  }
+  if (localSql("SELECT to_regprocedure('public.reopen_assignment(uuid,integer)') IS NULL") === 't') {
+    applyLocalMigration('../src/db/migrations/0055_record_lifecycle.sql');
+  }
+  if (localSql("SELECT to_regprocedure('public.wealth_bill_submit(text,uuid,integer,uuid,text,jsonb,jsonb)') IS NULL") === 't') {
+    applyLocalMigration('../src/db/migrations/0056_wealth_source_quotes.sql');
+  }
+  assert.equal(localSql(`SELECT bool_and(c.relrowsecurity AND
+      NOT has_table_privilege('authenticated',c.oid,'SELECT,INSERT,UPDATE,DELETE') AND
+      NOT has_table_privilege('anon',c.oid,'SELECT,INSERT,UPDATE,DELETE'))
+    FROM pg_class c WHERE c.oid IN ('crystrack_overview.capture_keys'::regclass,
+      'crystrack_overview.allocation_receipts'::regclass, 'crystrack_budgets.requests'::regclass,
+      'crystrack_bills.requests'::regclass)`),'t');
+  assert.equal(localSql("SELECT has_function_privilege('anon','public.owner_capture_key()','EXECUTE')"),'f');
+  checkUpgrade?.();
   const email = 'dump-clock-' + randomUUID() + '@example.invalid';
   const password = 'CrysTrack-' + randomUUID() + '!Aa9';
   let userId = null;
@@ -293,6 +365,7 @@ test('signed-in browser verifies timed Dump filing and single-count savings and 
       });
       return { status: response.status, body: await response.json() };
     }, {
+      id: randomUUID(),
       type: 'saving',
       flow_kind: 'saving',
       amount: 250,
@@ -633,7 +706,10 @@ test('signed-in browser verifies timed Dump filing and single-count savings and 
       req.onerror = () => reject(req.error);
       req.onsuccess = () => {
         const rows = req.result.transaction('outbox').objectStore('outbox').getAll();
-        rows.onsuccess = () => resolve(rows.result.map(row=>row.body.requestId));
+        rows.onsuccess = () => resolve(rows.result.map(row=>{
+          if (row.body || !row.envelope?.sealed) return reject(Error('Expected a sealed outbox entry'));
+          return row.id.split(':').at(-1);
+        }));
         rows.onerror = () => reject(rows.error);
         req.result.close();
       };
@@ -695,6 +771,9 @@ test('signed-in browser verifies timed Dump filing and single-count savings and 
     await page.waitForURL(url=>url.pathname==='/auth');
     const signedOut = await page.request.get(origin+'/api/tasks',{maxRedirects:0});
     assert.ok([401,403,307].includes(signedOut.status()));
+    await verifyRecovery(browser,admin);
+    await verifyMoneyAndControls(browser,admin);
+    await verifyQuotes(browser,admin);
   } finally {
     if (browser) await browser.close();
     if (server && server.exitCode === null) {

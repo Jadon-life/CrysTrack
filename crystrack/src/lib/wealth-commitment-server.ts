@@ -5,7 +5,7 @@ import type { createClient } from './supabase/server';
 // Old clients lack keys. Never infer identity from equal amounts or names.
 export async function submitCommitment(client: Awaited<ReturnType<typeof createClient>>,
   requestId: unknown, action: 'declare'|'borrow_lend'|'repay'|'plan'|'confirm', fields: Record<string, unknown>) {
-  const key = z.string().uuid().safeParse(requestId === undefined ? crypto.randomUUID() : requestId);
+  const key = z.string().uuid().safeParse(requestId);
   if (!key.success) return NextResponse.json({ error: 'Invalid submission ID.' }, { status: 400 });
   const {data,error} = await client.rpc('submit_wealth_commitment', {
     p_request: key.data, p_action: action, p_fields: fields,

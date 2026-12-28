@@ -214,6 +214,20 @@ export function resolve(f:Frame, now:Date, options:SortDumpOptions, memory:DumpC
     }
     if (!p.date && p.dateCertainty==='tentative') p.title=p.title.replace(/\s+or$/i,'');
   }
+  // Preserve the full clause as evidence. Only trim residue from the
+  // display title once the interpretation has already been established.
+  if (p.date && p.dateCertainty==='tentative' && (p.type==='assignment' || p.type==='task')) {
+    p.title=p.title.replace(/\s+(?:might|may|could)\s+be(?:\s+next)?$/i,'');
+  }
+  if (p.type==='expense' && p.amount && f.actor==='owner' && f.modality==='actual') {
+    p.title=p.title.replace(/^(?:i\s+)?spnt\s+(?:on\s+)?(?=\S)/i,'').replace(/^./,c=>c.toUpperCase());
+  }
+  if (p.type==='task' && p.durationHours===null) {
+    const minutes=[...f.raw.matchAll(/\bfor\s+(\d{1,4})\s+min(?:ute)?s?\b/gi)];
+    if (minutes.length===1 && +minutes[0][1]>0 && +minutes[0][1]<=1440) {
+      p.durationHours=Number(minutes[0][1])/60;
+    }
+  }
   // Dump can persist all seven days or a single weekday, not a day set.
   if (p.type==='task' && /\b(?:every\s+(?:weekday|weekend)|weekdays|weekends)\b/i.test(f.raw)) {
     block='Choose the repeat days in Tasks. This schedule cannot be saved from Dump.';

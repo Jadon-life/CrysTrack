@@ -32,7 +32,7 @@ export function assignmentError(error: { code?: string } | null) {
 }
 export async function mutateAssignment(
   request: Request,
-  action: 'create' | 'edit' | 'complete' | 'delete',
+  action: 'create' | 'edit' | 'complete' | 'delete' | 'reopen',
   id?: string,
 ) {
   const supabase = await createClient();
@@ -42,7 +42,7 @@ export async function mutateAssignment(
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   try {
     const raw = z.record(z.unknown()).parse(await request.json());
-    if (action === 'complete' || action === 'delete') z.object({ revision: z.number().int().positive().optional() }).strict().parse(raw);
+    if (action === 'complete' || action === 'delete' || action === 'reopen') z.object({ revision: z.number().int().positive().optional() }).strict().parse(raw);
     const envelope = z
       .object({
         id: z.string().uuid().optional(),
@@ -91,6 +91,11 @@ export async function mutateAssignment(
         reminder_config: data.reminderConfig,
         timezone,
       };
+    }
+    if (action==='reopen') {
+      if (!envelope.revision) return assignmentError({code:'22023'});
+      const {data,error}=await supabase.rpc('reopen_assignment',{p_id:assignmentId,p_revision:envelope.revision});
+      return error ? assignmentError(error) : NextResponse.json(data);
     }
     const { data, error } = await supabase.rpc('assignment_mutate', {
       p_action: action,

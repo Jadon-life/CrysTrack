@@ -241,7 +241,7 @@ export default function CalendarPage() {
           {assignmentMonth===monthKey&&!q.classes.length&&!q.assignments.length&&!q.tasks.length&&<div className="calendar-empty"><h3>A little open space.</h3><p className="sub">Nothing is scheduled for this day.</p></div>}
         </section>
       </div>
-      <div className="calendar-footnote"><CalendarDays size={18} aria-hidden="true"/><p>Classes repeat weekly. Tasks and assignments without a firm date stay on the Watchlist.</p><Link className="arctic-quiet-button" href="/assignments?view=watchlist">View Watchlist <ChevronRight size={15}/></Link></div>
+      <div className="calendar-footnote"><CalendarDays size={18} aria-hidden="true"/><p>Classes repeat weekly. Tasks and assignments without a firm date stay on the Watchlist.</p><Link className="arctic-quiet-button" href="/tasks?view=watchlist">Tasks</Link><Link className="arctic-quiet-button" href="/assignments?view=watchlist">Assignments <ChevronRight size={15}/></Link></div>
     </div>
   );
 }

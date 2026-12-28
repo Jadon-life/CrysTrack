@@ -281,6 +281,7 @@ function OwnedBills({ currency, rate, ledgerRevision, onChange }: Props) {
   const save = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editor || !view) return;
+    let origin: BillWrite['origin'];
     let values: BillWrite['fields'] = {};
     if (editor.action === 'create' || editor.action === 'edit') {
       const converted = sourceAmountToNgn(fields.amount, billCurrency, rate?.usdNgn, rate?.stale);
@@ -291,17 +292,19 @@ function OwnedBills({ currency, rate, ledgerRevision, onChange }: Props) {
         );
         return;
       }
+      if (billCurrency === 'USD' && converted?.quote) origin = { currency:'USD', amount:fields.amount, rate:converted.quote };
       values = parsed.data;
     } else if (editor.action === 'pay') {
       const converted = sourceAmountToNgn(actual, paymentCurrency, rate?.usdNgn, rate?.stale);
       if (!converted) {setWriteError('Use a valid amount and refresh the USD quote before confirming payment.');return;}
+      if (paymentCurrency === 'USD' && converted.quote) origin = { currency:'USD', amount:actual, rate:converted.quote };
       values = {
         occurrenceId: editor.occurrence!.id,
         occurrenceRevision: editor.occurrence!.revision,
         actualAmount: converted.ngn,
       };
     }
-    const candidate = { ...editor, requestId: crypto.randomUUID(), fields: values };
+    const candidate = { ...editor, origin, requestId: crypto.randomUUID(), fields: values };
     delete (candidate as Partial<Editor>).occurrence;
     // Full validation is repeated by the API and transaction; never coerce money to Number.
     const parsed = billWriteSchema.safeParse(candidate);

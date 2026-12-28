@@ -122,6 +122,7 @@ export async function GET(request: Request) {
     return {
       ...task, ...snapshot,
       daily_revision: daily?.revision || null,
+      definition_title: task.title,
       daily_day: context.day,
       scheduling_timezone: context.timezone,
       scheduled_today: scheduledToday,
