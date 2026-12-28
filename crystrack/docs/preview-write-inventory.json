@@ -161,11 +161,18 @@
  {
   "file": "src/app/api/goals/[id]/route.ts",
   "methods": [
-   "DELETE"
+   "DELETE",
+   "PATCH"
   ]
  },
  {
   "file": "src/app/api/goals/route.ts",
+  "methods": [
+   "POST"
+  ]
+ },
+ {
+  "file": "src/app/api/offline/key/route.ts",
   "methods": [
    "POST"
   ]
@@ -229,7 +236,8 @@
  {
   "file": "src/app/api/tasks/[taskId]/route.ts",
   "methods": [
-   "DELETE"
+   "DELETE",
+   "PATCH"
   ]
  },
  {

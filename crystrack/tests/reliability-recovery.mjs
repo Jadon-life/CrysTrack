@@ -229,6 +229,7 @@ export async function verifyMoneyAndControls(browser,admin) {
   const assignment=await api('/api/assignments','POST',{id:randomUUID(),title:'PHY105 report',category:'PHY105',
     localDeadline:'2030-12-27T23:30',timezone:'Africa/Lagos',reminderConfig:{enabled:false,channels:['push'],offsetMinutes:[60]}},201);
   const complete='/api/assignments/'+assignment.id+'/complete';
+  await api(complete+'?action=invalid','PATCH',{revision:assignment.revision},400);
   const done=await api(complete,'PATCH',{revision:assignment.revision});
   await api(complete+'?action=reopen','PATCH',{revision:assignment.revision},409);
   await page.goto(origin+'/assignments');

@@ -4,6 +4,11 @@ import fs from 'node:fs';
 import ts from 'typescript';
 import { apiWriterInventory } from '../scripts/preview-write-audit.mjs';
 
+// Reviewed 2026-12-28: PATCH tasks/[taskId] and goals/[id] require
+// authentication and owner + revision checks in the 0055 routines.
+// POST offline/key may create the caller's key. It requires a matching
+// authenticated owner header, returns private no-store and grants no direct
+// table access. The preview request fence denies all three before dispatch.
 // Reviewed 2026-12-27: POST src/app/api/finance/savings/allocate/route.ts is authenticated,
 // and its single SECURITY DEFINER RPC verifies auth.uid(), locks the owner's Wealth
 // ledger, validates an active owner goal and available unallocated contributions,
