@@ -1,0 +1,45 @@
+name: Production backup
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: Type BACKUP CRYSTRACK PRODUCTION
+        required: true
+        type: string
+      approved:
+        description: Free capacity checked, key saved, approved write pause in effect
+        type: boolean
+        default: false
+        required: true
+
+permissions:
+  contents: read
+concurrency:
+  group: crystrack-manual-recovery
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    if: >-
+      github.repository == 'Jadon-life/CrysTrack' && github.event.repository.private == false &&
+      github.ref == 'refs/heads/main' && github.actor == 'Jadon-life' &&
+      github.triggering_actor == 'Jadon-life' && github.run_attempt == '1' &&
+      inputs.confirmation == 'BACKUP CRYSTRACK PRODUCTION' && inputs.approved
+    environment: crystrack-backup
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: crystrack/scripts/recovery
+      - name: Export read-only snapshot, encrypt and verify private upload
+        env:
+          CONFIRMATION: ${{ inputs.confirmation }}
+          APPROVED: ${{ inputs.approved }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}
+          VAULT_TOKEN: ${{ secrets.VAULT_TOKEN }}
+        run: python3 -B crystrack/scripts/recovery/workflow.py backup
