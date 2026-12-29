@@ -18,9 +18,16 @@ BEGIN
   SELECT (wealth_write_entry(NULL,'{"flowKind":"saving","amount":1000}')).id INTO src;
   SELECT (wealth_write_entry(NULL,'{"flowKind":"saving","amount":1500}')).id INTO removed;
   UPDATE money_entries SET deleted_at=now() WHERE id=removed;
-  report:=wealth_overview_week_read();
-  IF (report->>'count')::int<>1 OR jsonb_array_length(report#>'{week,entries}')<>1
-    OR (report#>>'{buckets,0,amount}')::numeric<>1000 THEN RAISE EXCEPTION 'Removed money in overview'; END IF;
+  report:=public.wealth_overview_read();
+  IF (report->>'count')::int IS DISTINCT FROM 1
+    OR (report#>>'{buckets,0,amount}')::numeric IS DISTINCT FROM 1000
+    THEN RAISE EXCEPTION 'Removed money in overview'; END IF;
+  IF to_regprocedure('public.wealth_overview_week_read()') IS NOT NULL THEN
+    report:=public.wealth_overview_week_read();
+    IF (report->>'count')::int IS DISTINCT FROM 1 OR jsonb_array_length(report#>'{week,entries}') IS DISTINCT FROM 1
+      OR (report#>>'{buckets,0,amount}')::numeric IS DISTINCT FROM 1000
+      THEN RAISE EXCEPTION 'Removed money in weekly overview'; END IF;
+  END IF;
   PERFORM allocate_general_savings(t,800,key);
   PERFORM allocate_general_savings(t,800,key);
   BEGIN

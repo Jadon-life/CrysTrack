@@ -5,26 +5,50 @@ CREATE VIEW crystrack_overview.active_entries WITH (security_invoker=true) AS
   SELECT * FROM public.money_entries WHERE deleted_at IS NULL;
 REVOKE ALL ON crystrack_overview.active_entries FROM PUBLIC,anon,authenticated,service_role;
 
--- Keep the installed owner filters, coverage checks, grants and snapshot
--- boundaries. Abort the transaction on unexpected dependencies.
+-- Only rewrite the reviewed PL/pgSQL bodies from 0021, optional 0032,
+-- 0018 and 0050. Pin pg_proc.prosrc (UTF-8, LF) rather than the server's
+-- rendering of the CREATE statement. Even a new owner filter needs review.
 DO $$
 DECLARE
-  signature regprocedure;
-  body text;
+  expected record;
+  fn pg_catalog.pg_proc;
+  definition text;
 BEGIN
-  FOREACH signature IN ARRAY ARRAY[
-    'public.wealth_overview_read()'::regprocedure,
-    'public.wealth_overview_week_read()'::regprocedure,
-    'public.wealth_budget_month(date)'::regprocedure,
-    'public.allocate_general_savings(uuid,numeric,uuid)'::regprocedure
-  ] LOOP
-    body := pg_get_functiondef(signature);
-    IF position('FROM public.money_entries ' in body)=0
-       OR NOT (SELECT prosecdef FROM pg_proc WHERE oid=signature) THEN
-      RAISE EXCEPTION 'Review installed ledger reader %',signature;
+  FOR expected IN SELECT * FROM (VALUES
+    ('public.wealth_overview_read()', false, 's', NULL::text[],
+     '83d3b1150fe6504911753d5a66a93d2129c4b81cf5095d7594799433fa777250'),
+    ('public.wealth_overview_week_read()', true, 's', NULL::text[],
+     '0b2635e0a549834cb80893a736aaf5ea6d34f05b31fcffbc321c6b6999ab91b6'),
+    ('public.wealth_budget_month(date)', false, 'v', ARRAY['p_month'],
+     '9b21b29e80863b755991dbf8c01e26256dfd244f3ed7fb27f41bb2fe10b090c2'),
+    ('public.allocate_general_savings(uuid,numeric,uuid)', false, 'v',
+     ARRAY['p_target_id','p_amount','p_request_id'],
+     'd7c6d45a68025a902cc79d416061c9f80848899abfbfb2521dd9dd7099d63475')
+  ) AS readers(signature,optional,volatility,arguments,source_hash) LOOP
+    SELECT * INTO fn FROM pg_catalog.pg_proc
+      WHERE oid=to_regprocedure(expected.signature);
+    IF NOT FOUND THEN
+      IF expected.optional AND NOT EXISTS (
+        SELECT FROM pg_catalog.pg_proc WHERE pronamespace='public'::regnamespace
+          AND proname='wealth_overview_week_read'
+      ) THEN CONTINUE; END IF;
+      RAISE EXCEPTION 'Missing or incompatible ledger reader %',expected.signature;
     END IF;
-    EXECUTE replace(replace(body, 'FROM public.money_entries ', 'FROM crystrack_overview.active_entries '),
-      E'FROM public.money_entries\n', E'FROM crystrack_overview.active_entries\n');
+
+    IF fn.prokind<>'f' OR fn.prolang<>(SELECT oid FROM pg_catalog.pg_language WHERE lanname='plpgsql')
+       OR fn.prorettype<>'jsonb'::regtype OR fn.proretset OR fn.proisstrict
+       OR fn.proleakproof OR fn.proparallel<>'u' OR fn.prosupport<>0
+       OR fn.provolatile::text<>expected.volatility OR NOT fn.prosecdef
+       OR fn.proconfig IS DISTINCT FROM ARRAY['search_path=""']
+       OR fn.proargnames IS DISTINCT FROM expected.arguments
+       OR pg_get_expr(fn.proargdefaults,0) IS DISTINCT FROM
+          (CASE WHEN fn.proname='wealth_budget_month' THEN 'NULL::date' END)
+       OR encode(sha256(convert_to(replace(fn.prosrc,E'\r\n',E'\n'),'UTF8')),'hex')<>expected.source_hash
+    THEN RAISE EXCEPTION 'Review installed ledger reader %',expected.signature; END IF;
+
+    -- CREATE OR REPLACE keeps the original owner, grants, OID and attributes.
+    definition:=pg_get_functiondef(fn.oid);
+    EXECUTE replace(definition,'FROM public.money_entries','FROM crystrack_overview.active_entries');
   END LOOP;
 END $$;
 

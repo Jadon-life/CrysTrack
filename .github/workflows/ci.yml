@@ -198,3 +198,39 @@ jobs:
       - name: Stop local Supabase
         if: always()
         run: npm run local:stop
+
+  pg17-migration-rehearsal:
+    name: PostgreSQL 17 / 0051–0056 (0032 ${{ matrix.weekly }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        weekly: [absent, present]
+    defaults:
+      run:
+        working-directory: crystrack
+    env:
+      CRYSTRACK_MIGRATION_REHEARSAL: '0050'
+      DATABASE_URL: ''
+      NEXT_PUBLIC_SUPABASE_URL: ''
+      SUPABASE_ACCESS_TOKEN: ''
+      SUPABASE_SERVICE_ROLE_KEY: ''
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Includes the pinned pre-September migrations 0006–0010.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 26
+      - name: Install pinned local Supabase CLI
+        run: python3 scripts/install-local-supabase.py
+      - name: Start fresh loopback Supabase without candidate migrations
+        run: node scripts/local-supabase.mjs start
+      - name: Build historical 0050, test rollback and apply 0051–0056
+        run: node tests/pg17-upgrade.mjs ${{ matrix.weekly }}
+      - name: Stop disposable stack
+        if: always()
+        run: node scripts/local-supabase.mjs stop
