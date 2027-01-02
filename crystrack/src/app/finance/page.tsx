@@ -1,22 +1,9 @@
 'use client';
 
+import { MomentField } from '@/components/shared/moment-field';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import {
-  ArrowDownRight,
-  ArrowUpRight,
-  Banknote,
-  CircleDollarSign,
-  HandCoins,
-  PiggyBank,
-  Plus,
-  ReceiptText,
-  ShieldCheck,
-  Target,
-  TrendingDown,
-  TrendingUp,
-  WalletCards,
-} from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Money as Banknote, CurrencyDollar as CircleDollarSign, HandCoins, PiggyBank, Plus, Receipt as ReceiptText, ShieldCheck, Target, TrendDown as TrendingDown, TrendUp as TrendingUp, Wallet as WalletCards } from '@phosphor-icons/react';
 import { GlassCard } from '@/components/shared/glass-card';
 import { Button } from '@/components/ui/button';
 import { MoneyAmount } from '@/components/wealth/money-amount';
@@ -367,9 +354,7 @@ export default function WealthPage() {
   return (
     <div className="arctic-secondary arctic-wealth space-y-4 pb-8">
       <div className="page-head">
-        <span className="proto-eyebrow">Know where it goes</span>
         <h1>Money, counted.</h1>
-        <p>Your balance, spending and savings. Clear enough to make the next decision.</p>
       </div>
 
       {summary && (
@@ -610,7 +595,7 @@ export default function WealthPage() {
             </select>
             <label htmlFor="wealth-entry-amount" className="block text-xs font-semibold text-white/85 mt-3 mb-1.5">Amount ({entryCurrency}) *</label>
             <input id="wealth-entry-amount" aria-label={`Amount (${entryCurrency})`} aria-describedby="manual-money-hint" inputMode="decimal" type="text" value={entry.amount} onChange={(event) => setEntry((current) => ({ ...current, amount: event.target.value }))} placeholder={entryCurrency==='USD'?'e.g. 30.00':'e.g. 30000'} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
-            <AmountShortcuts currency={entryCurrency} onSelect={(amount) => setEntry((current) => ({ ...current, amount }))} />
+            <AmountShortcuts value={entry.amount} currency={entryCurrency} onSelect={(amount) => setEntry((current) => ({ ...current, amount }))} />
             <p id="manual-money-hint" role="status" className="mt-2 text-xs text-[var(--theme-text-muted)]">
               {entryCurrency==='NGN'? manualMoneyHint : rate && !rate.stale
                 ? `Saved as ${sourceAmountToNgn(entry.amount, 'USD', rate.usdNgn)?.ngn ?? '—'} NGN at $1 = ₦${rate.usdNgn.toLocaleString('en-NG')}; original USD and quote are noted on the transaction.`
@@ -648,7 +633,7 @@ export default function WealthPage() {
           )}
           <div>
             <label htmlFor="finance-create-4" className="block text-xs font-semibold text-white/85 mb-1.5">Date</label>
-            <input id="finance-create-4" type="date" value={entry.date} onChange={(event) => setEntry((current) => ({ ...current, date: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" />
+            <MomentField id="finance-create-4" type="date" value={entry.date} onChange={(event) => setEntry((current) => ({ ...current, date: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" />
           </div>
         </div>
       </CreateModal>
@@ -700,11 +685,11 @@ export default function WealthPage() {
 
       <CreateModal isOpen={showTarget} onClose={() => setShowTarget(false)} title="Create savings goal" onSubmit={saveTarget}>
         <div className="space-y-4">
-          <p className="text-xs text-[var(--theme-text-muted)]">{manualMoneyHint}</p>
-          <input value={target.title} onChange={(event) => setTarget((current) => ({ ...current, title: event.target.value }))} placeholder="Goal name" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
-          <input type="number" step="0.01" inputMode="decimal" value={target.targetAmount} onChange={(event) => setTarget((current) => ({ ...current, targetAmount: event.target.value }))} placeholder="Target amount in NGN" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
-          <input type="date" value={target.deadline} onChange={(event) => setTarget((current) => ({ ...current, deadline: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" />
-          <textarea value={target.description} onChange={(event) => setTarget((current) => ({ ...current, description: event.target.value }))} placeholder="What is this savings goal for?" className="w-full h-20 resize-none bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" />
+          <label htmlFor="saving-title">Goal name</label><input id="saving-title" value={target.title} onChange={(event) => setTarget((current) => ({ ...current, title: event.target.value }))} placeholder="Goal name" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
+          <label htmlFor="saving-target">Target amount (₦)</label><input id="saving-target" type="number" step="0.01" inputMode="decimal" value={target.targetAmount} onChange={(event) => setTarget((current) => ({ ...current, targetAmount: event.target.value }))} placeholder="Target amount in NGN" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
+          <AmountShortcuts currency="NGN" target value={target.targetAmount} onSelect={targetAmount=>setTarget(current=>({...current,targetAmount}))}/>
+          <label htmlFor="saving-date">Target date (optional)</label><MomentField id="saving-date" type="date" value={target.deadline} onChange={(event) => setTarget((current) => ({ ...current, deadline: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" />
+          <details className="arctic-advanced"><summary>More options</summary><textarea value={target.description} onChange={(event) => setTarget((current) => ({ ...current, description: event.target.value }))} placeholder="What is this savings goal for?" className="w-full h-20 resize-none bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" /></details>
         </div>
       </CreateModal>
 
@@ -724,7 +709,7 @@ export default function WealthPage() {
           </select>
           <input value={debt.counterparty} onChange={(event) => setDebt((current) => ({ ...current, counterparty: event.target.value }))} placeholder="Name" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
           <input type="number" step="0.01" inputMode="decimal" value={debt.amount} onChange={(event) => setDebt((current) => ({ ...current, amount: event.target.value }))} placeholder="Amount in NGN" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
-          <input type="date" value={debt.dueDate} onChange={(event) => setDebt((current) => ({ ...current, dueDate: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" />
+          <MomentField type="date" value={debt.dueDate} onChange={(event) => setDebt((current) => ({ ...current, dueDate: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" />
           <textarea value={debt.note} onChange={(event) => setDebt((current) => ({ ...current, note: event.target.value }))} placeholder="Optional note" className="w-full h-20 resize-none bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" />
         </div>
       </CreateModal>
@@ -756,7 +741,7 @@ export default function WealthPage() {
             <option value="yearly" className="bg-[#0B2A3D]">Yearly</option>
             <option value="irregular" className="bg-[#0B2A3D]">Irregular / no fixed schedule</option>
           </select>
-          <input type="date" value={expected.expectedOn} onChange={(event) => setExpected((current) => ({ ...current, expectedOn: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" />
+          <MomentField type="date" value={expected.expectedOn} onChange={(event) => setExpected((current) => ({ ...current, expectedOn: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" />
           <input value={expected.timingHint} onChange={(event) => setExpected((current) => ({ ...current, timingHint: event.target.value }))} placeholder="Timing hint, e.g. last week of the month" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" />
           <select value={expected.category} onChange={(event) => setExpected((current) => ({ ...current, category: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white">
             <option value="" className="bg-[#0B2A3D]">Category (optional)</option>

@@ -1,4 +1,5 @@
 'use client';
+import { MomentField } from '@/components/shared/moment-field';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useAuth } from '@/components/layout/auth-provider';
@@ -231,7 +232,7 @@ function OwnedCsv({ owner, onChange }: { owner: string; onChange: () => Promise<
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <label className="text-sm">
               Export from
-              <input
+              <MomentField
                 className={control}
                 type="date"
                 value={from}
@@ -240,7 +241,7 @@ function OwnedCsv({ owner, onChange }: { owner: string; onChange: () => Promise<
             </label>
             <label className="text-sm">
               Export through
-              <input
+              <MomentField
                 className={control}
                 type="date"
                 value={to}

@@ -1,20 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import {
-  AlertTriangle,
-  CalendarClock,
-  FileText,
-  Loader2,
-  MapPin,
-  Megaphone,
-  MessageCircle,
-  ShieldCheck,
-  ShieldQuestion,
-  Upload,
-  Users,
-  Wallet,
-} from 'lucide-react';
+import { Warning as AlertTriangle, CalendarDots as CalendarClock, FileText, CircleNotch as Loader2, MapPin, Megaphone, ChatCircle as MessageCircle, ShieldCheck, ShieldWarning as ShieldQuestion, Upload, Users, Wallet } from '@phosphor-icons/react';
 import { GlassCard } from '@/components/shared/glass-card';
 import { WhatsAppListenerPanel } from '@/components/whatsapp/whatsapp-listener-panel';
 import { TelegramConnectPanel } from '@/components/settings/telegram-connect';

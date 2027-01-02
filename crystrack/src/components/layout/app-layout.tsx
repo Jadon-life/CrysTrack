@@ -3,7 +3,7 @@
 import React from 'react';
 import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
-import { Loader2 } from 'lucide-react';
+import { CircleNotch as Loader2 } from '@phosphor-icons/react';
 import { ArcticShell } from './arctic-shell';
 import { useTheme } from './theme-provider';
 import { isRestrictedPreview } from '@/lib/preview/mode';
@@ -37,6 +37,23 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
   const [profileReady, setProfileReady] = React.useState<string | null>(null);
 
+  React.useEffect(() => {
+    const viewport=window.visualViewport;
+    if (!viewport) return;
+    function measure() {
+      if (!viewport) return;
+      const root=document.documentElement.style;
+      root.setProperty('--visible', viewport.height+'px');
+      root.setProperty('--keyboard', Math.max(0,innerHeight-viewport.height-viewport.offsetTop)+'px');
+    }
+    measure();
+    viewport.addEventListener('resize',measure);
+    viewport.addEventListener('scroll',measure);
+    return ()=>{
+      viewport.removeEventListener('resize',measure);
+      viewport.removeEventListener('scroll',measure);
+    };
+  },[]);
   React.useEffect(() => {
     if (!loading && !user && !isAuthPage) router.push('/auth');
   }, [user, loading, isAuthPage, router]);

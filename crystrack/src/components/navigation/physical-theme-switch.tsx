@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Moon, Sun } from 'lucide-react';
+import { Moon, Sun } from '@phosphor-icons/react';
 import { useTheme } from '@/components/layout/theme-provider';
 import type { Rocker3D, RockerPalette } from '@/lib/three-rocker';
 

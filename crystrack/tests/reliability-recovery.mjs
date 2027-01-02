@@ -203,7 +203,9 @@ export async function verifyMoneyAndControls(browser,admin) {
   await page.getByRole('button',{name:'Edit task',exact:true}).click();
   const editor=page.getByRole('dialog');
   await editor.getByLabel('Task name').fill('Collect campus card');
-  await editor.getByLabel('Date',{exact:true}).fill('2030-06-05');
+  await editor.locator('.moment-trigger').click();
+  await page.getByLabel('Date YYYY-MM-DD').fill('2030-06-05');
+  await page.locator('.moment-panel').getByText('Apply',{exact:true}).click();
   await editor.getByLabel('Date meaning').selectOption('deadline');
   await editor.getByRole('button',{name:'Save',exact:true}).click();
   await editor.waitFor({state:'hidden'});

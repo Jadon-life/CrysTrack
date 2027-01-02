@@ -65,6 +65,7 @@ BEGIN
     RAISE EXCEPTION 'Invalid goal' USING ERRCODE='22023';
   END IF;
   UPDATE public.goals SET title=btrim(p_title),status=CASE WHEN p_done THEN 'completed' ELSE 'active' END,
+    completed_at=CASE WHEN NOT p_done THEN NULL WHEN status='completed' THEN completed_at ELSE now() END,
     lifecycle_revision=lifecycle_revision+1
     WHERE user_id=u AND id=p_id AND status IN ('active','completed') AND lifecycle_revision=p_revision
     RETURNING * INTO STRICT g;

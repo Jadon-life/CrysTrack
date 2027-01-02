@@ -1,25 +1,9 @@
 'use client';
 
+import { MomentField } from '@/components/shared/moment-field';
 import React, { useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import {
-  CalendarClock,
-  Check,
-  Gauge,
-  GraduationCap,
-  HandCoins,
-  History,
-  Repeat,
-  ListTodo,
-  Loader2,
-  PiggyBank,
-  Receipt,
-  Sparkles,
-  StickyNote,
-  Target,
-  Wallet,
-  X,
-} from 'lucide-react';
+import { CalendarDots as CalendarClock, Check, Gauge, GraduationCap, HandCoins, ClockCounterClockwise as History, Repeat, ListChecks as ListTodo, CircleNotch as Loader2, PiggyBank, Receipt, Note as StickyNote, Target, Wallet, X } from '@phosphor-icons/react';
 import { fetcher, isQueued, post } from '@/lib/api';
 
 // Dump brain UI: one box, dump anything in your own words (one item or many
@@ -447,7 +431,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
       <div className="relative">
       {!command && <>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="proto-pin is-live"><Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> Dump brain</span>
+        <span className="proto-pin is-live">Dump</span>
         <span className="proto-pin">Nothing saved until you confirm</span>
       </div>
       <p className="mt-4 text-3xl font-extrabold tracking-tight text-white">Dump it <span className="proto-serif">here.</span></p>
@@ -570,10 +554,10 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
             <div className="dump-review-header flex items-start justify-between gap-3">
               <div>
                 <Dialog.Title className="text-2xl font-semibold tracking-tight text-white">
-                  Check before saving
+                  Review your Dump
                 </Dialog.Title>
                 <Dialog.Description className="mt-1 text-sm text-[var(--muted)]">
-                  {reviewItems.length} item{reviewItems.length === 1 ? '' : 's'} {reviewIds === null ? 'waiting for your review' : 'from this dump'}. Check each reading before confirming.
+                  {reviewItems.length} item{reviewItems.length === 1 ? '' : 's'} {reviewIds === null ? 'waiting for your review' : 'from this dump'}.
                 </Dialog.Description>
               </div>
               <button
@@ -620,8 +604,8 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                       </p>
                       <p className="mt-0.5 text-xs text-[var(--theme-text-muted)]">
                         {`→ ${meta.destination}`}
-                        {effectiveType !== 'task' && item.amount != null
-                          ? ` · ${item.extracted?.amountApproximate ? 'about ' : ''}${CURRENCY_SYMBOL[item.currency ?? 'NGN'] ?? '₦'}${Number(item.amount).toLocaleString('en-NG')}`
+                        {effectiveType !== 'task' && (item.amount != null || fieldEdits[item.id]?.amount)
+                          ? ` · ${item.extracted?.amountApproximate ? 'about ' : ''}${CURRENCY_SYMBOL[item.currency ?? 'NGN'] ?? '₦'}${Number((fieldEdits[item.id]?.amount||String(item.amount)).replace(/,/g,'')).toLocaleString('en-NG',{maximumFractionDigits:2})}`
                           : ''}
                         {item.course_code ? ` · ${item.course_code}` : ''}
                         {item.extracted?.frequency ? ` · ${item.extracted.frequency.replace('_', ' ')}` : ''}
@@ -633,22 +617,18 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                           ? ` · ${fieldEdits[item.id]?.eventDate ?? item.event_date}${(datedTask ? timing.startsWith('tentative') : fieldEdits[item.id]?.eventDate === undefined && item.date_certainty !== 'confirmed') ? ' (tentative)' : ''}`
                           : ' · no date stated'}
                         {item.extracted?.semantic?.temporal?.clockTime && ` · ${item.extracted.semantic.temporal.clockTime} ${item.extracted.semantic.timezone}`}
-                        {` · ${confidenceLabel(item)}`}
+
                       </p>
                       {item.extracted?.question && (
                         <p className="mt-1 rounded-lg bg-[#A9E4F7]/15 px-2 py-1 text-xs font-semibold leading-snug text-[#E6F8FF]">
                           {item.extracted.question}
                         </p>
                       )}
-                      <p className="dump-review-original">Original: {item.raw_segment}</p>
-                      {item.reasons?.length > 0 && (
-                        <details className="mt-1 text-xs leading-snug text-[var(--muted)]"><summary className="cursor-pointer">Why CrysTrack read it this way</summary><p className="mt-1">
-                          {[...item.reasons]
-                            .sort((a, b) => Number(b.startsWith('Learned from your correction')) - Number(a.startsWith('Learned from your correction')))
-                            .slice(0, 3)
-                            .join(' · ')}
-                        </p></details>
-                      )}
+                      {datedTask && (fieldEdits[item.id]?.eventDate??item.event_date)&&<p className="sub">{timing.includes('deadline')?'Deadline':'Scheduled'}</p>}
+                      {item.extracted?.semantic?.disposition==='blocked'&&<p className="dump-review-uncertainty">Cannot file this item. Check the original wording.</p>}
+                      {notSure&&<p className="dump-review-uncertainty">Check this interpretation</p>}
+                      {effectiveType==='debt'&&<p className="dump-review-uncertainty">{fieldEdits[item.id]?.debtMovement||'Choose debt status in Edit'}</p>}
+                      <details className="dump-edit"><summary>Edit</summary>
                       <div className="mt-2 flex flex-wrap gap-1.5">
                         <label className="sr-only" htmlFor={`dump-title-${item.id}`}>Correct title for {item.title}</label>
                         <input
@@ -676,7 +656,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                           <option value="tentative-deadline">Tentative deadline</option><option value="tentative-scheduled">Tentative plan</option>
                         </select>}
                         <label className="sr-only" htmlFor={`dump-date-${item.id}`}>Correct date for {item.title}</label>
-                        <input
+                        <MomentField
                           id={`dump-date-${item.id}`}
                           type="date"
                           value={fieldEdits[item.id]?.eventDate ?? item.event_date ?? ''}
@@ -684,13 +664,6 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                           className="min-h-10 rounded-lg border border-white/10 bg-black/30 px-2 text-xs text-white"
                         />
                       </div>
-                      <p className="mt-1 text-[11px] text-white/45">Fix anything wrong — CrysTrack learns from your correction.</p>
-                      {notSure && (
-                        <span className="dump-review-uncertainty mt-1 inline-block rounded-full px-2 py-0.5 text-xs font-semibold">
-                          Not sure — check me
-                        </span>
-                      )}
-                    </div>
                     {effectiveType === 'debt' && (
                       <>
                         <label className="sr-only" htmlFor={`dump-counterparty-${item.id}`}>
@@ -744,6 +717,19 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
                         </option>
                       ))}
                     </select></>}
+                      </details>
+                      <details className="dump-source"><summary>Original and interpretation</summary><p className="sub">CrysTrack learns from your correction.</p>
+                      <p className="dump-review-original">Original: {item.raw_segment}</p>
+                      {item.reasons?.length > 0 && (
+                        <details className="mt-1 text-xs leading-snug text-[var(--muted)]"><summary className="cursor-pointer">Why CrysTrack read it this way</summary><p className="mt-1">
+                          {[...item.reasons]
+                            .sort((a, b) => Number(b.startsWith('Learned from your correction')) - Number(a.startsWith('Learned from your correction')))
+                            .slice(0, 3)
+                            .join(' · ')}
+                        </p></details>
+                      )}
+                      </details>
+                    </div>
                     <button
                       type="button"
                       onClick={() => void actOne(item, 'confirm')}
@@ -784,7 +770,7 @@ export function DumpBox({ variant = 'hero', compactOpen = false, onCompactOpenCh
               </button>
               <button type="button" onClick={() => void cancelReview()} disabled={confirmingAll || actingId !== null} className="mt-2 min-h-11 w-full rounded-lg text-sm text-[var(--text)] underline underline-offset-4">Cancel dump</button>
               <p className="mt-2 text-center text-xs text-[var(--theme-text-muted)]">
-                Nothing is filed until you confirm. Cancel discards the unconfirmed items in this review.
+                Cancel discards the unconfirmed items in this review.
               </p>
             </div>
           </Dialog.Content>

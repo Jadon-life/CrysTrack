@@ -224,8 +224,9 @@ test('signed-in browser verifies timed Dump filing and single-count savings and 
 
     const card = page.locator('li.proto-dump-card').first();
     await card.waitFor({ state: 'visible' });
+    await card.locator('.dump-edit summary').click();
     assert.equal(await card.locator('input[id^="dump-title-"]').inputValue(), 'Finish Writing');
-    assert.equal(await card.locator('input[type="date"]').inputValue(), '2026-12-27');
+    assert.equal(await card.locator('.moment-trigger').innerText(), 'Sun, 27 Dec 2026');
     assert.equal(await card.locator('select[aria-label^="Date meaning"]').inputValue(), 'deadline');
     assert.match(await card.innerText(), /23:00 Africa\/Lagos/);
 

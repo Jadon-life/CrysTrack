@@ -1,16 +1,11 @@
 'use client';
+import {AnnualActivity} from '@/components/dashboard/activity';
 import { routineOnDay } from '@/lib/calendar-date';
 import { formatDate } from '@/lib/utils';
 
 import React, { useEffect, useMemo, useState, useRef } from 'react';
 import Link from 'next/link';
-import {
-  Check,
-  Loader2,
-  RotateCcw,
-  ChevronRight,
-  Leaf,
-} from 'lucide-react';
+import { Check, CircleNotch as Loader2, ArrowCounterClockwise as RotateCcw, CaretRight as ChevronRight, Leaf } from '@phosphor-icons/react';
 import { useAuth } from '@/components/layout/auth-provider';
 import { useTheme } from '@/components/layout/theme-provider';
 import { fetcher, isQueued, patch, post } from '@/lib/api';
@@ -463,6 +458,7 @@ export default function DashboardPage() {
           </section>
         </div>
       </div>
+      {dayContext && <AnnualActivity today={dayContext.dateKey}/>}
 
     </div>
   );

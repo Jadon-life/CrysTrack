@@ -6,7 +6,7 @@ import { isRestrictedPreview } from '@/lib/preview/mode';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
-import { Mail, Lock, Eye, EyeOff, Loader2 } from 'lucide-react';
+import { Envelope as Mail, Lock, Eye, EyeSlash as EyeOff, CircleNotch as Loader2 } from '@phosphor-icons/react';
 import { AuthBrand } from '@/components/auth/auth-brand';
 import { AuthPanel } from '@/components/auth/auth-panel';
 

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Check, Circle, Minus, RefreshCw } from 'lucide-react';
+import { Check, Circle, Minus, ArrowsClockwise as RefreshCw } from '@phosphor-icons/react';
 import { GlassCard } from '@/components/shared/glass-card';
 import { fetcher } from '@/lib/api';
 import { latestDailyRead, loadTodayStreak, nextDailyBoundary, type TodayStreakView } from '@/lib/today-streak';

@@ -71,7 +71,7 @@ try {
   assert.equal(Number(item.amount), 3000);
   assert.equal(item.extracted.counterparty, 'Dara');
   assert.equal(Object.hasOwn(item.extracted, 'shadow'), false);
-  const dialog = a.page.getByRole('dialog', { name: 'Check before saving' });
+  const dialog = a.page.getByRole('dialog', { name: 'Review your Dump' });
   await dialog.waitFor();
   const wealth = await get(a, '/api/wealth');
   assert.equal(wealth.reporting.ledgerCount, 0);

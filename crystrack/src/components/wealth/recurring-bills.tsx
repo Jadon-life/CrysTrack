@@ -1,4 +1,5 @@
 'use client';
+import { MomentField } from '@/components/shared/moment-field';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useAuth } from '@/components/layout/auth-provider';
@@ -711,7 +712,7 @@ function OwnedBills({ currency, rate, ledgerRevision, onChange }: Props) {
                     </label>
                     <label className="block text-sm">
                       First due date
-                      <input
+                      <MomentField
                         required
                         type="date"
                         value={fields.firstDue}
@@ -721,7 +722,7 @@ function OwnedBills({ currency, rate, ledgerRevision, onChange }: Props) {
                     </label>
                     <label className="block text-sm">
                       End date (optional)
-                      <input
+                      <MomentField
                         type="date"
                         value={fields.endDate ?? ''}
                         onChange={(e) =>

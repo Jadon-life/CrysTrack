@@ -81,6 +81,7 @@ test('one-off creation uses the existing dated definition, recurrence still uses
   };
   const { POST } = load('src/app/api/tasks/route.ts', {
     '@/lib/supabase/server': { createClient: () => client },
+    '@/lib/assignments': load('src/lib/assignments.ts'),
     '@/lib/daily-records': load('src/lib/daily-records.ts'),
     '@/lib/daily-records-server': { dailyContext: async () => ({ day:'2026-12-23' }) },
   });
@@ -124,6 +125,7 @@ test('timed task reload retains the capture clock independently of the viewer', 
   };
   const {GET} = load('src/app/api/tasks/route.ts', {
     '@/lib/supabase/server':{createClient:()=>client},
+    '@/lib/assignments': load('src/lib/assignments.ts'),
     '@/lib/daily-records': load('src/lib/daily-records.ts'),
     '@/lib/daily-records-server':{dailyContext:()=>({day:'2026-12-23'}), dailyWindow:()=>({records:[]})},
   });
@@ -159,6 +161,7 @@ test('undated task reads and retries use definition revisions, never a daily rec
   };
   const {GET,PATCH} = load('src/app/api/tasks/route.ts', {
     '@/lib/supabase/server':{createClient:()=>client},
+    '@/lib/assignments': load('src/lib/assignments.ts'),
     '@/lib/daily-records': load('src/lib/daily-records.ts'),
     '@/lib/daily-records-server':{dailyContext:()=>({day:'2026-12-23'}), dailyWindow:()=>({records:[]})},
   });

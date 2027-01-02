@@ -2,7 +2,7 @@
 import React, { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import * as Dialog from '@radix-ui/react-dialog';
-import { ArrowRight, Check, Clock, Leaf, Loader2, MapPin, Play, X } from 'lucide-react';
+import { ArrowRight, Check, Clock, Leaf, CircleNotch as Loader2, MapPin, Play, X } from '@phosphor-icons/react';
 import { fetcher } from '@/lib/api';
 import { clock, detailedClassesForWeekday, type CalendarCourse, type DetailedClass, type TimetableEntry } from '@/lib/calendar-classes';
 import { dayInTimezone } from '@/lib/today-progress';

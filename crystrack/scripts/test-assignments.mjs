@@ -131,8 +131,18 @@ try {
     .getByLabel('Description', { exact: true })
     .fill('Read a chapter, then practice two questions. Synthetic data only.');
   const future = new Date(Date.now() + 2 * 86400000);
-  await dialog.locator('#assignment-deadline').fill(input(future));
-  await dialog.getByLabel('Subject / category', { exact: true }).fill('MTH 101');
+  async function selectDeadline(value){
+    await dialog.locator('#assignment-deadline').click();
+    const [day,time]=value.split('T'), [hour,minute]=time.split(':');
+    const picker=page.locator('.moment-panel');
+    await picker.getByLabel('Date YYYY-MM-DD').fill(day);
+    await picker.getByLabel('Hour').fill(String(Number(hour)%12||12));
+    await picker.getByLabel('Minute').fill(minute);
+    await picker.getByText(+hour>=12?'PM':'AM',{exact:true}).click();
+    await picker.getByText('Apply',{exact:true}).click();
+  }
+  await selectDeadline(input(future));
+  await dialog.getByLabel('Course or subject', { exact: true }).fill('MTH 101');
   await dialog.getByLabel('Telegram', { exact: true }).check();
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await dialog.waitFor({ state: 'hidden' });
@@ -171,7 +181,7 @@ try {
   dialog = page.getByRole('dialog', { name: 'Edit assignment' });
   await dialog.waitFor();
   await dialog.getByLabel('Title *', { exact: true }).fill('Synthetic revised assignment');
-  await dialog.locator('#assignment-deadline').fill(input(new Date(Date.now() - 2 * 3600000)));
+  await selectDeadline(input(new Date(Date.now() - 2 * 3600000)));
   await dialog.getByLabel('Priority', { exact: true }).selectOption('high');
   await dialog
     .getByLabel('Custom offset in minutes (0–43200, up to 12 selected)', { exact: true })

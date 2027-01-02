@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { CalendarDays, Check, ChevronLeft, ChevronRight, ClipboardList, Loader2, MapPin } from 'lucide-react';
+import { CalendarBlank as CalendarDays, Check, CaretLeft as ChevronLeft, CaretRight as ChevronRight, ClipboardText as ClipboardList, CircleNotch as Loader2, MapPin } from '@phosphor-icons/react';
 import { fetcher, patch, post } from '@/lib/api';
 import { isRestrictedPreview } from '@/lib/preview/mode';
 import { dayInTimezone } from '@/lib/today-progress';
@@ -187,9 +187,7 @@ export default function CalendarPage() {
   return (
     <div className="arctic-secondary arctic-calendar space-y-6" data-calendar-state={assignmentMonth===monthKey?'ready':'loading-deadlines'}>
       <header className="page-head">
-        <span className="proto-eyebrow">A clearer view</span>
         <h1>Calendar, with the timetable.</h1>
-        <p>Classes, deadlines and dated tasks, together. Nothing guessed.</p>
       </header>
       {error&&<p className="sub" role="alert">{error}</p>}
       <div className="arctic-calendar-layout">
