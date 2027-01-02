@@ -9,7 +9,7 @@ const compiled = ts.transpileModule(source, {
   reportDiagnostics: true,
 });
 assert.deepEqual(compiled.diagnostics || [], []);
-const { dayInTimezone, summarizeToday, nextTodayTaskStatus, groupTodayTasks, dueSoonAssignments } =
+const { isOpenTask, isDueToday, dayInTimezone, summarizeToday, nextTodayTaskStatus, groupTodayTasks, dueSoonAssignments } =
   await import('data:text/javascript;charset=utf-8,' + encodeURIComponent(compiled.outputText));
 
 test('saved-timezone date wins over device/server clock near midnight', () => {
@@ -60,4 +60,17 @@ test('upcoming work only includes due-soon or overdue items, earliest first', ()
     { deadline: '2026-10-18T00:00:00Z', computed_status: 'due_today' },
   ];
   assert.deepEqual(dueSoonAssignments(data).map((d) => d.computed_status), ['overdue', 'due_today', 'due_soon']);
+});
+
+test('all open work agrees across screens while progress only counts firm work today', () => {
+  const day='2026-12-27';
+  const tasks=[
+    {task_date:'2026-12-28'}, {task_undated:true}, {task_date:'2026-12-26'},
+    {task_date:day}, {task_date:day,task_tentative:true},
+    {scheduled_today:true,today_status:'skipped'}, {task_date:day,today_status:'completed'},
+    {scheduled_today:true,today_status:'pending'}, {today_status:'missed'},
+  ].map((t,i)=>({...t,id:String(i),daily_day:day}));
+  assert.deepEqual(tasks.filter(isOpenTask).map(t=>t.id),['0','1','2','3','4','7']);
+  assert.deepEqual(tasks.filter(isDueToday).map(t=>t.id),['3','5','6','7']);
+  assert.deepEqual(summarizeToday(tasks),{total:4,completed:1,skipped:1,remaining:2,percent:25,allDone:false});
 });

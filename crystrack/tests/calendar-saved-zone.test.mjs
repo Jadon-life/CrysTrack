@@ -17,7 +17,7 @@ const compile = (path, dependencies = {}) => {
   return fixtureModule.exports;
 };
 const today = compile('src/lib/today-progress.ts');
-const { calendarDeadlineDay } = compile('src/lib/calendar-date.ts', { './today-progress': today });
+const { calendarDeadlineDay, routineOnDay } = compile('src/lib/calendar-date.ts', { './today-progress': today });
 
 test('deadline instants resolve to the owner scheduling day at opposite UTC boundaries', () => {
   assert.deepEqual(today.dayInTimezone('Africa/Lagos', new Date('2026-10-21T23:30:00Z')), { dateKey: '2026-10-22', weekday: 4 });
@@ -51,4 +51,14 @@ test('calendar requests authoritative saved timezone before task read; deadlines
   assert.match(source, /calendarDeadlineDay\(value, timezone\)/);
   assert.match(source, /const today = key === todayKey;/);
   assert.doesNotMatch(source, /dateKey\(new Date\(\)\).*new Date\(\)\.getDay\(\)/);
+});
+
+test('Today and Calendar project inclusive local starts and exclusive local ends', () => {
+  const slot = {weekday:4, start_date:'2026-12-30T23:30:00Z', end_date:'2027-01-06T23:30:00Z'};
+  assert.equal(routineOnDay(slot,'2026-12-31',4,'Africa/Lagos'),true);
+  assert.equal(routineOnDay(slot,'2027-01-07',4,'Africa/Lagos'),false);
+  assert.equal(routineOnDay({...slot,end_date:null},'2027-01-07',4,'Africa/Lagos'),true);
+  assert.equal(routineOnDay({...slot,start_date:'invalid'},'2026-12-31',4,'Africa/Lagos'),false);
+  assert.equal(routineOnDay({...slot,weekday:3},'2026-12-30',3,'Africa/Lagos'),false);
+  assert.equal(routineOnDay({...slot,weekday:3},'2026-12-30',3,'America/New_York'),true);
 });

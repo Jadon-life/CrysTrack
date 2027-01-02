@@ -1,5 +1,5 @@
 import { classifySegment, cleanDumpTitle, type DumpCorrection, type DumpItemType, type SortDumpOptions } from '../dump-sorter';
-import type { Frame } from './frames';
+import { courseSubject, type Frame } from './frames';
 
 export const moneyTypes = new Set<DumpItemType>(['income','expense','bill','budget','expected','debt']);
 
@@ -7,7 +7,7 @@ function education(text: string): DumpItemType | undefined {
   if (/\b(test|check|try)\s+(?:my\s+)?(?:website|site|app|code|phone|wifi|device)\b/i.test(text)) return 'task';
   if (/^(?:i\s+)?(?:study|revise|practice)\b/i.test(text) && /\b(exam|test|quiz|course|subject|paper)\b/i.test(text)) return 'task';
   if (/\b(?:assignment|homework|exam|test|quiz|coursework)\b/i.test(text) &&
-      (/\b(?:MTH|MATH|PHY|CSC|CHM|BIO|CPE|GST|ECO|ENG)\s*\d{2,4}\b/i.test(text) ||
+      ((text.match(/\b[A-Za-z]{2,4}[ -]?\d{2,4}\b/g) ?? []).some(courseSubject) ||
        /\b(?:assignment|homework|coursework|exam|quiz)\b/i.test(text) || /\bsubmit(?:ted)?\b/i.test(text))) return 'assignment';
   if (/\b(submit|submission|due)\b/i.test(text) && /\b(report|essay|project)\b/i.test(text)) return 'assignment';
   if (/\b(learn|master|become|improve|develop proficiency)\b/i.test(text) &&
@@ -213,6 +213,24 @@ export function resolve(f:Frame, now:Date, options:SortDumpOptions, memory:DumpC
       }
     }
     if (!p.date && p.dateCertainty==='tentative') p.title=p.title.replace(/\s+or$/i,'');
+  }
+  // Preserve the full clause as evidence. Only trim residue from the
+  // display title once the interpretation has already been established.
+  if (p.date && p.dateCertainty==='tentative' && (p.type==='assignment' || p.type==='task')) {
+    p.title=p.title.replace(/\s+(?:might|may|could)\s+be(?:\s+next)?$/i,'');
+  }
+  if (p.type==='expense' && p.amount && f.actor==='owner' && f.modality==='actual') {
+    p.title=p.title.replace(/^(?:i\s+)?spnt\s+(?:on\s+)?(?=\S)/i,'').replace(/^./,c=>c.toUpperCase());
+  }
+  if (p.type==='task' && p.durationHours===null) {
+    const minutes=[...f.raw.matchAll(/\bfor\s+(\d{1,4})\s+min(?:ute)?s?\b/gi)];
+    if (minutes.length===1 && +minutes[0][1]>0 && +minutes[0][1]<=1440) {
+      p.durationHours=Number(minutes[0][1])/60;
+    }
+  }
+  // Dump can persist all seven days or a single weekday, not a day set.
+  if (p.type==='task' && /\b(?:every\s+(?:weekday|weekend)|weekdays|weekends)\b/i.test(f.raw)) {
+    block='Choose the repeat days in Tasks. This schedule cannot be saved from Dump.';
   }
   return {f,p,role,block,clockTime,ask:ask ?? p.question};
 }

@@ -23,7 +23,8 @@ export async function GET() {
       .neq('status', 'completed'),
     supabase
       .from('money_entries')
-      .select('type, amount, date')
+      .select('type, amount, date, flow_kind', {count:'exact'})
+      .is('deleted_at', null)
       .eq('user_id', user.id)
       .gte('date', thirtyDaysAgo),
   ]);
@@ -31,6 +32,9 @@ export async function GET() {
   const firstError = tasksResult.error || goalsResult.error || assignmentsResult.error || financeResult.error;
   if (firstError) return NextResponse.json({ error: firstError.message }, { status: 500 });
 
+  if (financeResult.count !== financeResult.data?.length) {
+    return NextResponse.json({error:'Incomplete ledger. Check the full Wealth summary.'},{status:503});
+  }
   const taskIds = (tasksResult.data || []).map((task: any) => task.id);
   const taskResult = taskIds.length
     ? await supabase
@@ -61,9 +65,10 @@ export async function GET() {
   const totals = entries.reduce(
     (acc: { income: number; expense: number; saving: number }, entry: any) => {
       const amount = Number(entry.amount) || 0;
-      if (entry.type === 'income') acc.income += amount;
-      if (entry.type === 'expense') acc.expense += amount;
-      if (entry.type === 'saving') acc.saving += amount;
+      const kind = entry.flow_kind || entry.type;
+      if (kind === 'income') acc.income += amount;
+      if (kind === 'expense') acc.expense += amount;
+      if (kind === 'saving') acc.saving += amount;
       return acc;
     },
     { income: 0, expense: 0, saving: 0 },
@@ -92,7 +97,7 @@ export async function GET() {
       id: 'money-summary',
       type: 'finance',
       title: '30-Day Money Snapshot',
-      summary: `Recorded income: $${totals.income.toFixed(2)} · expenses: $${totals.expense.toFixed(2)} · savings: $${totals.saving.toFixed(2)}.`,
+      summary: `Recorded income: ₦${totals.income.toFixed(2)} · expenses: ₦${totals.expense.toFixed(2)} · savings deposits: ₦${totals.saving.toFixed(2)}.`,
       riskLevel: totals.expense > totals.income && totals.income > 0 ? 'medium' : 'low',
       recommendations: totals.saving > 0
         ? ['Review whether recorded savings are linked to active targets so target progress stays accurate.']

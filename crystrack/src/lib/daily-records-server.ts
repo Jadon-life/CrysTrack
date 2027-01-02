@@ -30,6 +30,10 @@ export async function setTaskOutcome(request: Request, params: {taskId:string;da
   const client = await createClient();
   const {data:{user}} = await client.auth.getUser();
   if (!user) return NextResponse.json({error:'Unauthorized'}, {status:401});
+  const replayOwner = request.headers.get('X-CrysTrack-Offline-Owner');
+  if (replayOwner !== null && replayOwner !== user.id) {
+    return NextResponse.json({error:'Offline account changed.'},{status:403});
+  }
   try {
     dayKeySchema.parse(params.date); z.string().uuid().parse(params.taskId);
     const body = outcomeRequestSchema.parse(await request.json());

@@ -1,6 +1,6 @@
 'use client';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { BrainCircuit, Loader2, RefreshCw } from 'lucide-react';
+import { Notebook as BrainCircuit, CircleNotch as Loader2, ArrowsClockwise as RefreshCw } from '@phosphor-icons/react';
 import { GlassCard } from '@/components/shared/glass-card';
 import { useAuth } from '@/components/layout/auth-provider';
 import { AiPrivacyNotice, useAiPrivacy } from './ai-privacy';

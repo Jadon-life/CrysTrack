@@ -1,4 +1,5 @@
 /** Signed-in synthetic regression against a guarded normal build and local Supabase. */
+import { enterDate } from './enter-date.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
@@ -71,7 +72,7 @@ try {
   assert.equal(Number(item.amount), 3000);
   assert.equal(item.extracted.counterparty, 'Dara');
   assert.equal(Object.hasOwn(item.extracted, 'shadow'), false);
-  const dialog = a.page.getByRole('dialog', { name: 'Check before saving' });
+  const dialog = a.page.getByRole('dialog', { name: 'Review your Dump' });
   await dialog.waitFor();
   const wealth = await get(a, '/api/wealth');
   assert.equal(wealth.reporting.ledgerCount, 0);
@@ -122,7 +123,7 @@ try {
   await a.page.getByRole('button', { name: /^Watchlist\s*2$/ }).click();
   const row = a.page.getByRole('listitem').filter({ has: a.page.getByRole('heading', { name: undated.title, exact: true }) });
   await row.getByRole('button', { name: /^Set a firm date/ }).click();
-  await row.getByLabel('Firm date').fill('2090-01-15');
+  await enterDate(row.getByLabel('Firm date'), '2090-01-15');
   await row.getByRole('button', { name: 'Save date', exact: true }).click();
   await a.page.getByText('Firm date added to your calendar.', { exact: true }).waitFor();
   const stored = (await get(a, '/api/assignments')).find(assignment => assignment.id === undated.id);

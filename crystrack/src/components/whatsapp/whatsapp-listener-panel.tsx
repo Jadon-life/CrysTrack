@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Copy, Loader2, ShieldCheck, Smartphone, Trash2 } from 'lucide-react';
+import { Copy, CircleNotch as Loader2, ShieldCheck, DeviceMobile as Smartphone, Trash as Trash2 } from '@phosphor-icons/react';
 import { cn } from '@/lib/utils';
 
 // Android listener + iPhone parity, inside the WhatsApp digest card.

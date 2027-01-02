@@ -210,7 +210,7 @@ try {
   await page.locator('#ct-intro').waitFor({state:'hidden'});
   const pending=page.getByRole('button',{name:/sorted items waiting.*review before saving/});
   await pending.click();
-  const dialog=page.getByRole('dialog',{name:'Check before saving'});
+  const dialog=page.getByRole('dialog',{name:'Review your Dump'});
   const list=dialog.locator('.dump-review-list');
   const footer=dialog.getByRole('button',{name:/^Confirm all/});
   await dialog.waitFor();
@@ -226,6 +226,7 @@ try {
   assert.ok(footerAfter&&Math.abs(footerBefore.y-footerAfter.y)<2,'Footer must not move while cards scroll');
   assert.equal(await footer.evaluate(el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));}),true,'Dashboard must not cover the confirm button');
   await list.evaluate(el=>{el.scrollTop=0;});
+  await dialog.locator('.dump-edit summary').first().click();
   const amount=dialog.locator('input[id^="dump-amount-"]').first();
   await amount.fill('abc');
   await dialog.locator('button[aria-label^="Confirm "]').first().click();
@@ -270,11 +271,11 @@ try {
  await page.mouse.move(1100,850);
  await waitRailWidth(60);
  assert.equal(await rail.getByRole('link',{name:'Tasks',exact:true}).getAttribute('aria-current'),'page');
- assert.equal(await rail.locator('.arctic-rail-selection').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(67, 94, 107)');
- assert.equal(await page.locator('.arctic-avatar').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(67, 94, 107)');
+ assert.equal(await rail.locator('.arctic-rail-selection').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(56, 85, 65)');
+ assert.equal(await page.locator('.arctic-avatar').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(56, 85, 65)');
  const selectedFilter=page.locator('.filter-pills button[aria-pressed=true]').first();
  await selectedFilter.waitFor();
- assert.equal(await selectedFilter.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(67, 94, 107)');
+ assert.equal(await selectedFilter.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(56, 85, 65)');
  await page.keyboard.press('Tab');
  await rail.getByRole('link',{name:'Assignments',exact:true}).focus();
  await waitRailWidth(178);
@@ -319,7 +320,7 @@ try {
  await amountTrigger.click();
  const details=page.getByRole('dialog',{name:'Amount details'});
  await details.waitFor();
- assert.equal(await details.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(20, 37, 46)');
+ assert.equal(await details.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(22, 31, 27)');
  await details.getByRole('button',{name:'Close details'}).click();
  await details.waitFor({state:'hidden'});
  await page.getByRole('button',{name:'₦',exact:true}).click();
@@ -535,9 +536,9 @@ try {
      const form=page.getByRole('dialog',{name:'Create task'});
      await form.waitFor();
      assert.equal(await form.getByLabel('Timing').inputValue(),'');
-     assert.equal(await form.locator('input[type=date]').count(),0);
+     assert.equal(await form.locator('.moment-trigger').count(),0);
      await form.getByLabel('Timing').selectOption('deadline');
-     assert.equal(await form.locator('input[type=date]').inputValue(),'');
+     assert.equal(await form.locator('.moment-trigger').first().innerText(),'Choose date');
      await page.keyboard.press('Escape');
      await form.waitFor({state:'hidden'});
     }

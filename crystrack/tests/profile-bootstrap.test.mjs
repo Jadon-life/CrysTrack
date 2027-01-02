@@ -69,6 +69,23 @@ test('profile bootstrap initialises missing owner profile once with validated br
   assert.equal(fake.snapshot().display_name, 'Chosen Display', 'saved name must not be overwritten');
 });
 
+test('normalised loopback URLs honour the browser host, port and site boundary', async () => {
+  const fake = fixture();
+  const local = () => {
+    const req = request('Africa/Lagos', {origin: 'http://127.0.0.1:3000'});
+    req.headers.set('Host','127.0.0.1:3000');
+    return req;
+  };
+  assert.equal((await fake.POST(local())).status,204);
+  const mismatch = local();
+  mismatch.headers.set('origin','http://127.0.0.1:3001');
+  assert.equal((await fake.POST(mismatch)).status,403);
+  const foreign = local();
+  foreign.headers.set('sec-fetch-site','cross-site');
+  assert.equal((await fake.POST(foreign)).status,403);
+  assert.equal(fake.events.length,1);
+});
+
 test('missing identity, forged cross-origin requests and malformed JSON fail before any profile mutation', async () => {
   const denied = fixture({ authorized: false });
   const res = await denied.POST(request('Africa/Lagos'));

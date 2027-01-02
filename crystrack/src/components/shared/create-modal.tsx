@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { ArcticDialog } from './arctic-dialog';
 import { Button } from '@/components/ui/button';
-import { Loader2 } from 'lucide-react';
+import { CircleNotch as Loader2 } from '@phosphor-icons/react';
 
 interface CreateModalProps {
   isOpen: boolean;
@@ -36,7 +36,7 @@ export function CreateModal({ isOpen, onClose, title, onSubmit, children }: Crea
 
   return (
     <ArcticDialog title={title} busy={loading} onClose={() => { setError(''); onClose(); }}
-      description="Review the details, then save your changes.">
+      description={null}>
         {error && (
           <div role="alert" className="mb-4 p-3 rounded-lg bg-[#1E7EA0]/10 border border-[#1E7EA0]/20 text-[#4DB6D6] text-sm">
             {error}
@@ -44,11 +44,11 @@ export function CreateModal({ isOpen, onClose, title, onSubmit, children }: Crea
         )}
         <form onSubmit={handleSubmit}>
           <fieldset disabled={loading} className="min-w-0">{children}</fieldset>
-          <div className="flex justify-end gap-3 mt-6">
+          <div className="form-actions flex justify-end gap-3 mt-6">
             <Button type="button" variant="ghost" disabled={loading} onClick={() => { setError(''); onClose(); }}>Cancel</Button>
             <Button type="submit" variant="primary" disabled={loading}>
               {loading && <Loader2 className="w-4 h-4 animate-spin mr-2" />}
-              Save
+              {title.startsWith('Create ')?title:'Save'}
             </Button>
           </div>
         </form>

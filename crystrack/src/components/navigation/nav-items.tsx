@@ -11,14 +11,6 @@ import {
   type Icon,
 } from '@phosphor-icons/react';
 
-/**
- * Icon system (researched 2026-12-15): Phosphor, one family everywhere.
- * Bold weight for inactive destinations (legible at 24px on dark Arctic
- * fields), Fill weight for the active destination so state survives
- * greyscale and never relies on colour alone. Duotone is reserved for
- * larger feature marks. Lucide was rejected for nav because it has no
- * filled twins; mixing families was rejected for uneven stroke weight.
- */
 export interface NavItemData {
   label: string;
   href: string;
@@ -28,7 +20,7 @@ export interface NavItemData {
 
 export function NavIcon({ item, active, size = 24 }: { item: NavItemData; active: boolean; size?: number }) {
   const Glyph = item.Icon;
-  return <Glyph size={size} weight={active ? 'fill' : 'bold'} aria-hidden="true" />;
+  return <Glyph size={size} weight={active ? 'fill' : 'regular'} aria-hidden="true" />;
 }
 
 // Eight doors (2026-12-13 feature cut): Plan/Insights/AI pages removed;

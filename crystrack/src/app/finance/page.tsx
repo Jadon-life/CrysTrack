@@ -1,22 +1,9 @@
 'use client';
 
+import { MomentField } from '@/components/shared/moment-field';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import {
-  ArrowDownRight,
-  ArrowUpRight,
-  Banknote,
-  CircleDollarSign,
-  HandCoins,
-  PiggyBank,
-  Plus,
-  ReceiptText,
-  ShieldCheck,
-  Target,
-  TrendingDown,
-  TrendingUp,
-  WalletCards,
-} from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Money as Banknote, CurrencyDollar as CircleDollarSign, HandCoins, PiggyBank, Plus, Receipt as ReceiptText, ShieldCheck, Target, TrendDown as TrendingDown, TrendUp as TrendingUp, Wallet as WalletCards } from '@phosphor-icons/react';
 import { GlassCard } from '@/components/shared/glass-card';
 import { Button } from '@/components/ui/button';
 import { MoneyAmount } from '@/components/wealth/money-amount';
@@ -90,7 +77,7 @@ export default function WealthPage() {
     targetId: '',
   });
   const [target, setTarget] = useState({ title: '', targetAmount: '', deadline: '', description: '' });
-  const [debt, setDebt] = useState({ kind: 'receivable', counterparty: '', amount: '', dueDate: '', note: '' });
+  const [debt, setDebt] = useState({ movement: '', kind: 'receivable', counterparty: '', amount: '', dueDate: '', note: '' });
   const [expected, setExpected] = useState({
     direction: 'income',
     title: '',
@@ -153,7 +140,7 @@ export default function WealthPage() {
     if (!normalized) throw new Error('Use a positive exact amount, or refresh the USD quote before saving.');
     const amount = Number(normalized.ngn);
 
-    const key = JSON.stringify(entry);
+    const key = JSON.stringify({entry,entryCurrency});
     if (!expenseIntent.current || expenseIntent.current.key !== key) expenseIntent.current = {key,id:crypto.randomUUID(),date:entry.date || new Date().toISOString()};
     // Every money entry carries a stable receipt ID + fixed date, so an
     // offline replay is the same entry, never a second one (no double
@@ -161,6 +148,7 @@ export default function WealthPage() {
     const saved = await post('/api/finance/entries', {
       ...entry,
       amount,
+      origin:entryCurrency==='USD' ? {currency:'USD',amount:entry.amount,rate:normalized.quote} : null,
       note: entryCurrency === 'USD' ? [entry.note, `Source ${normalized.origin}, at $1 = ₦${normalized.quote} (reference quote at entry time)`].filter(Boolean).join(' · ') : entry.note,
       targetId: entry.targetId || null,
       date: expenseIntent.current.date,
@@ -240,6 +228,7 @@ export default function WealthPage() {
       targetId: allocationTargetId,
       amount: normalized.ngn,
       requestId: allocationIntent.current.id,
+      origin:currency==='USD' ? {currency:'USD',amount:allocationAmount,rate:normalized.quote} : null,
     });
     if (isQueued(result)) {
       throw new Error('Connect to the internet to complete this allocation. No money has been moved yet.');
@@ -254,19 +243,33 @@ export default function WealthPage() {
     window.dispatchEvent(new Event('crystrack-crystal-updated'));
   };
 
+  // Retain the same key on a lost response. Independent dialogs cannot
+  // displace each other's pending submission.
+  const commitments = useRef(new Map<string, {key:string;id:string}>());
+  const submit = async (method: typeof post, path: string, fields: object) => {
+    const slot = (method === post ? 'POST ' : 'PATCH ') + path;
+    const key = JSON.stringify(fields);
+    const prior = commitments.current.get(slot);
+    const intent = prior?.key === key ? prior : {key,id:crypto.randomUUID()};
+    commitments.current.set(slot,intent);
+    await method(path,{...fields,requestId:intent.id});
+    if (commitments.current.get(slot) === intent) commitments.current.delete(slot);
+  };
+
   const saveDebt = async () => {
-    await post('/api/wealth/debts', {
+    if (!debt.movement) throw new Error('Choose whether money changed hands.');
+    await submit(post, '/api/wealth/debts', {
       ...debt,
       amount: Number(debt.amount),
       dueDate: debt.dueDate || null,
     });
-    setDebt({ kind: 'receivable', counterparty: '', amount: '', dueDate: '', note: '' });
+    setDebt({ movement: '', kind: 'receivable', counterparty: '', amount: '', dueDate: '', note: '' });
     await load();
   };
 
   const repayDebt = async () => {
     if (!repayingDebt) return;
-    await patch('/api/wealth/debts', {
+    await submit(patch, '/api/wealth/debts', {
       debtId: repayingDebt.id,
       amount: Number(repaymentAmount),
     });
@@ -276,7 +279,7 @@ export default function WealthPage() {
   };
 
   const saveExpected = async () => {
-    await post('/api/wealth/expected', {
+    await submit(post, '/api/wealth/expected', {
       ...expected,
       amountMin: Number(expected.amountMin),
       amountMax: expected.amountMax ? Number(expected.amountMax) : null,
@@ -298,7 +301,7 @@ export default function WealthPage() {
 
   const confirmFlow = async () => {
     if (!confirmingFlow) return;
-    await patch('/api/wealth/expected', {
+    await submit(patch, '/api/wealth/expected', {
       flowId: confirmingFlow.id,
       action: 'confirm',
       actualAmount: Number(actualAmount),
@@ -351,9 +354,7 @@ export default function WealthPage() {
   return (
     <div className="arctic-secondary arctic-wealth space-y-4 pb-8">
       <div className="page-head">
-        <span className="proto-eyebrow">Know where it goes</span>
         <h1>Money, counted.</h1>
-        <p>Your balance, spending and savings. Clear enough to make the next decision.</p>
       </div>
 
       {summary && (
@@ -594,7 +595,7 @@ export default function WealthPage() {
             </select>
             <label htmlFor="wealth-entry-amount" className="block text-xs font-semibold text-white/85 mt-3 mb-1.5">Amount ({entryCurrency}) *</label>
             <input id="wealth-entry-amount" aria-label={`Amount (${entryCurrency})`} aria-describedby="manual-money-hint" inputMode="decimal" type="text" value={entry.amount} onChange={(event) => setEntry((current) => ({ ...current, amount: event.target.value }))} placeholder={entryCurrency==='USD'?'e.g. 30.00':'e.g. 30000'} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
-            <AmountShortcuts currency={entryCurrency} onSelect={(amount) => setEntry((current) => ({ ...current, amount }))} />
+            <AmountShortcuts value={entry.amount} currency={entryCurrency} onSelect={(amount) => setEntry((current) => ({ ...current, amount }))} />
             <p id="manual-money-hint" role="status" className="mt-2 text-xs text-[var(--theme-text-muted)]">
               {entryCurrency==='NGN'? manualMoneyHint : rate && !rate.stale
                 ? `Saved as ${sourceAmountToNgn(entry.amount, 'USD', rate.usdNgn)?.ngn ?? '—'} NGN at $1 = ₦${rate.usdNgn.toLocaleString('en-NG')}; original USD and quote are noted on the transaction.`
@@ -632,7 +633,7 @@ export default function WealthPage() {
           )}
           <div>
             <label htmlFor="finance-create-4" className="block text-xs font-semibold text-white/85 mb-1.5">Date</label>
-            <input id="finance-create-4" type="date" value={entry.date} onChange={(event) => setEntry((current) => ({ ...current, date: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" />
+            <MomentField id="finance-create-4" type="date" value={entry.date} onChange={(event) => setEntry((current) => ({ ...current, date: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" />
           </div>
         </div>
       </CreateModal>
@@ -678,30 +679,38 @@ export default function WealthPage() {
               className="w-full rounded-lg border border-white/10 bg-white/5 px-4 py-2.5 text-sm text-white"
               required
             />
+            <AmountShortcuts currency={currency as InputMoneyCurrency} value={allocationAmount} onSelect={setAllocationAmount}/>
           </div>
         </div>
       </CreateModal>
 
       <CreateModal isOpen={showTarget} onClose={() => setShowTarget(false)} title="Create savings goal" onSubmit={saveTarget}>
         <div className="space-y-4">
-          <p className="text-xs text-[var(--theme-text-muted)]">{manualMoneyHint}</p>
-          <input value={target.title} onChange={(event) => setTarget((current) => ({ ...current, title: event.target.value }))} placeholder="Goal name" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
-          <input type="number" step="0.01" inputMode="decimal" value={target.targetAmount} onChange={(event) => setTarget((current) => ({ ...current, targetAmount: event.target.value }))} placeholder="Target amount in NGN" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
-          <input type="date" value={target.deadline} onChange={(event) => setTarget((current) => ({ ...current, deadline: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" />
-          <textarea value={target.description} onChange={(event) => setTarget((current) => ({ ...current, description: event.target.value }))} placeholder="What is this savings goal for?" className="w-full h-20 resize-none bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" />
+          <label htmlFor="saving-title">Goal name</label><input id="saving-title" value={target.title} onChange={(event) => setTarget((current) => ({ ...current, title: event.target.value }))} placeholder="Goal name" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
+          <label htmlFor="saving-target">Target amount (₦)</label><input id="saving-target" type="number" step="0.01" inputMode="decimal" value={target.targetAmount} onChange={(event) => setTarget((current) => ({ ...current, targetAmount: event.target.value }))} placeholder="Target amount in NGN" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
+          <AmountShortcuts currency="NGN" target value={target.targetAmount} onSelect={targetAmount=>setTarget(current=>({...current,targetAmount}))}/>
+          <label htmlFor="saving-date">Target date (optional)</label><MomentField id="saving-date" type="date" value={target.deadline} onChange={(event) => setTarget((current) => ({ ...current, deadline: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" />
+          <details className="arctic-advanced"><summary>More options</summary><textarea value={target.description} onChange={(event) => setTarget((current) => ({ ...current, description: event.target.value }))} placeholder="What is this savings goal for?" className="w-full h-20 resize-none bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" /></details>
         </div>
       </CreateModal>
 
       <CreateModal isOpen={showDebt} onClose={() => setShowDebt(false)} title="Record money owed" onSubmit={saveDebt}>
         <div className="space-y-4">
           <p className="text-xs text-[var(--theme-text-muted)]">{manualMoneyHint}</p>
-          <select value={debt.kind} onChange={(event) => setDebt((current) => ({ ...current, kind: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white">
+          <select required aria-label="Debt cash movement" value={debt.movement}
+            onChange={event=>setDebt(current=>({...current,movement:event.target.value}))}
+            className="w-full bg-white/5 border border-white/10 rounded-xl p-3">
+            <option value="" disabled>Did money change hands?</option>
+            <option value="existing">Existing balance · no cash movement</option>
+            <option value="new">New loan · record cash movement</option>
+          </select>
+          <select aria-label="Who owes whom" value={debt.kind} onChange={(event) => setDebt((current) => ({ ...current, kind: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white">
             <option value="receivable" className="bg-[#0B2A3D]">Someone owes me</option>
             <option value="liability" className="bg-[#0B2A3D]">I owe someone</option>
           </select>
           <input value={debt.counterparty} onChange={(event) => setDebt((current) => ({ ...current, counterparty: event.target.value }))} placeholder="Name" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
           <input type="number" step="0.01" inputMode="decimal" value={debt.amount} onChange={(event) => setDebt((current) => ({ ...current, amount: event.target.value }))} placeholder="Amount in NGN" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
-          <input type="date" value={debt.dueDate} onChange={(event) => setDebt((current) => ({ ...current, dueDate: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" />
+          <MomentField type="date" value={debt.dueDate} onChange={(event) => setDebt((current) => ({ ...current, dueDate: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" />
           <textarea value={debt.note} onChange={(event) => setDebt((current) => ({ ...current, note: event.target.value }))} placeholder="Optional note" className="w-full h-20 resize-none bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" />
         </div>
       </CreateModal>
@@ -709,7 +718,7 @@ export default function WealthPage() {
       <CreateModal isOpen={Boolean(repayingDebt)} onClose={() => setRepayingDebt(null)} title={repayingDebt?.kind === 'receivable' ? 'Record repayment received' : 'Record debt repayment'} onSubmit={repayDebt}>
         <div className="space-y-3">
           <p className="text-xs text-[var(--theme-text-muted)]">Outstanding: {repayingDebt ? money(repayingDebt.outstanding_amount) : '—'}</p>
-          <input type="number" step="0.01" inputMode="decimal" value={repaymentAmount} onChange={(event) => setRepaymentAmount(event.target.value)} placeholder="Actual repayment amount" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
+          <input type="number" step="0.01" inputMode="decimal" value={repaymentAmount} onChange={(event) => setRepaymentAmount(event.target.value)} placeholder="Actual repayment amount in NGN" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
         </div>
       </CreateModal>
 
@@ -733,7 +742,7 @@ export default function WealthPage() {
             <option value="yearly" className="bg-[#0B2A3D]">Yearly</option>
             <option value="irregular" className="bg-[#0B2A3D]">Irregular / no fixed schedule</option>
           </select>
-          <input type="date" value={expected.expectedOn} onChange={(event) => setExpected((current) => ({ ...current, expectedOn: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" />
+          <MomentField type="date" value={expected.expectedOn} onChange={(event) => setExpected((current) => ({ ...current, expectedOn: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" />
           <input value={expected.timingHint} onChange={(event) => setExpected((current) => ({ ...current, timingHint: event.target.value }))} placeholder="Timing hint, e.g. last week of the month" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" />
           <select value={expected.category} onChange={(event) => setExpected((current) => ({ ...current, category: event.target.value }))} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white">
             <option value="" className="bg-[#0B2A3D]">Category (optional)</option>
@@ -749,7 +758,7 @@ export default function WealthPage() {
             {confirmingFlow?.amount_max && Number(confirmingFlow.amount_max) !== Number(confirmingFlow.amount_min) ? ` – ${money(confirmingFlow.amount_max)}` : ''}
           </p>
           <p className="text-xs text-white/70">The actual amount can be below or above the forecast range. CrysTrack records what really happened.</p>
-          <input type="number" step="0.01" inputMode="decimal" value={actualAmount} onChange={(event) => setActualAmount(event.target.value)} placeholder="Actual amount received / paid" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
+          <input type="number" step="0.01" inputMode="decimal" value={actualAmount} onChange={(event) => setActualAmount(event.target.value)} placeholder="Actual amount received / paid in NGN" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" required />
         </div>
       </CreateModal>
         {selectedTarget && (() => {

@@ -6,13 +6,13 @@ import { isRestrictedPreview } from '@/lib/preview/mode';
 import {
   clearDeviceData,
   lastSyncAt,
-  pendingCount,
+  pendingCount, offlineUnlocked,
   syncOutbox,
 } from '@/lib/offline-first';
 
 type VaultAPI = {
   hasLocalRecord(): Promise<boolean>;
-  removeLocalWorkspace(): Promise<boolean>;
+  deleteVault(passphrase:string,owner:string):Promise<void>;
 };
 declare global {
   interface Window { CrysTrackOfflineVault?: VaultAPI }
@@ -71,18 +71,13 @@ export function OfflineWorkspaceControls() {
   }, [preview, userId]);
 
   const clear = async () => {
-    if (busy || preview) return;
+    if (busy || preview || !userId) return;
     if (!window.confirm(pending > 0
-      ? `Remove this device's saved copy? ${pending} change${pending === 1 ? '' : 's'} waiting to sync will be lost. Your account and synced data stay safe.`
-      : "Remove this device's saved copy? Your account and synced data stay safe; CrysTrack will simply download fresh data next time.")) return;
+      ? `Remove your saved copy from this device? ${pending} change${pending === 1 ? '' : 's'} waiting to sync will be lost. Your account and synced data stay safe.`
+      : "Remove your saved copy from this device? Your account and synced data stay safe; CrysTrack will simply download fresh data next time.")) return;
     setBusy(true);
     try {
-      await clearDeviceData();
-      if (legacyExists) {
-        const api = await loadVaultScript();
-        await api.removeLocalWorkspace();
-        setLegacyExists(await api.hasLocalRecord());
-      }
+      await clearDeviceData(userId,pending);
       setPending(0);
       setLastSync(null);
       setMessage('Device copy removed.');
@@ -97,21 +92,17 @@ export function OfflineWorkspaceControls() {
     <section aria-label="Offline and sync" className="rounded-2xl border border-[#E6F8FF]/20 bg-[#0B2A3D]/20 p-4 space-y-3">
       <h3 className="text-lg font-semibold text-white">Offline &amp; sync</h3>
       <p className="text-sm text-[#A9E4F7]">
-        CrysTrack works offline automatically — no setup and no passphrase.
-        Routines, money entries and dumps you save without a connection are
-        kept on this device and sync by themselves when the connection
-        returns. Your last saved copy also opens offline.
+        Connect after reopening to unlock your saved copy. Offline captures sync
+        after reconnection. Review uncertain payments before retrying.
       </p>
       <p className="text-sm text-[#A9E4F7]" role="status">
-        {pending > 0
+        {!offlineUnlocked() ? 'Sign in online to check this device.' : pending > 0
           ? `${pending} change${pending === 1 ? '' : 's'} waiting to sync.`
           : 'Everything on this device is synced.'}
         {lastSync ? ` Last synced ${new Date(lastSync).toLocaleString()}.` : ''}
       </p>
       <p className="text-xs text-[#A9E4F7]">
-        The device copy belongs to your account only: signing out or
-        switching accounts removes it. On a shared device, clear it below
-        when you finish.
+        Signing out locks pending changes. Clearing your copy permanently removes any unsynced changes.
       </p>
       <div className="flex flex-wrap items-center gap-2">
         {pending > 0 && (
@@ -126,6 +117,16 @@ export function OfflineWorkspaceControls() {
           Clear device copy
         </button>
       </div>
+      {legacyExists && <button type="button" className="min-h-11" disabled={busy || preview} onClick={async()=>{
+        if(!userId) return;
+        const pass=window.prompt('Enter the legacy vault passphrase to remove only your old offline vault.');
+        if(!pass) return;
+        try {
+          const api=await loadVaultScript();
+          await api.deleteVault(pass,userId);
+          setLegacyExists(await api.hasLocalRecord());
+        } catch { setMessage('Could not unlock your old vault. It was not removed.'); }
+      }}>Remove my old vault</button>}
       {message && <p role="status" className="text-sm text-[#E6F8FF]">{message}</p>}
     </section>
   );

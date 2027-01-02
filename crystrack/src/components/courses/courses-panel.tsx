@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { BookOpen, CalendarDays } from 'lucide-react';
+import { BookOpen, CalendarBlank as CalendarDays } from '@phosphor-icons/react';
 import { GlassCard } from '@/components/shared/glass-card';
 import { fetcher } from '@/lib/api';
 import {

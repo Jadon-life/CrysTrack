@@ -2,7 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Gem, X } from 'lucide-react';
+import { Diamond as Gem, X } from '@phosphor-icons/react';
 import { useAuth } from '@/components/layout/auth-provider';
 import { fetcher } from '@/lib/api';
 import { crystalMomentSchema, crystalProgress, crystalSettingsSchema, crystalStage, crystalStateSchema, type CrystalState } from '@/lib/crystals';

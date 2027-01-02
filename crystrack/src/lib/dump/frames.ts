@@ -6,10 +6,10 @@ const currencies: Record<string,Currency> = {
   naira:'NGN', dollar:'USD', pound:'GBP', euro:'EUR',
 };
 
-function mentions(c: Clause) {
+export function mentions(c: Clause, impliedPayment = false) {
   const money = /(?:(NGN|USD|GBP|EUR|[₦$£€])\s*)?(-?\d+(?:,\d{3})*)(?:\.(\d+))?(k\b)?(?:\s*(naira|dollars?|pounds?|euros?|usd|ngn|eur|gbp)\b)?/gi;
   return Array.from(c.raw.matchAll(money)).flatMap(m=>{
-    if (!m[1] && !m[4] && !m[5] && !/\b(?:paid|spent|received|borrowed|lent|repaid|saved|owe|bought)\s*$/i.test(c.raw.slice(0,m.index))) return [];
+    if (!(impliedPayment && m.index===0) && !m[1] && !m[4] && !m[5] && !/\b(?:paid|spent|received|borrowed|lent|repaid|saved|owe|bought)\s*$/i.test(c.raw.slice(0,m.index))) return [];
     const unit = (m[1] || m[5] || 'NGN').toLowerCase().replace(/s$/,'');
     const fraction = m[3] || '';
     const places = m[4] ? 5 : 2;
@@ -20,6 +20,13 @@ function mentions(c: Clause) {
   });
 }
 
+// Only a whole course label can stand in the subject position. A person's
+// name alongside a course code must still be treated as a different actor.
+export function courseSubject(text: string) {
+  return /^(?:MTH|MATH|PHY|CSC|CHM|CHE|BIO|CPE|GST|ECO|ENG)\s*\d{2,4}$/i.test(text)
+    || /^[A-Z]{2,4}-?\d{3}$/.test(text);
+}
+
 export function frame(c: Clause) {
   const text = c.raw.replace(/’/g,"'");
   // Quotation marks can mark a title. Attribution needs an actual reporting verb.
@@ -28,7 +35,7 @@ export function frame(c: Clause) {
   const subject = predicate ? text.slice(0,predicate.index).trim() : '';
   const other = subject && !/^(i\b|we\b|please\b|today\b|yesterday\b|tomorrow\b|don't\b|never\b|if\b|actually\b|and\b|but\b)/i.test(subject);
   const actor = speech ? text.slice(0,speech.index).trim() || 'unknown'
-    : /^(?:MTH|MATH|PHY|CSC|CHM|BIO|CPE|GST|ECO|ENG)\s*\d{2,4}$/i.test(subject) ? 'owner'
+    : courseSubject(subject) ? 'owner'
     : other ? subject.replace(/\s+(may|might|will|has|just|did not)$/i,'') : 'owner';
   const object = predicate ? text.slice(predicate.index+predicate[0].length).trim() : text;
   const recipient = /^me\b|\bmy account\b/i.test(object) ? 'owner'

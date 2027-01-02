@@ -1,4 +1,5 @@
 /** Normal-mode Chromium with guarded synthetic local Supabase ONLY. No target overrides. */
+import { enterDate } from './enter-date.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -147,7 +148,7 @@ try {
     await d.getByLabel('Bill title', { exact: true }).fill(title);
     await d.getByLabel('Expected amount (NGN)', { exact: true }).fill('100.01');
     await d.getByLabel('Category', { exact: true }).selectOption('Utilities');
-    await d.getByLabel('First due date', { exact: true }).fill('2026-10-19');
+    await enterDate(d.getByLabel('First due date', { exact: true }), '2026-10-19');
     await d.getByRole('button', { name: 'Save bill', exact: true }).click();
     await d.waitFor({ state: 'hidden' });
     await section.getByRole('button', { name: 'Edit ' + title, exact: true }).waitFor();
@@ -383,7 +384,7 @@ try {
   d = page.getByRole('dialog', { name: 'Add bill', exact: true });
   await d.getByLabel('Bill title', { exact: true }).fill('Synthetic reminder');
   await d.getByLabel('Expected amount (NGN)', { exact: true }).fill('1.01');
-  await d.getByLabel('First due date', { exact: true }).fill('2026-10-19');
+  await enterDate(d.getByLabel('First due date', { exact: true }), '2026-10-19');
   await d.getByRole('checkbox', { name: /Remind me at 09:00/ }).check();
   await d.getByRole('button', { name: 'Save bill', exact: true }).click();
   await d.waitFor({ state: 'hidden' });

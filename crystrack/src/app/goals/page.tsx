@@ -1,8 +1,9 @@
 'use client';
 
+import { MomentField } from '@/components/shared/moment-field';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { AlertCircle, Bell, BrainCircuit, Calendar, CheckCircle2, Loader2, MessageSquareText, Plus, Target, Trash2 } from 'lucide-react';
+import { WarningCircle as AlertCircle, Bell, Notebook as BrainCircuit, Calendar, CheckCircle as CheckCircle2, CircleNotch as Loader2, ChatText as MessageSquareText, Plus, Target, Trash as Trash2 } from '@phosphor-icons/react';
 import { GlassCard } from '@/components/shared/glass-card';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { Button } from '@/components/ui/button';
@@ -10,7 +11,7 @@ import { Progress } from '@/components/ui/progress';
 import { resolveLocalDeadline } from '@/lib/assignments';
 import { ConfirmRemoval } from '@/components/shared/arctic-dialog';
 import { CreateModal } from '@/components/shared/create-modal';
-import { del, fetcher, post } from '@/lib/api';
+import { del, fetcher, patch, post } from '@/lib/api';
 import { cn, getRelativeTime, formatDate } from '@/lib/utils';
 import { goalCheckinState } from '@/lib/goals/checkin-occurrence';
 import { dayInTimezone } from '@/lib/today-progress';
@@ -62,6 +63,8 @@ function SavingsPurpose(){
 }
 export default function GoalsPage() {
   const searchParams = useSearchParams();
+  const [editing,setEditing]=useState<any>(null);
+  const [finished,setFinished]=useState<any[]>([]);
   const [goals, setGoals] = useState<any[]>([]);
   const [weekContext, setWeekContext] = useState<{ day: string; timezone: string } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -76,10 +79,11 @@ export default function GoalsPage() {
     setLoading(true); setError('');
     try {
       const [rows, context] = await Promise.all([
-        fetcher('/api/goals'),
+        fetcher('/api/goals?includeCompleted=1'),
         fetcher('/api/daily-records/context').catch(() => null),
       ]);
-      setGoals(rows);
+      setGoals(rows.filter((g:any)=>g.status!=='completed'));
+      setFinished(rows.filter((g:any)=>g.status==='completed'));
       setWeekContext(context);
     }
     catch (e: any) { setError(e.message || 'Failed to load goals'); }
@@ -226,9 +230,7 @@ export default function GoalsPage() {
   return (
     <div className="arctic-secondary arctic-goals space-y-6">
       <header className="page-head">
-        <span className="proto-eyebrow">A little, often</span>
         <h1>Goals, checked in.</h1>
-        <p>Build the habits you want to keep, one small check-in at a time.</p>
       </header>
       <div className="arctic-screen-toolbar"><div><p className="sub">{goals.filter(goal=>checkInState(goal).completed).length} checked in today</p>{weekContext&&<p className="sub">{formatDate(weekContext.day)}</p>}</div><button type="button" className="arctic-btn" onClick={()=>setShowCreate(true)}><Plus className="w-4 h-4"/>New goal</button></div>
 
@@ -236,8 +238,8 @@ export default function GoalsPage() {
       {!loading && weekly && weekly.rows.length > 0 && (
         <section className="panel arctic-goal-summary" aria-label="Weekly check-ins">
           <div className="goal-summary-top">
-            <div className="goal-summary-primary"><span className="proto-eyebrow">Showing up counts</span><div className="goal-lead-number"><strong>{weekly.completed}</strong><span> / {weekly.scheduled}</span></div><p className="sub">{weekly.completed} of {weekly.scheduled} planned check-ins this week.</p><p className="goal-weekrange sub">{[weekly.rows[0]?.segments[0]?.date,weekly.rows[0]?.segments[6]?.date].filter(Boolean).map(day=>new Date(day+'T12:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'})).join(' – ')}</p></div>
-            <div className="goal-summary-copy"><h2>Small steps.<br/><em>Steady progress.</em></h2><div className="goal-summary-stat"><strong>{weekly.rows.filter(row=>row.segments.some(slot=>slot.scheduled)&&row.segments.every(slot=>!slot.scheduled||slot.completed)).length}<span> / {weekly.rows.filter(row=>row.segments.some(slot=>slot.scheduled)).length}</span></strong><span className="sub">weekly goals complete</span></div></div>
+            <div className="goal-summary-primary"><span className="proto-eyebrow">Weekly check-ins</span><div className="goal-lead-number"><strong>{weekly.completed}</strong><span> / {weekly.scheduled}</span></div><p className="sub">{weekly.completed} of {weekly.scheduled} planned check-ins this week.</p><p className="goal-weekrange sub">{[weekly.rows[0]?.segments[0]?.date,weekly.rows[0]?.segments[6]?.date].filter(Boolean).map(day=>new Date(day+'T12:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'})).join(' – ')}</p></div>
+            <div className="goal-summary-copy"><h2>This week</h2><div className="goal-summary-stat"><strong>{weekly.rows.filter(row=>row.segments.some(slot=>slot.scheduled)&&row.segments.every(slot=>!slot.scheduled||slot.completed)).length}<span> / {weekly.rows.filter(row=>row.segments.some(slot=>slot.scheduled)).length}</span></strong><span className="sub">weekly goals complete</span></div></div>
           </div>
         </section>
       )}
@@ -256,6 +258,7 @@ export default function GoalsPage() {
                 <p className="sub">{overdue?'Deadline passed':state.completed?'Checked in today':state.available?'Not checked in today':'Not scheduled today'}{percent!=null?' · '+percent+'% toward target':''}</p>
               </div><div className="arctic-habit-count"><strong>{slots?done:'—'}<span>{slots?' / '+planned:''}</span></strong><span className="sub">this week</span></div>
               <button type="button" className="arctic-btn goal-check" disabled={overdue||!state.available} onClick={()=>{setCheckInGoal(goal);setCheckIn({...emptyCheckIn,progressValue:percent!=null?String(goal.progress_value??goal.starting_value??0):''});}}>{state.completed?'Checked in':overdue?'Closed':state.available?'Check in today':'Not scheduled'}</button>
+              <button type="button" className="arctic-quiet-button" onClick={()=>setEditing({...goal,done:false})} aria-label={'Edit '+goal.title}>Edit</button>
               <button type="button" className="arctic-quiet-icon habit-delete" aria-label={'Delete '+goal.title} onClick={()=>setRemoving(goal)}>×</button>
             </article>;
           })}
@@ -264,15 +267,30 @@ export default function GoalsPage() {
         <SavingsPurpose/>
       </div>}
       {removing && <ConfirmRemoval title={`Delete ${removing.title}?`}
-        description="This permanently removes its check-ins, insights and reminders."
+        description="This permanently removes its check-ins, insights and reminders. Past activity stays in History."
         onClose={() => setRemoving(null)} onRemove={() => handleDeleteGoal(removing)} />}
+      {finished.length>0&&<section className="panel mt-4"><h2 className="proto-eyebrow">Completed goals</h2>
+        {finished.map(goal=><div key={goal.id} className="flex flex-wrap items-center gap-3 py-2">
+          <span className="flex-1 break-words">{goal.title}</span>
+          <button type="button" className="arctic-btn" onClick={()=>setEditing({...goal,done:false})}>Reopen</button>
+          <button type="button" aria-label={'Delete '+goal.title} onClick={()=>setRemoving(goal)}>Delete</button>
+        </div>)}</section>}
+      <CreateModal isOpen={!!editing} title={editing?.status==='completed'?'Reopen goal':'Edit goal'} onClose={()=>setEditing(null)} onSubmit={async()=>{
+        await patch('/api/goals/'+editing.id,{title:editing.title,revision:editing.lifecycle_revision,done:editing.done});
+        await loadGoals();
+      }}>
+        {editing&&<div className="space-y-4">
+          <label>Goal name<input className="w-full rounded-xl bg-white/5 p-3" required maxLength={255} value={editing.title} onChange={e=>setEditing({...editing,title:e.target.value})}/></label>
+          <label className="flex gap-3"><input type="checkbox" checked={editing.done} onChange={e=>setEditing({...editing,done:e.target.checked})}/> Mark as completed</label>
+        </div>}
+      </CreateModal>
       <CreateModal isOpen={showCreate} onClose={() => setShowCreate(false)} title="Create goal" onSubmit={handleCreate}>
         <div className="space-y-4">
-          <div><label htmlFor="goals-create-0" className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Goal *</label><input id="goals-create-0" value={newGoal.title} onChange={(e) => setNewGoal({ ...newGoal, title: e.target.value })} placeholder="e.g. Gain 10kg by December 13" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white placeholder:text-[#1E7EA0]" /></div>
-          <div><label htmlFor="goals-create-1" className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Deadline</label><input id="goals-create-1" type="date" value={newGoal.deadline} onChange={(e) => setNewGoal({ ...newGoal, deadline: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" /></div>
-          <div><label htmlFor="goals-create-2" className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Describe the outcome</label><textarea id="goals-create-2" value={newGoal.description} onChange={(e) => setNewGoal({ ...newGoal, description: e.target.value })} placeholder="What would success look like?" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white resize-none h-20" /></div>
+          <div><label htmlFor="goals-create-0" className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Goal name *</label><input id="goals-create-0" value={newGoal.title} onChange={(e) => setNewGoal({ ...newGoal, title: e.target.value })} placeholder="e.g. Gain 10kg by December 13" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white placeholder:text-[#1E7EA0]" /></div>
+          <div><label htmlFor="goals-create-1" className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Target date (optional)</label><MomentField id="goals-create-1" type="date" value={newGoal.deadline} onChange={(e) => setNewGoal({ ...newGoal, deadline: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" /></div>
           <details className="arctic-advanced">
-            <summary>Tracking, check-ins and reminders</summary>
+            <summary>More options</summary>
+          <div><label htmlFor="goals-create-2" className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Describe the outcome</label><textarea id="goals-create-2" value={newGoal.description} onChange={(e) => setNewGoal({ ...newGoal, description: e.target.value })} placeholder="What would success look like?" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white resize-none h-20" /></div>
             <div><label htmlFor="goals-create-3" className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Category</label><input id="goals-create-3" value={newGoal.category} onChange={(e) => setNewGoal({ ...newGoal, category: e.target.value })} placeholder="Fitness, Learning, Project…" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white" /></div>
 
           <div className="rounded-xl border border-white/10 bg-black/10 p-4 space-y-4">
@@ -283,7 +301,7 @@ export default function GoalsPage() {
 
           <div className="rounded-xl border border-white/10 bg-black/10 p-4 space-y-4">
             <div className="flex gap-2"><Bell className="w-4 h-4 text-[var(--theme-primary)] mt-0.5" /><div><p className="text-sm font-medium text-white">Check-in rhythm</p><p className="text-xs text-[#4DB6D6] mt-1">Choose when you want to check in. Missed days stay blank.</p></div></div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3"><div><label htmlFor="goals-create-7" className="block text-xs text-[#4DB6D6] mb-1">Frequency</label><select id="goals-create-7" value={newGoal.checkinFrequency} onChange={(e) => setCheckinFrequency(e.target.value)} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white"><option value="off">Off</option><option value="daily" className="bg-[#0B2A3D]">Daily</option><option value="weekly" className="bg-[#0B2A3D]">Weekly</option><option value="specific" className="bg-[#0B2A3D]">Specific days</option></select></div><div><label htmlFor="goals-create-8" className="block text-xs text-[#4DB6D6] mb-1">Check-in time</label><input id="goals-create-8" disabled={newGoal.checkinFrequency === 'off'} type="time" value={newGoal.checkinTime} onChange={(e) => setNewGoal({ ...newGoal, checkinTime: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white" /></div></div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3"><div><label htmlFor="goals-create-7" className="block text-xs text-[#4DB6D6] mb-1">Frequency</label><select id="goals-create-7" value={newGoal.checkinFrequency} onChange={(e) => setCheckinFrequency(e.target.value)} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white"><option value="off">Off</option><option value="daily" className="bg-[#0B2A3D]">Daily</option><option value="weekly" className="bg-[#0B2A3D]">Weekly</option><option value="specific" className="bg-[#0B2A3D]">Specific days</option></select></div><div><label htmlFor="goals-create-8" className="block text-xs text-[#4DB6D6] mb-1">Check-in time</label><MomentField id="goals-create-8" disabled={newGoal.checkinFrequency === 'off'} type="time" value={newGoal.checkinTime} onChange={(e) => setNewGoal({ ...newGoal, checkinTime: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white" /></div></div>
             {!['off', 'daily'].includes(newGoal.checkinFrequency) && <div className="flex flex-wrap gap-2">{weekdays.map((day, index) => <button type="button" key={day} aria-pressed={newGoal.checkinDays.includes(index)} onClick={() => toggleCheckinDay(index)} className={cn('px-2.5 py-1.5 rounded-lg border text-xs', newGoal.checkinDays.includes(index) ? 'border-[var(--theme-primary)] text-white bg-white/10' : 'border-white/10 text-[#4DB6D6]')}>{day}</button>)}</div>}
             <div><label htmlFor="goals-create-9" className="block text-xs text-[#4DB6D6] mb-1">Reminder channel</label><select id="goals-create-9" value={newGoal.reminderChannel} onChange={(e) => setNewGoal({ ...newGoal, reminderChannel: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white"><option value="off">Off</option><option value="push" className="bg-[#0B2A3D]">Web Push</option><option value="telegram" className="bg-[#0B2A3D]">Telegram</option><option value="both" className="bg-[#0B2A3D]">Web Push + Telegram</option></select></div>
             {newGoal.deadline && newGoal.reminderChannel !== 'off' && <label className="flex items-center gap-2 text-xs text-[#A9E4F7]"><input type="checkbox" checked={newGoal.deadlineReminders} onChange={(e) => setNewGoal({ ...newGoal, deadlineReminders: e.target.checked })} /> Warn me as the goal deadline approaches</label>}

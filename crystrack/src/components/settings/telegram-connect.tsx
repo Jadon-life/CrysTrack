@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, ExternalLink, Loader2, Send } from 'lucide-react';
+import { CheckCircle as CheckCircle2, ArrowSquareOut as ExternalLink, CircleNotch as Loader2, PaperPlaneTilt as Send } from '@phosphor-icons/react';
 
 // Visible Telegram connection surface (Settings → Reminders and
 // History → WhatsApp digest). The bot link is personal and short-lived:

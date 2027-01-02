@@ -36,6 +36,7 @@ export function useAuth() {
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const transition = React.useRef(0);
   const lastOwner = React.useRef<string | null>(null);
 
   const supabase = React.useMemo(() => isRestrictedPreview() ? null : createClient(), []);
@@ -47,6 +48,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(demoUser);
       return demoUser;
     }
+    const epoch=transition.current;
     try {
       const {
         data: { user: refreshedUser },
@@ -58,6 +60,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return null;
       }
 
+      if(epoch!==transition.current) return null;
       setUser(refreshedUser ?? null);
       return refreshedUser ?? null;
     } catch (error) {
@@ -67,6 +70,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [supabase]);
 
   useEffect(() => {
+    const invalidate=()=>{ ++transition.current; };
+    const epoch=transition.current;
     const initialize = async () => {
       // Render from the locally stored session first: getSession() reads
       // device storage and needs no network, so a slow connection can no
@@ -84,7 +89,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             new Promise<null>((resolve) => setTimeout(() => resolve(null), 3000)),
           ]);
           const session = sessionResult?.data.session;
-          if (session?.user) setUser(session.user);
+          if (session?.user && epoch===transition.current) setUser(session.user);
         } catch {
           // Fall through to the network refresh below.
         }
@@ -98,17 +103,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     if (!supabase) return;
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      ++transition.current;
       const nextOwner=session?.user.id??null;
       if(_event==='SIGNED_OUT'||(lastOwner.current&&lastOwner.current!==nextOwner)){void disablePushNotifications(lastOwner.current);purgeAttendanceKeys(nextOwner);window.dispatchEvent(new Event('crystrack-auth-owner-changed'));}
+      setOfflineOwner(nextOwner);
       lastOwner.current=nextOwner;
       setUser(session?.user ?? null);
     });
 
-    return () => listener.subscription.unsubscribe();
+    return () => { invalidate(); listener.subscription.unsubscribe(); };
   }, [refreshUser, supabase]);
 
   // Offline-first engine follows the signed-in owner: device cache/outbox
-  // are owner-scoped, and signing out or switching account purges them.
+  // are locked on sign-out and restored only after server verification.
   // Wait for the local session check so a slow start never purges data
   // that belongs to the user who is about to be restored.
   useEffect(() => {
@@ -118,20 +125,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signOut = async () => {
     if (!supabase) return; // No real session exists in the synthetic demo.
     if(!window.dispatchEvent(new Event('crystrack-before-signout',{cancelable:true})))return;
-    // Unsynced device changes belong to this account only and are removed
-    // on sign-out; make that one consequence explicit, nothing else blocks.
+    // Sign-out locks changes. Only explicit device deletion discards them.
+    const epoch=transition.current;
     const pending = await pendingCount();
+    if (epoch!==transition.current) return;
     if (pending > 0 && !window.confirm(
-      `${pending} change${pending === 1 ? '' : 's'} saved on this device ha${pending === 1 ? 's' : 've'} not synced yet. Signing out removes them. Sign out anyway?`,
+      `${pending} change${pending === 1 ? '' : 's'} saved on this device ha${pending === 1 ? 's' : 've'} not synced yet. They will stay locked until you sign back in online. Sign out?`,
     )) return;
     purgeAttendanceKeys(null);
     await disablePushNotifications(user?.id);
-    await supabase.auth.signOut();
+    if (epoch!==transition.current) return;
+    setOfflineOwner(null);
+    const {error}=await supabase.auth.signOut();
+    if (error && lastOwner.current===user?.id) setOfflineOwner(lastOwner.current);
   };
 
   return (
     <AuthContext.Provider value={{ user, loading, signOut, refreshUser }}>
-      {children}
+      <React.Fragment key={user?.id ?? 'signed-out'}>{children}</React.Fragment>
     </AuthContext.Provider>
   );
 }

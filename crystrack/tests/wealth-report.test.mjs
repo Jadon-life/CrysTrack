@@ -316,7 +316,7 @@ test('read adapter denies malformed, foreign and absent coverage without masking
   const { readWealthReport } = load('src/lib/wealth-report-server.ts');
   const emptyBills = () => {
     const chain = {
-      select: () => chain, eq: () => chain, limit: async () => ({ data: [], error: null }),
+      select: () => chain, eq: () => chain, limit: async () => ({ data: [], count: 0, error: null }),
     };
     return chain;
   };
@@ -326,6 +326,14 @@ test('read adapter denies malformed, foreign and absent coverage without masking
     )).summary.availableBalance,
     '0.00',
   );
+  for (const truncated of ['wealth_bill_occurrences','wealth_recurring_bills']) {
+    const from = name => {
+      const chain = emptyBills();
+      if (name === truncated) chain.limit = async () => ({ data: [], count: 1, error: null });
+      return chain;
+    };
+    await assert.rejects(() => readWealthReport({ rpc: async () => ({ data: snap(), error: null }), from }, uid));
+  }
   for (const response of [
     { data: null, error: { message: 'private database detail' } },
     { data: {}, error: null },
@@ -354,7 +362,7 @@ test('AI wealth context shares exact authority and saved-zone metadata without p
     from(table) {
       if (table === 'wealth_bill_occurrences' || table === 'wealth_recurring_bills') {
         const chain = {
-          select: () => chain, eq: () => chain, limit: async () => ({ data: [], error: null }),
+          select: () => chain, eq: () => chain, limit: async () => ({ data: [], count: 0, error: null }),
         };
         return chain;
       }

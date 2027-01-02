@@ -118,6 +118,12 @@ function main(args) {
     cli(['start', '--exclude', 'realtime,imgproxy,studio,postgres-meta,edge-runtime,logflare,vector,supavisor']);
     try { assertTarget(); }
     catch (error) { cli(['stop']); throw error; }
+    // The upgrade job builds its own historical baseline. The ordinary
+    // bootstrap would install the local-only 0032 before the test starts.
+    if (process.env.CRYSTRACK_MIGRATION_REHEARSAL === '0050') {
+      console.log('Loopback services started for the isolated 0050 rehearsal.');
+      return;
+    }
     bootstrap();
     saveLocalKeys();
     console.log('Local Supabase ready on loopback. Synthetic data only; keys saved privately, never printed.');

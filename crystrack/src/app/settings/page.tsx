@@ -1,9 +1,8 @@
 'use client';
 
+import { MomentField } from '@/components/shared/moment-field';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  Bell, Camera, ChevronRight, ExternalLink, Loader2, MapPin, Monitor, Moon, Palette, Send, Shield, Sun, Trash2, User, Zap,
-} from 'lucide-react';
+import { Bell, Camera, CaretRight as ChevronRight, ArrowSquareOut as ExternalLink, CircleNotch as Loader2, MapPin, Monitor, Moon, Palette, PaperPlaneTilt as Send, Shield, Sun, Trash as Trash2, User, Lightning as Zap } from '@phosphor-icons/react';
 import Link from 'next/link';
 import { ArcticDialog } from '@/components/shared/arctic-dialog';
 import { AiPrivacyControls } from '@/components/ai/ai-privacy';
@@ -328,9 +327,7 @@ export default function SettingsPage() {
   return (
     <div className="arctic-secondary arctic-settings space-y-6">
       <div className="page-head">
-        <span className="proto-eyebrow">Make room for your way</span>
         <h1>Settings.</h1>
-        <p>A little space for your own rhythm.</p>
       </div>
       {status && <div className="rounded-xl border border-[var(--theme-border)] bg-black/20 px-4 py-3 text-sm text-white">{status}</div>}
 
@@ -525,7 +522,7 @@ export default function SettingsPage() {
               </>}
               <div className="mt-4 border-t border-white/10 pt-4">
                 <label className="flex min-h-11 items-center justify-between gap-3 text-sm"><span>Quiet hours</span><input type="checkbox" aria-label="Quiet hours" checked={prefs.dnd_enabled} onChange={event => setPrefs(current => ({ ...current, dnd_enabled: event.target.checked }))} /></label>
-                {prefs.dnd_enabled && <div className="grid grid-cols-2 gap-3"><label className="text-xs">From<input aria-label="Quiet hours start" type="time" value={prefs.dnd_start_time} onChange={event => setPrefs(current => ({ ...current, dnd_start_time: event.target.value }))} className="mt-1 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm" /></label><label className="text-xs">Until<input aria-label="Quiet hours end" type="time" value={prefs.dnd_end_time} onChange={event => setPrefs(current => ({ ...current, dnd_end_time: event.target.value }))} className="mt-1 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm" /></label></div>}
+                {prefs.dnd_enabled && <div className="grid grid-cols-2 gap-3"><label className="text-xs">From<MomentField aria-label="Quiet hours start" type="time" value={prefs.dnd_start_time} onChange={event => setPrefs(current => ({ ...current, dnd_start_time: event.target.value }))} className="mt-1 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm" /></label><label className="text-xs">Until<MomentField aria-label="Quiet hours end" type="time" value={prefs.dnd_end_time} onChange={event => setPrefs(current => ({ ...current, dnd_end_time: event.target.value }))} className="mt-1 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm" /></label></div>}
                 <p className="sub mt-2">Uses {profile?.scheduling_timezone || profile?.timezone || 'your saved timezone'}. Urgent items stay quiet too. A reminder whose delivery window passes during quiet hours is skipped.</p>
               </div>
               <Button variant="primary" className="mt-4" disabled={saving} onClick={() => void save(savePrefs)}>Save reminder settings</Button>

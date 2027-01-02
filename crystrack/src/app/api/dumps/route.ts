@@ -91,6 +91,10 @@ export async function POST(request: Request) {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const replayOwner = request.headers.get('X-CrysTrack-Offline-Owner');
+  if (replayOwner !== null && replayOwner !== user.id) {
+    return NextResponse.json({error:'Offline account changed.'},{status:403});
+  }
 
   let body: unknown;
   try {
@@ -102,7 +106,9 @@ export async function POST(request: Request) {
   if (!parsed.success) return NextResponse.json({ error: 'Dump some text first.' }, { status: 400 });
   const { text, idempotencyKey, source } = parsed.data;
 
-  // Idempotent replay: same key returns the original dump and only pending proposals.
+  // A received parent may survive an interrupted batch insert. A sorted
+  // capture (including a legitimate zero-action result) must never be refiled.
+  let interrupted: {id:string;created_at:string} | undefined;
   if (idempotencyKey) {
     const { data: existing, error } = await supabase
       .from('dumps')
@@ -112,14 +118,23 @@ export async function POST(request: Request) {
       .maybeSingle();
     if (error) return unavailable();
     if (existing) {
-      const { data: items } = await supabase
+      if (existing.raw_text !== text || existing.source !== source) {
+        return NextResponse.json({error:'This capture ID already has different content.'},{status:409,...noStore});
+      }
+      const { data: items, error: itemsError } = await supabase
         .from('dump_items')
         .select('*')
         .eq('dump_id', existing.id)
         .eq('user_id', user.id)
-        .in('status', ['proposed', 'needs_review'])
         .order('position');
-      return NextResponse.json({ dump: existing, items: (items ?? []).map(stripShadow), replayed: true }, noStore);
+      if (itemsError || !items) return unavailable();
+      // Check all statuses, since an empty pending list can mean every
+      // item was already confirmed or dismissed before the retry.
+      if (existing.status !== 'received' || items.length) {
+        const pending = items.filter(row => row.status === 'proposed' || row.status === 'needs_review');
+        return NextResponse.json({ dump: existing, items: pending.map(stripShadow), replayed: true }, noStore);
+      }
+      interrupted = existing;
     }
   }
 
@@ -157,7 +172,7 @@ export async function POST(request: Request) {
       await supabase.from('dump_model_state').upsert(stateToRow(shadowState), { onConflict: 'user_id' });
     }
   } catch { /* shadow storage not set up yet — live sorting continues */ }
-  const now = parsed.data.capturedAt ? new Date(parsed.data.capturedAt) : new Date();
+  const now = new Date(parsed.data.capturedAt ?? interrupted?.created_at ?? Date.now());
   // Manual relative dates mean the calendar day at capture, not UTC midnight.
   // Do not overwrite the owner's saved home or scheduling timezone.
   const { data: profile } = await supabase.from('profiles').select('timezone,scheduling_timezone').eq('user_id', user.id).maybeSingle();
@@ -170,14 +185,16 @@ export async function POST(request: Request) {
     ? (semantic ? interpret(text, now, corrections, {model:modelWeights(shadowState.shadowVersion) ?? undefined, timezone}).cards
       : sortDump(text, now, corrections, { model: modelWeights(shadowState.shadowVersion) ?? undefined, timezone }))
     : null;
-  const { data: dump, error: dumpError } = await supabase
+  const { data: dump, error: dumpError } = interrupted ? {data:interrupted, error:null} : await supabase
     .from('dumps')
-    .insert({ user_id: user.id, raw_text: text, source, idempotency_key: idempotencyKey ?? null })
+    .insert({ user_id: user.id, raw_text: text, source, idempotency_key: idempotencyKey ?? null,
+      status: proposals.length ? 'received' : 'sorted' })
     .select('*')
     .single();
   if (dumpError || !dump) return unavailable();
 
   const notice = semantic?.held.join(' ') || (proposals.length ? undefined : 'Saved in history. No action to confirm.');
+  if (interrupted && !proposals.length) return unavailable();
   if (!proposals.length) return NextResponse.json({ dump, items: [], notice }, noStore);
   const rows = proposals.map((p, position) => {
     const sp = shadowProposals?.[position] ?? null;
@@ -217,9 +234,14 @@ export async function POST(request: Request) {
     };
   });
   const { data: items, error: itemsError } = await supabase.from('dump_items').insert(rows).select('*');
+  // UNIQUE(dump_id,position) makes concurrent recovery all-or-nothing.
+  // A losing insert retries against the original cards, never a new parent.
   if (itemsError) return unavailable();
+  const {error: markError} = await supabase.from('dumps').update({status:'sorted'})
+    .eq('id', dump.id).eq('user_id',user.id).eq('status','received');
+  if (markError) return unavailable();
   return NextResponse.json(
-    { dump, notice, items: (items ?? []).map(stripShadow), model: { live: shadowState.liveVersion, shadow: shadowState.shadowVersion, status: shadowState.status } },
+    { dump: {...dump,status:'sorted'}, notice, items: (items ?? []).map(stripShadow), model: { live: shadowState.liveVersion, shadow: shadowState.shadowVersion, status: shadowState.status } },
     { status: 201, ...noStore },
   );
 }

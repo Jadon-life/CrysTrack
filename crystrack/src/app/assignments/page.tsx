@@ -1,7 +1,8 @@
 'use client';
+import { MomentField } from '@/components/shared/moment-field';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Clock, Loader2, Plus, Pencil, Trash2, CheckCircle2 } from 'lucide-react';
+import { Clock, CircleNotch as Loader2, Plus, Pencil, Trash as Trash2, CheckCircle as CheckCircle2 } from '@phosphor-icons/react';
 import { GlassCard } from '@/components/shared/glass-card';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { Button } from '@/components/ui/button';
@@ -126,13 +127,13 @@ export default function AssignmentsPage() {
     setError('');
     setFilters((old) => ({ ...old, [key]: value, page: 0 }));
   };
-  const complete = async (assignment: AssignmentRow) => {
+  const complete = async (assignment: AssignmentRow, reopen=false) => {
     setBusy(assignment.id);
     setError('');
     setNotice('');
     try {
-      await patch(`/api/assignments/${assignment.id}/complete`, { revision: assignment.revision });
-      setNotice(
+      await patch(`/api/assignments/${assignment.id}/complete${reopen?"?action=reopen":""}`, { revision: assignment.revision });
+      setNotice(reopen ? 'Reopened. Find it in active assignments.' :
         'Finished and recorded. Your effort counts, whenever you finish. Find it in Finished history.',
       );
       await reload();
@@ -188,9 +189,7 @@ export default function AssignmentsPage() {
   return (
     <div className="arctic-secondary arctic-assignments space-y-4">
       <header className="page-head">
-        <span className="proto-eyebrow">Keep the important dates</span>
         <h1>Assignments, honest dates.</h1>
-        <p>A firm day goes on the calendar. A rough date stays on your Watchlist.</p>
       </header>
       <div className="assignment-toolbar">
         <button className="arctic-btn assignment-add" type="button" disabled={!zone || isRestrictedPreview()} onClick={() => setEditor('new')}>
@@ -290,7 +289,7 @@ export default function AssignmentsPage() {
             <h3 className="text-base">{item.title}</h3>
             <p className="sub mb-2">Waiting for an exact day. Nothing has been added to your calendar.</p>
             {firmDate?.id === item.id ? <form className="flex flex-wrap items-end gap-2" onSubmit={saveFirmDate}>
-              <label className="text-xs">Firm date<input className={`${filterClass} block`} type="date" required value={firmDate.date}
+              <label className="text-xs">Firm date<MomentField className={`${filterClass} block`} type="date" required value={firmDate.date}
                 onChange={event => setFirmDate({ id: item.id, date: event.target.value })} /></label>
               <button className="arctic-btn" type="submit" disabled={Boolean(busy)}>Save date</button>
               <button className="arctic-btn" type="button" onClick={() => setFirmDate(null)} disabled={Boolean(busy)}>Cancel</button>
@@ -316,6 +315,7 @@ export default function AssignmentsPage() {
               <div className="flex items-center justify-between gap-3"><span className="course-tag">{assignment.category || 'General'}</span><span className="sub">{finished?'Submitted':overdue?'Overdue':deadlineDay(assignment.deadline,zone!)}</span></div>
               <h3>{assignment.title}</h3>{assignment.description&&<p className="sub break-words">{assignment.description}</p>}
               <div className="flex flex-wrap items-center gap-2 mt-4">
+                {finished&&<button type="button" className="arctic-btn" disabled={Boolean(busy)} onClick={()=>void complete(assignment,true)} aria-label={'Reopen '+assignment.title}>Reopen</button>}
                 {!finished&&<button type="button" className="arctic-btn assignment-submit" disabled={Boolean(busy)} onClick={()=>void complete(assignment)} aria-label={overdue?`Finish Late: ${assignment.title}`:`Complete ${assignment.title}`}>{overdue?'Finish Late':'Mark submitted'}</button>}
                 {!finished&&<button type="button" className="arctic-btn" disabled={Boolean(busy)} aria-label={`Edit ${assignment.title}`} onClick={()=>setEditor(assignment)}><Pencil className="h-4 w-4"/> Edit deadline</button>}
                 <button type="button" className="arctic-btn" disabled={Boolean(busy)} onClick={()=>setRemoving(assignment)} aria-label={`Delete ${assignment.title} permanently`}><Trash2 className="h-4 w-4"/></button>

@@ -3,7 +3,7 @@
 import React from 'react';
 import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
-import { Loader2 } from 'lucide-react';
+import { CircleNotch as Loader2 } from '@phosphor-icons/react';
 import { ArcticShell } from './arctic-shell';
 import { useTheme } from './theme-provider';
 import { isRestrictedPreview } from '@/lib/preview/mode';
@@ -35,7 +35,25 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const isAuthPage = pathname === '/auth' || pathname === '/auth/reset-password';
   const { requestLocation } = useTheme();
   const { user, loading } = useAuth();
+  const [profileReady, setProfileReady] = React.useState<string | null>(null);
 
+  React.useEffect(() => {
+    const viewport=window.visualViewport;
+    if (!viewport) return;
+    function measure() {
+      if (!viewport) return;
+      const root=document.documentElement.style;
+      root.setProperty('--visible', viewport.height+'px');
+      root.setProperty('--keyboard', Math.max(0,innerHeight-viewport.height-viewport.offsetTop)+'px');
+    }
+    measure();
+    viewport.addEventListener('resize',measure);
+    viewport.addEventListener('scroll',measure);
+    return ()=>{
+      viewport.removeEventListener('resize',measure);
+      viewport.removeEventListener('scroll',measure);
+    };
+  },[]);
   React.useEffect(() => {
     if (!loading && !user && !isAuthPage) router.push('/auth');
   }, [user, loading, isAuthPage, router]);
@@ -50,11 +68,22 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     // A device's timezone is only a first-account hint. The saved home and
     // scheduling timezones are owner-controlled and must not be overwritten.
     const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    // Child reads can activate the daily calendar permanently in UTC
+    // before the initial profile exists. Finish bootstrap first, but keep
+    // the cached shell usable when offline or the connection stalls.
+    let active = true;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 4000);
     void fetch('/api/profile/bootstrap', {
+      signal: controller.signal,
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ timezone }),
-    }).catch(() => null);
+    }).catch(() => null).finally(() => {
+      clearTimeout(timeout);
+      if (active) setProfileReady(user.id);
+    });
+    return () => { active = false; clearTimeout(timeout); controller.abort(); };
   }, [user, isAuthPage]);
 
   React.useEffect(() => {
@@ -70,7 +99,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     return () => window.clearTimeout(timer);
   }, [user, isAuthPage, requestLocation]);
 
-  if (loading) {
+  if (loading || (!isAuthPage && user && !isRestrictedPreview() && profileReady !== user.id)) {
     if (isAuthPage) {
       return (
         <AuthEnvironment>

@@ -74,7 +74,8 @@ async function mutate(request: Request, action: 'set' | 'remove', create = false
     return failure(e, true);
   }
   try {
-    const { data, error } = await client.rpc('wealth_budget_mutate', {
+    const { data, error } = await client.rpc('wealth_budget_submit', {
+      p_origin: 'origin' in body ? body.origin ?? null : null,
       p_action: action,
       p_month: body.month,
       p_category: body.category,

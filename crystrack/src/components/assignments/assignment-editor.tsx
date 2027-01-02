@@ -1,7 +1,8 @@
 'use client';
+import { MomentField } from '@/components/shared/moment-field';
 import React, { useRef, useState } from 'react';
 import { ArcticDialog } from '@/components/shared/arctic-dialog';
-import { Loader2 } from 'lucide-react';
+import { CircleNotch as Loader2 } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
 import { patch, post } from '@/lib/api';
 import { AssignmentRow, localInput, resolveLocalDeadline, reminderLabel } from '@/lib/assignments';
@@ -99,10 +100,10 @@ export function AssignmentEditor({
                 </div>
                 <div>
                     <label htmlFor="assignment-category" className="mb-1 block text-sm text-[#A9E4F7]">
-                      Subject / category
+                      Course or subject
                     </label>
                     <input
-                      id="assignment-category"
+                      id="assignment-category" placeholder="PHY 101"
                       maxLength={100}
                       value={category}
                       onChange={(e) => setCategory(e.target.value)}
@@ -113,7 +114,7 @@ export function AssignmentEditor({
                   <label htmlFor="assignment-deadline" className="mb-1 block text-sm text-[#A9E4F7]">
                     Deadline ({timezone}) *
                   </label>
-                  <input
+                  <MomentField
                     id="assignment-deadline"
                     required
                     type="datetime-local"
@@ -123,7 +124,7 @@ export function AssignmentEditor({
                   />
                 </div>
                 <details className="arctic-advanced">
-                  <summary>Priority, description and reminders</summary>
+                  <summary>More options</summary>
                   <div>
                     <label htmlFor="assignment-priority" className="mb-1 block text-sm text-[#A9E4F7]">
                       Priority
@@ -237,7 +238,7 @@ export function AssignmentEditor({
                 </div>
                 </details>
               </fieldset>
-              <div className="flex justify-end gap-3">
+              <div className="form-actions flex justify-end gap-3">
                 <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
                   Cancel
                 </Button>

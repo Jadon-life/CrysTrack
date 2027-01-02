@@ -43,7 +43,17 @@ DECLARE r record; BEGIN
  LOOP
   IF NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid=r.table_oid AND tgname='crys_complete_stop') THEN
    EXECUTE format('LOCK TABLE %I.%I IN ACCESS EXCLUSIVE MODE',r.schema_name,r.table_name);
+   IF r.table_oid='public.assignments'::regclass THEN
+    -- 0016 issues an unconditional UPDATE statement even on databases with
+    -- no zero revisions. Deny every actual row change, including backfills.
+    CREATE TRIGGER crys_complete_stop BEFORE INSERT OR DELETE OR TRUNCATE ON public.assignments
+      FOR EACH STATEMENT EXECUTE FUNCTION crystrack_release_complete.deny();
+    CREATE TRIGGER crys_complete_assignment_update BEFORE UPDATE ON public.assignments
+      FOR EACH ROW EXECUTE FUNCTION crystrack_release_complete.deny();
+    ALTER TABLE public.assignments ENABLE ALWAYS TRIGGER crys_complete_assignment_update;
+   ELSE
    EXECUTE format('CREATE TRIGGER crys_complete_stop BEFORE INSERT OR UPDATE OR DELETE OR TRUNCATE ON %I.%I FOR EACH STATEMENT EXECUTE FUNCTION crystrack_release_complete.deny()',r.schema_name,r.table_name);
+   END IF;
    EXECUTE format('ALTER TABLE %I.%I ENABLE ALWAYS TRIGGER crys_complete_stop',r.schema_name,r.table_name);
   END IF;
  END LOOP;

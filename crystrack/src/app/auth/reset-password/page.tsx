@@ -8,7 +8,7 @@ import { createClient } from '@/lib/supabase/client';
 import { isRestrictedPreview } from '@/lib/preview/mode';
 import { AuthBrand } from '@/components/auth/auth-brand';
 import { AuthPanel } from '@/components/auth/auth-panel';
-import { Loader2 } from 'lucide-react';
+import { CircleNotch as Loader2 } from '@phosphor-icons/react';
 
 export default function ResetPasswordPage() {
   // Preview is synthetic and read-only; never create a real Auth client here.

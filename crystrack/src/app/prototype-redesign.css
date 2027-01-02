@@ -175,18 +175,6 @@ main h2 { letter-spacing: -0.02em; }
 button { transition: transform 140ms ease; }
 button:active { transform: scale(0.985); }
 
-/* ============ INPUTS ============ */
-input, textarea, select {
-  background-color: rgba(11,42,61,0.88) !important;
-  border-color: rgba(169,228,247,0.18) !important;
-  border-radius: 16px !important;
-}
-input:focus, textarea:focus, select:focus {
-  border-color: rgba(169,228,247,0.7) !important;
-  box-shadow: 0 0 0 3px rgba(0,0,0,.45) !important;
-  outline: none !important;
-}
-
 /* ============ TODAY command surface ============ */
 .proto-hero {
   position: relative; overflow: hidden;
@@ -500,8 +488,8 @@ html, body { background: #0B2A3D; }
 .proto-bars__col span.is-hot { color: var(--arctic-200); }
 .proto-gauge__svg { filter: none; }
 .proto-label { border-color: rgba(169,228,247,.55); background: rgba(11,42,61,.88); color: var(--arctic-200); }
-input, textarea, select { background-color: rgba(11,42,61,.9) !important; border-color: rgba(169,228,247,.25) !important; }
-input:focus, textarea:focus, select:focus { border-color: rgba(169,228,247,.8) !important; box-shadow: 0 0 0 3px rgba(0,0,0,.45) !important; }
+input, textarea, select { background-color: var(--field); border-color: var(--edge); }
+input:focus, textarea:focus, select:focus { border-color: var(--accent) !important; box-shadow: 0 0 0 3px rgba(0,0,0,.45) !important; }
 .proto-flow { background: rgba(11,42,61,.85); border-color: rgba(169,228,247,.28); }
 .proto-flow__node { border-color: rgba(169,228,247,.2); background: rgba(16,78,111,.55); color: var(--arctic-50); }
 .proto-flow__node .dot { background: var(--arctic-200); box-shadow: 0 0 12px var(--arctic-400); }

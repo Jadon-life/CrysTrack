@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { Gem } from 'lucide-react';
+import { Diamond as Gem } from '@phosphor-icons/react';
 import { GlassCard } from '@/components/shared/glass-card';
 import { useCrystals } from './crystal-provider';
 import { crystalProgress } from '@/lib/crystals';

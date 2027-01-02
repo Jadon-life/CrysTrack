@@ -1,0 +1,7 @@
+# Combined release, draft PR 133
+
+Branch `qa/full-product-reliability` builds on 2556c83. Keep changes together. The owner backup workflow is separate on `ops/free-recovery-workflows`. No production approval is implied.
+
+- 0051–0056 remain pending. Unreleased 0055 now maintains the existing goals.completed_at column on completion/reopen. Do not infer historical completion times. Rehearse both weekly reader variants. Compare actual production definitions, owners, privileges and guards privately before any migration.
+- Annual activity reads current completion timestamps and unique check-ins, plus verified daily snapshots. Reopening withdraws a completion, recompletion credits the new day once. Deleted records no longer present cannot be reconstructed. A missing snapshot prevents claiming inactivity. Individual streaks use a 365-day verified window. Skips and unscheduled days are neutral. An incomplete day interrupts the verified segment. Only future dates use schedule projections.
+- Verify the exact PR head with CI and the signed-in browser suite. Check visual evidence and the owner-operated backup and restore before a release. Do not roll clients back to a version unable to decrypt pending records or replay keyed operations. Maintain a compatible recovery build, retain receipts and keys, suspend writers on failure and reconcile pending requests before resuming. Never drop keys or receipts to restore an old client.

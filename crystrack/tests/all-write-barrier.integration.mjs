@@ -23,6 +23,7 @@ before(()=>{
   sql("INSERT INTO auth.users(id,email) VALUES ("+literal(uid)+",'synthetic@example.invalid');"+
     "INSERT INTO public.profiles(user_id,timezone) VALUES ("+literal(uid)+",'Africa/Lagos');"+
     "INSERT INTO public.recurring_tasks(id,user_id,title) VALUES("+literal(taskId)+","+literal(uid)+",'Synthetic daily routine');"+
+    "INSERT INTO public.assignments(user_id,title,deadline) VALUES("+literal(uid)+",'Frozen',now());"+
     "INSERT INTO public.task_schedules(task_id,weekday) VALUES("+literal(taskId)+",1);"+
     "INSERT INTO public.money_entries(user_id,type,amount) VALUES("+literal(uid)+",'income',2500.10);"+
     "INSERT INTO public.finance_targets(user_id,title,target_amount,current_amount) VALUES("+literal(uid)+",'Synthetic saving',5000.00,1250.05);");
@@ -83,6 +84,8 @@ test('candidate migrations remain byte-identical, can be applied while the all-d
     blocked('INSERT INTO '+table+' DEFAULT VALUES');
   }
   assert.equal(sql('SELECT sum((amount * 100)::bigint) FROM public.money_entries'),'250010');
+  blocked('UPDATE public.assignments SET revision=2 WHERE revision=1');
+  assert.equal(sql("SELECT title||revision FROM public.assignments"),'Frozen1');
   assert.ok(allAction('check').protectedTables>=30);
 });
 

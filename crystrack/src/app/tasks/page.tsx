@@ -1,6 +1,9 @@
 'use client';
 
+import { MomentField } from '@/components/shared/moment-field';
+import { RoutineStats, useHistoryWindow } from '@/components/dashboard/activity';
 import React, { useCallback, useEffect, useState } from 'react';
+import { isOpenTask, isDueToday } from '@/lib/today-progress';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
@@ -8,7 +11,7 @@ import { CreateModal } from '@/components/shared/create-modal';
 import { fetcher, patch, post } from '@/lib/api';
 import { ArcticDialog } from '@/components/shared/arctic-dialog';
 import { cn, formatDate } from '@/lib/utils';
-import { Plus, Calendar, Loader2, Archive } from 'lucide-react';
+import { Plus, Calendar, CircleNotch as Loader2, Archive } from '@phosphor-icons/react';
 
 const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -17,13 +20,15 @@ export default function TasksPage() {
   const [tasks, setTasks] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [listFilter, setListFilter] = useState<'all'|'open'|'watchlist'|'done'>('all');
+  const [listFilter, setListFilter] = useState<'all'|'open'|'watchlist'|'done'>(searchParams.get('view')==='watchlist'?'watchlist':'all');
+  const [editing,setEditing]=useState<any>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [archiveTarget, setArchiveTarget] = useState<any>(null);
   const [archiving, setArchiving] = useState(false);
   const [recurring, setRecurring] = useState(false);
   const [taskDate, setTaskDate] = useState<string | null>(null);
+  const [onceTime,setOnceTime]=useState('');
   const [dateRole, setDateRole] = useState('');
   const [newTask, setNewTask] = useState({
     title: '', description: '', preferredTime: '', category: '', schedules: [] as number[],
@@ -31,6 +36,7 @@ export default function TasksPage() {
   });
   const [schedulingDay,setSchedulingDay] = useState('');
 
+  const history=useHistoryWindow(schedulingDay);
   const loadTasks = useCallback(async () => {
     setLoading(true);
     setError('');
@@ -73,7 +79,7 @@ export default function TasksPage() {
       if (dateRole && !taskDate) throw new Error('Select a date');
       await post('/api/tasks', {
         kind: 'one_off', title: newTask.title, description: newTask.description, category: newTask.category,
-        date: dateRole ? taskDate : null, dateRole: dateRole || null,
+        ...(dateRole&&onceTime?{time:onceTime}:{}), date: dateRole ? taskDate : null, dateRole: dateRole || null,
       });
     } else {
       if (newTask.schedules.length === 0) throw new Error('Select at least one day');
@@ -87,7 +93,7 @@ export default function TasksPage() {
         },
       });
     }
-    setTaskDate(null);
+    setOnceTime('');setTaskDate(null);
     setDateRole('');
     setRecurring(false);
     await loadTasks();
@@ -160,10 +166,10 @@ export default function TasksPage() {
     }
   };
 
-  const openList = tasks.filter((t: any) => t.today_status !== 'completed');
+  const openList = tasks.filter(isOpenTask);
   const doneList = tasks.filter((t: any) => t.today_status === 'completed');
-  const watchList = tasks.filter((t: any) => (!t.task_date || t.task_tentative) && !t.scheduled_today && !(t.task_schedules || []).length);
-  const focusTask = tasks.find((t: any) => t.id === focusId) || openList.find((t: any) => t.scheduled_today) || openList[0] || tasks[0] || null;
+  const watchList = openList.filter((t: any) => (!t.task_date || t.task_tentative) && !t.scheduled_today && !(t.task_schedules || []).length);
+  const focusTask = tasks.find((t: any) => t.id === focusId) || openList.find(isDueToday) || openList[0] || tasks[0] || null;
   const listedTasks = listFilter === 'open' ? openList : listFilter === 'done' ? doneList : listFilter === 'watchlist' ? watchList : tasks;
   const taskLabel = (task: any) => {
     const due = task.task_date ? task.due_label?.replace(task.task_date, formatDate(task.task_date)) : task.due_label;
@@ -174,9 +180,7 @@ export default function TasksPage() {
   return (
     <div className="arctic-secondary arctic-tasks space-y-5">
 <div className="page-head">
-        <span className="proto-eyebrow">One thing at a time</span>
         <h1>Tasks, dated or not.</h1>
-        <p>Give a task your attention. The rest can wait.</p>
       </div>
 
       {error && <div className="rounded-xl border border-[#1E7EA0]/20 bg-[#1E7EA0]/10 px-4 py-3 text-sm text-[#A9E4F7]">{error}</div>}
@@ -195,6 +199,7 @@ export default function TasksPage() {
           <div className="focus-header"><p className="sub">One thing now</p><p className="sub">{focusTask?.today_status==='completed' ? 'Complete' : focusTask?.today_status==='skipped'?'Skipped today':'In focus'}</p></div>
           {focusTask ? <>
             <h2 className="focus-title">{focusTask.title}</h2>
+            {focusTask.task_revision!=null && !focusTask.task_completed_at && <button type="button" className="arctic-quiet-button" onClick={()=>setEditing({...focusTask,title:focusTask.definition_title??focusTask.title})}>Edit task</button>}
             <p className="focus-date sub"><Calendar className="inline h-4 w-4 mr-1" />{taskLabel(focusTask)}</p>
             <button type="button" disabled={(!focusTask.can_complete_dated && !focusTask.scheduled_today) || focusTask.today_status==='skipped'}
               onClick={() => void toggleTaskCompletion(focusTask.id)}
@@ -220,7 +225,7 @@ export default function TasksPage() {
           <p className="sub">Select a task to bring it into focus.</p>
           <div className="mt-4">
             {listedTasks.map((task: any) => (
-              <div key={task.id} className={`task-row${focusTask?.id===task.id?' is-selected':''}`}>
+              <div key={task.id}><div className={`task-row${focusTask?.id===task.id?' is-selected':''}`}>
                 <button type="button" className={`task-check${task.today_status==='completed'?' done':''}`}
                   disabled={(!task.scheduled_today && !task.can_complete_dated) || task.today_status==='skipped'}
                   aria-label={task.today_status==='completed' ? `Mark ${task.title} incomplete` : `Complete ${task.title}`}
@@ -231,9 +236,9 @@ export default function TasksPage() {
                   <span className="sub block">{taskLabel(task)}</span>
                 </button>
                 <button type="button" className="skip-btn" aria-label={`Archive ${task.title}`} onClick={() => setArchiveTarget(task)}>×</button>
-              </div>
+              </div><RoutineStats task={task} today={schedulingDay} snapshots={history?.snapshots}/></div>
             ))}
-            {loading ? <p role="status" className="py-6 text-sm">Loading tasks…</p> : listedTasks.length===0 && <p className="py-6 text-sm" style={{color:'var(--muted)'}}>Nothing here. A little space to focus.</p>}
+            {loading ? <p role="status" className="py-6 text-sm">Loading tasks…</p> : listedTasks.length===0 && <p className="py-6 text-sm" style={{color:'var(--muted)'}}>No matching tasks.</p>}
           </div>
         </section>
       </div>
@@ -265,6 +270,18 @@ export default function TasksPage() {
         </ArcticDialog>
       )}
 
+      <CreateModal isOpen={!!editing} title="Edit task" onClose={()=>setEditing(null)} onSubmit={async()=>{
+        await patch('/api/tasks/'+editing.id,{title:editing.title,revision:editing.task_revision,
+          date:editing.task_date||null,role:editing.task_date?editing.task_date_role||'scheduled':null});
+        await loadTasks();
+      }}>
+        {editing&&<div className="space-y-4">
+          <label>Task name<input className="w-full rounded-xl bg-white/5 p-3" maxLength={255} required value={editing.title} onChange={e=>setEditing({...editing,title:e.target.value})}/></label>
+          {editing.task_date||editing.task_undated?<><label>Date<MomentField className="w-full rounded-xl bg-white/5 p-3" type="date" required={!!editing.task_at} value={editing.task_date||''} onChange={e=>setEditing({...editing,task_date:e.target.value})}/></label>
+          {editing.task_date&&<label>Date meaning<select value={editing.task_date_role||'scheduled'} onChange={e=>setEditing({...editing,task_date_role:e.target.value})}><option value="scheduled">Scheduled</option><option value="deadline">Deadline</option></select></label>}
+          {editing.task_at&&<p>Changing the day keeps the original time and timezone.</p>}</>:<p>Routine changes apply from tomorrow.</p>}
+        </div>}
+      </CreateModal>
       <CreateModal isOpen={showCreate} onClose={() => setShowCreate(false)} title="Create task" onSubmit={handleCreate}>
         <div className="space-y-4">
           <div><label htmlFor="tasks-create-0" className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Task name *</label><input id="tasks-create-0" value={newTask.title} onChange={(e) => setNewTask({ ...newTask, title: e.target.value })} placeholder="e.g. Collect my textbook" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white placeholder:text-[#104E6F] focus:outline-none focus:border-[#1E7EA0]/50" required /></div>
@@ -273,16 +290,17 @@ export default function TasksPage() {
             <button type="button" className="arctic-btn" aria-pressed={recurring} onClick={() => setRecurring(true)}>Recurring</button>
           </div>
           {!recurring ? <div className="grid grid-cols-2 gap-3">
-            <label>Timing<select value={dateRole} onChange={e => setDateRole(e.target.value)}>
+            <label>Timing<select value={dateRole} onChange={e => {setDateRole(e.target.value);if(!e.target.value){setOnceTime('');setTaskDate(null);}}}>
               <option value="">No date</option><option value="scheduled">Scheduled for</option><option value="deadline">Due by</option>
             </select></label>
-            {dateRole && <label>Date<input type="date" value={taskDate ?? ''} required onChange={e => setTaskDate(e.target.value)} /></label>}
+            {dateRole && <label>Date<MomentField type="date" value={taskDate ?? ''} required onChange={e => setTaskDate(e.target.value)} /></label>}
+            {dateRole&&<label className="col-span-2">Time (optional)<MomentField type="time" value={onceTime} onChange={e=>setOnceTime(e.target.value)}/></label>}
           </div> : <>
           <div><label className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Days *</label><div className="flex gap-2 flex-wrap">{weekdays.map((day, i) => <button key={day} aria-pressed={newTask.schedules.includes(i)} type="button" onClick={() => toggleDay(i)} className={cn('px-3 py-1.5 rounded-lg text-xs font-medium transition-all border', newTask.schedules.includes(i) ? 'bg-[#1E7EA0]/15 text-[#A9E4F7] border-[#1E7EA0]/30' : 'bg-white/[0.035] text-[#4DB6D6] border-white/10 hover:bg-white/5')}>{day}</button>)}</div></div>
-            <div><label htmlFor="tasks-create-1" className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Preferred time</label><input id="tasks-create-1" type="time" value={newTask.preferredTime} onChange={(e) => setNewTask({ ...newTask, preferredTime: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white focus:outline-none focus:border-[#1E7EA0]/50" /></div>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={newTask.remindersEnabled} onChange={e => setNewTask({...newTask, remindersEnabled:e.target.checked})} /> Remind me</label>
+            <div><label htmlFor="tasks-create-1" className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Preferred time</label><MomentField id="tasks-create-1" type="time" value={newTask.preferredTime} onChange={(e) => setNewTask({ ...newTask, preferredTime: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white focus:outline-none focus:border-[#1E7EA0]/50" /></div>
+
           </>}
-          <details className="arctic-advanced"><summary>More details</summary>
+          <details className="arctic-advanced"><summary>More options</summary>{recurring&&<label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={newTask.remindersEnabled} onChange={e => setNewTask({...newTask, remindersEnabled:e.target.checked})} /> Remind me</label>}
           <div><label htmlFor="tasks-create-2" className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Description</label><textarea id="tasks-create-2" value={newTask.description} onChange={(e) => setNewTask({ ...newTask, description: e.target.value })} placeholder="What does this task involve?" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white placeholder:text-[#104E6F] focus:outline-none focus:border-[#1E7EA0]/50 resize-none h-20" /></div>
             <div><label htmlFor="tasks-create-3" className="block text-sm font-medium text-[#A9E4F7] mb-1.5">Category</label><input id="tasks-create-3" value={newTask.category} onChange={(e) => setNewTask({ ...newTask, category: e.target.value })} placeholder="e.g. Health" className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-white placeholder:text-[#104E6F] focus:outline-none focus:border-[#1E7EA0]/50" /></div>
           </details>

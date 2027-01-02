@@ -3,7 +3,7 @@
 import React, { useDeferredValue, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Calendar, CheckCircle2, ChevronDown, CircleSlash2, ClipboardList, Loader2, Target, Wallet, XCircle } from 'lucide-react';
+import { Calendar, CheckCircle as CheckCircle2, CaretDown as ChevronDown, Prohibit as CircleSlash2, ClipboardText as ClipboardList, CircleNotch as Loader2, Target, Wallet, XCircle } from '@phosphor-icons/react';
 import { GlassCard } from '@/components/shared/glass-card';
 import { fetcher } from '@/lib/api';
 import { cn, formatDate } from '@/lib/utils';
@@ -151,9 +151,7 @@ export default function HistoryPage() {
   return (
     <div className="arctic-secondary arctic-history space-y-6">
       <header className="page-head">
-        <span className="proto-eyebrow">The little things add up</span>
         <h1>History, as recorded.</h1>
-        <p>A quiet record of what you confirmed, completed and checked in.</p>
       </header>
       {!loading && !error && (
         <section className="panel arctic-history-summary" aria-label="Activity summary">

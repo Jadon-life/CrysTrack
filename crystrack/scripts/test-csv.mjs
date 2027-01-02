@@ -1,4 +1,5 @@
 /** Real signed-in Chromium against guarded disposable local Supabase. No target overrides. */
+import { enterDate } from './enter-date.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -367,8 +368,8 @@ try {
         `INSERT INTO money_entries(user_id,type,flow_kind,amount,date,source,category) SELECT '${uid}','income','income',0.01,'2026-10-03','Synthetic complete export','Other' FROM generate_series(1,2001)`,
       );
     }
-    await section.getByLabel('Export from', { exact: true }).fill('2026-10-01');
-    await section.getByLabel('Export through', { exact: true }).fill('2026-10-31');
+    await enterDate(section.getByLabel('Export from', { exact: true }), '2026-10-01');
+    await enterDate(section.getByLabel('Export through', { exact: true }), '2026-10-31');
     if (width === 1280)
       await section
         .getByRole('checkbox', { name: 'Include private notes in my download', exact: true })

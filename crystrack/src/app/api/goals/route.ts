@@ -13,7 +13,7 @@ function normaliseDays(value: unknown) {
     : [];
 }
 
-export async function GET() {
+export async function GET(request:Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -23,7 +23,7 @@ export async function GET() {
       .from('goals')
       .select('*, goal_checkins(*), goal_insights(*)')
       .eq('user_id', user.id)
-      .eq('status', 'active')
+      .in('status',new URL(request.url).searchParams.get('includeCompleted')==='1'?['active','completed']:['active'])
       .order('created_at', { ascending: false }),
     supabase
       .from('profiles')

@@ -33,6 +33,16 @@ const now=new Date('2026-12-21T08:00Z');
 for(const weights of ['dump-model-live','dump-model']){
  const opts={model:load('src/lib/'+weights+'.ts').default,timezone:'Africa/Lagos'};
  const parse=(text,at=now,mem=[])=>interpret(text,at,mem,opts);
+ test(weights+' keeps uncertainty and duration while cleaning review labels',()=>{
+  const first=text=>parse(text).cards[0];
+  const exam=first('CHE102 test might be next Tuesday');
+  assert.deepEqual([exam.title,exam.dateCertainty,exam.type],['CHE 102 Test','tentative','assignment']);
+  const expense=first('I spnt 1.5k on transport');
+  assert.deepEqual([expense.title,expense.amount,expense.currency],['Transport',1500,'NGN']);
+  const task=first('Study for my GST exam for 45 minutes tonight');
+  assert.deepEqual([task.type,task.durationHours],['task',0.75]);
+  assert.equal(first('Read chapter 45 tonight').durationHours,null);
+ });
  test(weights+' development comparison',()=>{
   const inputs=[...pilot,...history].map(r=>[r.input??r.canonicalInput,new Date(r.captureAt??r.semantic.temporalAnchor.captureTimestamp??'2026-12-16T23:30Z')]);
   const baseline=inputs.map(([t,d])=>sortDump(t,d,[],opts));
@@ -83,6 +93,26 @@ for(const weights of ['dump-model-live','dump-model']){
      errors.push([r.scenarioId,got,want,frames.map(f=>[f.raw,f.actor]),cards.map(p=>p.question)]);
   });
   assert.deepEqual(errors,[]);
+ });
+ test(weights+' attaches a bare second price only to an adjacent completed NGN payment',()=>{
+  const {cards}=parse('I paid 2k for data and 850 for a cab');
+  assert.deepEqual(cards.map(c=>[c.type,c.amount,c.currency,c.title,c.semantic.disposition]),[
+   ['expense',2000,'NGN','Data','confirm'],['expense',850,'NGN','Cab','confirm']]);
+  assert.equal(cards[1].semantic.frame.money[0].start,23);
+  for(const text of ['I paid $5 for data and 850 for a cab','I did not pay 2k for data and 850 for a cab',
+    'If I paid 2k for data and 850 for a cab','Tola said I paid 2k for data and 850 for a cab']) {
+   assert.ok(!parse(text).cards.some(c=>c.amount===850 && c.semantic.disposition==='confirm'),text);
+  }
+ });
+ test(weights+' separates tentative course tests from people and keeps unsupported repeat days for review',()=>{
+  const [exam]=parse('CHE102 test might be next Tuesday').cards;
+  assert.deepEqual([exam.type,exam.courseCode,exam.dateCertainty,exam.semantic.disposition],
+    ['assignment','CHE 102','tentative','clarify']);
+  assert.equal(parse('Ada will submit CHE102 assignment Friday').cards[0].type,'note');
+  const [routine]=parse('Read for 30 minutes every weekday').cards;
+  assert.equal(routine.semantic.disposition,'blocked');
+  assert.ok(filingError(routine,{}));
+  assert.equal(parse('Read MTH 101 every Monday').cards[0].weekday,1);
  });
  test(weights+' savings intentions, actual contributions and ownership',()=>{
   const first=text=>parse(text).cards[0];

@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server';
 import { dailyContext, dailyWindow, dailyFailure } from '@/lib/daily-records-server';
 import { dayKeySchema } from '@/lib/daily-records';
+import { resolveLocalDeadline } from '@/lib/assignments';
 import { z } from 'zod';
 import { NextResponse } from 'next/server';
 
@@ -122,6 +123,7 @@ export async function GET(request: Request) {
     return {
       ...task, ...snapshot,
       daily_revision: daily?.revision || null,
+      definition_title: task.title,
       daily_day: context.day,
       scheduling_timezone: context.timezone,
       scheduled_today: scheduledToday,
@@ -149,17 +151,24 @@ export async function POST(request: Request) {
       kind: z.literal('one_off'),
       title: z.string().trim().min(1).max(255),
       date: dayKeySchema.nullish(),
+      time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
       dateRole: z.enum(['scheduled', 'deadline']).nullish(),
       category: z.string().trim().max(100).optional(),
       description: z.string().trim().max(10000).optional(),
     }).strict().safeParse(body);
     if (!parsed.success || Boolean(parsed.data.date) !== Boolean(parsed.data.dateRole)) return NextResponse.json({ error: 'Check the task name, date and timing.' }, { status: 400 });
     const task = parsed.data;
-    await dailyContext(supabase);
+    const {timezone}=await dailyContext(supabase);
+    let instant=null;
+    if(task.time){
+      if(!task.date) return NextResponse.json({error:'Select a date for this time.'},{status:400});
+      try { instant=resolveLocalDeadline(task.date+'T'+task.time,timezone); }
+      catch { return NextResponse.json({error:'Select an unambiguous local time.'},{status:400}); }
+    }
     // Same dated definition and completion RPC as 0034. No weekly schedule or daily occurrence.
     const { data, error } = await supabase.from('recurring_tasks').insert({
       user_id: user.id, title: task.title, category: task.category || null, description: task.description || null,
-      task_date: task.date ?? null, task_date_role: task.dateRole ?? null, task_undated: !task.date, active: true, reminder_config: { enabled: false },
+      task_at: instant, task_timezone:instant?timezone:null, task_date: task.date ?? null, task_date_role: task.dateRole ?? null, task_undated: !task.date, active: true, reminder_config: { enabled: false },
     }).select('id, title, task_date, task_date_role, task_undated, task_revision').single();
     if (error) throw error;
     return NextResponse.json(data, { status: 201 });

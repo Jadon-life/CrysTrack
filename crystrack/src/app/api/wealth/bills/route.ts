@@ -72,7 +72,8 @@ async function mutate(request: Request, creating: boolean) {
     return failed(e, true);
   }
   try {
-    const { data, error } = await client.rpc('wealth_bill_mutate', {
+    const { data, error } = await client.rpc('wealth_bill_submit', {
+      p_origin: 'origin' in body ? body.origin ?? null : null,
       p_action: body.action,
       p_id: body.id,
       p_revision: body.revision,

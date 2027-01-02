@@ -6,7 +6,7 @@
 // A queued write resolves to `{ queued: true, offline: true }` so the UI
 // can update optimistically and move on — never a blocking error.
 
-import { cacheRead, cachedRead, queueMutation, shouldServeCache } from './offline-first';
+import { financialFetch, mutationOwner, cacheRead, cachedRead, queueMutation, shouldServeCache } from './offline-first';
 
 export interface QueuedResult {
   queued: true;
@@ -24,6 +24,11 @@ export async function fetcher(url: string, options?: RequestInit) {
   // their original idempotency key instead.
   const method = (options?.method ?? 'GET').toUpperCase();
   const isRead = method === 'GET' || method === 'HEAD';
+  const owner = mutationOwner();
+  if (!isRead && /^\/api\/(finance\/(entries|savings\/allocate)|wealth\/(debts|expected))$/.test(url)) {
+    const result = await financialFetch(method,url,options ?? {});
+    if (result !== undefined) return result;
+  }
   const attempts = isRead ? 2 : 1;
   let res: Response | null = null;
   let lastError: unknown = null;
@@ -35,6 +40,7 @@ export async function fetcher(url: string, options?: RequestInit) {
         headers: {
           'Content-Type': 'application/json',
           ...options?.headers,
+          ...(!isRead && owner ? {'X-CrysTrack-Offline-Owner':owner} : {}),
         },
       });
       break;
@@ -46,6 +52,7 @@ export async function fetcher(url: string, options?: RequestInit) {
     }
   }
 
+  if (owner!==mutationOwner() && owner) throw Error('Account changed. Refresh before continuing.');
   if (!res) {
     // Connectivity failure: serve the last good read, or queue the write.
     if (isRead) {
@@ -74,7 +81,8 @@ export async function fetcher(url: string, options?: RequestInit) {
     throw new Error(error.error || `HTTP ${res.status}`);
   }
   const data = await res.json();
-  if (isRead) void cacheRead(url, data);
+  if (owner && owner!==mutationOwner()) throw Error('Account changed.');
+  if (isRead && owner) void cacheRead(url, data);
   return data;
 }
 

@@ -210,7 +210,9 @@ function OwnedBudgets({
     }
     const normalized = sourceAmountToNgn(limit, limitCurrency, rate?.usdNgn, rate?.stale);
     if (!normalized) {setWriteError('Enter a valid amount. USD limits require a current reference rate.');return;}
-    const parsed = budgetSetSchema.safeParse({ ...body, limit: normalized.ngn });
+    const parsed = budgetSetSchema.safeParse({ ...body, limit: normalized.ngn,
+      origin: limitCurrency === 'USD' ? { currency: 'USD', amount: limit, rate: normalized.quote } : undefined,
+    });
     if (!parsed.success) {
       setWriteError('Enter a positive NGN limit, with no more than two decimal places.');
       return;

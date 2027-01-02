@@ -103,7 +103,13 @@ jobs:
         run: node scripts/test-offline-browser.mjs
 
   pg17-owner-lock:
-    name: PostgreSQL 17 owner-lock concurrency
+    name: PostgreSQL 17 / ${{ matrix.suite }}
+    # Each runner owns its Docker stack. The Wealth fixture changes triggers
+    # and must never share the serial suite's baseline ledger.
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [product, serial, barriers]
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     defaults:
@@ -122,6 +128,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The task barrier executes immutable historical route handlers.
+          fetch-depth: ${{ matrix.suite == 'barriers' && '0' || '1' }}
 
       - name: Setup Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -139,10 +148,28 @@ jobs:
       - name: Start disposable loopback Supabase with PostgreSQL 17
         run: npm run local:start
 
+      - name: Serial database regression suites
+        if: matrix.suite == 'serial'
+        run: npm run test:local:db
+
+      - name: Rehearse full write barrier on synthetic data
+        if: matrix.suite == 'barriers'
+        env:
+          CRYSTRACK_RELEASE_REHEARSAL: ISSUE55-SYNTHETIC-ONLY
+        run: node --test tests/all-write-barrier.integration.mjs
+
+      - name: Rehearse legacy task barrier and restoration
+        if: matrix.suite == 'barriers' && !cancelled()
+        env:
+          CRYSTRACK_RELEASE_REHEARSAL: ISSUE19-SYNTHETIC-ONLY
+        run: node --test tests/task-release-barrier.integration.mjs
+
       - name: Rehearse direct ledger write against funded-target deletion
+        if: matrix.suite == 'product'
         run: node --test tests/wealth-lock-order.integration.mjs
 
       - name: Select Chromium for signed-in Dump verification
+        if: matrix.suite == 'product'
         run: |
           if command -v google-chrome >/dev/null; then
             echo "CRYSTRACK_CHROMIUM_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
@@ -151,8 +178,59 @@ jobs:
           fi
 
       - name: Verify signed-in Dump review, confirmation and task reload
+        if: matrix.suite == 'product'
         run: node --test tests/dump-clock-browser.integration.mjs
+
+      - name: Save synthetic signed-in screenshots
+        if: matrix.suite == 'product'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-in-qa
+          path: crystrack/.preview-test/qa/*.png
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Exercise authenticated Dump RPC ownership and filing restrictions
+        if: matrix.suite == 'product' && !cancelled()
+        run: node --test tests/dump-filing-security.integration.mjs
 
       - name: Stop local Supabase
         if: always()
         run: npm run local:stop
+
+  pg17-migration-rehearsal:
+    name: PostgreSQL 17 / 0051–0056 (0032 ${{ matrix.weekly }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        weekly: [absent, present]
+    defaults:
+      run:
+        working-directory: crystrack
+    env:
+      CRYSTRACK_MIGRATION_REHEARSAL: '0050'
+      DATABASE_URL: ''
+      NEXT_PUBLIC_SUPABASE_URL: ''
+      SUPABASE_ACCESS_TOKEN: ''
+      SUPABASE_SERVICE_ROLE_KEY: ''
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Includes the pinned pre-September migrations 0006–0010.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 26
+      - name: Install pinned local Supabase CLI
+        run: python3 scripts/install-local-supabase.py
+      - name: Start fresh loopback Supabase without candidate migrations
+        run: node scripts/local-supabase.mjs start
+      - name: Build historical 0050, test rollback and apply 0051–0056
+        run: node tests/pg17-upgrade.mjs ${{ matrix.weekly }}
+      - name: Stop disposable stack
+        if: always()
+        run: node scripts/local-supabase.mjs stop
