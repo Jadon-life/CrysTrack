@@ -21,7 +21,7 @@ export function ArcticDialog({ title, description, onClose, busy, closeLabel, ch
     <Dialog.Root open onOpenChange={open => { if (!open && !busy) onClose(); }}>
       <Dialog.Portal>
         <Dialog.Overlay className="arctic-utility-overlay" />
-        <Dialog.Content className="arctic-utility-dialog arctic-form-dialog" aria-busy={busy}
+        <Dialog.Content className="arctic-utility-dialog arctic-form-dialog" aria-busy={busy} {...(!description ? {'aria-describedby':undefined} : {})}
           onOpenAutoFocus={event => {
             opener.current = document.activeElement as HTMLElement;
             const input = Array.from((event.target as HTMLElement).querySelectorAll<HTMLElement>(
@@ -43,7 +43,7 @@ export function ArcticDialog({ title, description, onClose, busy, closeLabel, ch
               <X className="h-4 w-4" aria-hidden="true" />
             </Dialog.Close>
           </div>
-          <Dialog.Description className={description?"sub mt-1 mb-5":"sr-only"}>{description||title}</Dialog.Description>
+          {description && <Dialog.Description className="sub mt-1 mb-5">{description}</Dialog.Description>}
           {children}
         </Dialog.Content>
       </Dialog.Portal>

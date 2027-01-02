@@ -83,7 +83,7 @@ test('one-off creation uses the existing dated definition, recurrence still uses
     '@/lib/supabase/server': { createClient: () => client },
     '@/lib/assignments': load('src/lib/assignments.ts'),
     '@/lib/daily-records': load('src/lib/daily-records.ts'),
-    '@/lib/daily-records-server': { dailyContext: async () => ({ day:'2026-12-23' }) },
+    '@/lib/daily-records-server': { dailyContext: async () => ({ day:'2026-12-23',timezone:'Africa/Lagos' }) },
   });
   const create = input => POST(new Request('http://localhost/api/tasks', { method:'POST', body: JSON.stringify(input) }));
   const payload = { kind:'one_off', date:'2028-02-29', dateRole:'deadline', title:'Read chapter' };
@@ -102,6 +102,10 @@ test('one-off creation uses the existing dated definition, recurrence still uses
   assert.equal((await create({kind:"one_off",title:"Read later",date:null,dateRole:null})).status,201);
   assert.equal(writes[0].task_undated,false);
   assert.equal(writes[3].task_undated,true);
+  assert.equal((await create({...payload,time:'24:01'})).status,400);
+  assert.equal((await create({...payload,time:'00:15'})).status,201);
+  assert.equal(writes[4].task_at,'2028-02-28T23:15:00.000Z');
+  assert.equal(writes[4].task_timezone,'Africa/Lagos');
   assert.equal(writes[3].task_date,null);
   assert.equal(writes[3].task_date_role,null);
   assert.equal((await create({...payload,date:null})).status,400);

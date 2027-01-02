@@ -217,15 +217,19 @@ export async function verifyMoneyAndControls(browser,admin) {
   const g=await api('/api/goals','POST',{title:'Read weekly',progressMode:'percentage',targetValue:100,checkinConfig:{enabled:false}},201);
   await page.goto(origin+'/goals');
   await interactive(page);
+  const activity=async()=> (await api('/api/daily-records?activity=year')).total;
+  const baseline=await activity();
   await page.getByRole('button',{name:'Edit Read weekly'}).click();
   await editor.getByLabel('Goal name').fill('Finish reading');
   await editor.getByLabel('Mark as completed').check();
   await editor.getByRole('button',{name:'Save',exact:true}).click();
   await editor.waitFor({state:'hidden'});
   await page.reload();
+  assert.equal(await activity(),baseline+1,'completed goal contributes exactly once');
   await page.getByRole('button',{name:'Reopen',exact:true}).click();
   await editor.getByRole('button',{name:'Save',exact:true}).click();
   await editor.waitFor({state:'hidden'});
+  assert.equal(await activity(),baseline,'reopening removes completion credit');
   assert.ok((await api('/api/goals')).some(row=>row.id===g.id&&row.title==='Finish reading'));
   assert.equal(localSql(`SELECT count(*) FROM goal_checkins WHERE goal_id='${g.id}'`),'0');
   const assignment=await api('/api/assignments','POST',{id:randomUUID(),title:'PHY105 report',category:'PHY105',

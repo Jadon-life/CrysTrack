@@ -271,11 +271,11 @@ try {
  await page.mouse.move(1100,850);
  await waitRailWidth(60);
  assert.equal(await rail.getByRole('link',{name:'Tasks',exact:true}).getAttribute('aria-current'),'page');
- assert.equal(await rail.locator('.arctic-rail-selection').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(67, 94, 107)');
- assert.equal(await page.locator('.arctic-avatar').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(67, 94, 107)');
+ assert.equal(await rail.locator('.arctic-rail-selection').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(56, 85, 65)');
+ assert.equal(await page.locator('.arctic-avatar').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(56, 85, 65)');
  const selectedFilter=page.locator('.filter-pills button[aria-pressed=true]').first();
  await selectedFilter.waitFor();
- assert.equal(await selectedFilter.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(67, 94, 107)');
+ assert.equal(await selectedFilter.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(56, 85, 65)');
  await page.keyboard.press('Tab');
  await rail.getByRole('link',{name:'Assignments',exact:true}).focus();
  await waitRailWidth(178);
@@ -320,7 +320,7 @@ try {
  await amountTrigger.click();
  const details=page.getByRole('dialog',{name:'Amount details'});
  await details.waitFor();
- assert.equal(await details.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(20, 37, 46)');
+ assert.equal(await details.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(22, 31, 27)');
  await details.getByRole('button',{name:'Close details'}).click();
  await details.waitFor({state:'hidden'});
  await page.getByRole('button',{name:'₦',exact:true}).click();

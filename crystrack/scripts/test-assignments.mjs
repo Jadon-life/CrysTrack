@@ -127,6 +127,7 @@ try {
   let dialog = page.getByRole('dialog', { name: 'Create assignment' });
   await dialog.waitFor();
   await dialog.getByLabel('Title *', { exact: true }).fill('Synthetic MTH assignment');
+  await dialog.getByText('More options',{exact:true}).click();
   await dialog
     .getByLabel('Description', { exact: true })
     .fill('Read a chapter, then practice two questions. Synthetic data only.');
@@ -143,6 +144,7 @@ try {
   }
   await selectDeadline(input(future));
   await dialog.getByLabel('Course or subject', { exact: true }).fill('MTH 101');
+  await dialog.getByLabel('Assignment reminders').check();
   await dialog.getByLabel('Telegram', { exact: true }).check();
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await dialog.waitFor({ state: 'hidden' });
@@ -182,6 +184,8 @@ try {
   await dialog.waitFor();
   await dialog.getByLabel('Title *', { exact: true }).fill('Synthetic revised assignment');
   await selectDeadline(input(new Date(Date.now() - 2 * 3600000)));
+  await dialog.getByText('More options',{exact:true}).click();
+  await dialog.getByText('Custom timing',{exact:true}).click();
   await dialog.getByLabel('Priority', { exact: true }).selectOption('high');
   await dialog
     .getByLabel('Custom offset in minutes (0–43200, up to 12 selected)', { exact: true })

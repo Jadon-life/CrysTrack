@@ -126,7 +126,7 @@ export function ArcticShell({ children }: { children: React.ReactNode }) {
           </p>
         )}
         {children}
-        <footer className="arctic-footer"><span>{isRestrictedPreview() ? 'Demo · changes reset on reload' : 'Today, as it is.'}</span><span>Made room for your day.</span></footer>
+        <footer className="arctic-footer"><span>{isRestrictedPreview() ? 'Demo · changes reset on reload' : 'Today, as it is.'}</span><span>CrysTrack</span></footer>
       </main>
       <nav className="arctic-dock" aria-label="Mobile navigation">
         <span className="arctic-dock-selection" aria-hidden="true" style={{ transform: `translateX(${dockIndex * 100}%)` }} />

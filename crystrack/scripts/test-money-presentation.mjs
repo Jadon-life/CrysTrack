@@ -1,4 +1,5 @@
 /** Real signed-in Chromium against guarded disposable local Supabase. No target overrides. */
+import { enterDate } from './enter-date.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -341,8 +342,8 @@ try {
     await d.getByLabel('Amount NGN', { exact: true }).first().scrollIntoViewIfNeeded();
     await page.screenshot({ path: output + `/statement-${width}.png` });
     await d.getByRole('button', { name: 'Cancel import', exact: true }).click();
-    await csv.getByLabel('Export from', { exact: true }).fill('2026-10-01');
-    await csv.getByLabel('Export through', { exact: true }).fill('2026-10-31');
+    await enterDate(csv.getByLabel('Export from', { exact: true }), '2026-10-01');
+    await enterDate(csv.getByLabel('Export through', { exact: true }), '2026-10-31');
     const downloading = page.waitForEvent('download');
     await csv.getByRole('button', { name: 'Export CSV', exact: true }).click();
     const download = await downloading;

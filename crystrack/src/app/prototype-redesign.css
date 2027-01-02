@@ -175,18 +175,6 @@ main h2 { letter-spacing: -0.02em; }
 button { transition: transform 140ms ease; }
 button:active { transform: scale(0.985); }
 
-/* ============ INPUTS ============ */
-input, textarea, select {
-  background-color: rgba(11,42,61,0.88) !important;
-  border-color: rgba(169,228,247,0.18) !important;
-  border-radius: 16px !important;
-}
-input:focus, textarea:focus, select:focus {
-  border-color: rgba(169,228,247,0.7) !important;
-  box-shadow: 0 0 0 3px rgba(0,0,0,.45) !important;
-  outline: none !important;
-}
-
 /* ============ TODAY command surface ============ */
 .proto-hero {
   position: relative; overflow: hidden;
